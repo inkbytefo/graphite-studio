@@ -40,7 +40,7 @@ std::string ChooseFile(DialogMode mode, const std::string& suggested) {
         dialog.lpstrFilter = L"Graphite projects and images\0*.gsp;*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.psd;*.gif;*.hdr;*.pic;*.pnm\0All files\0*.*\0";
         if (!GetOpenFileNameW(&dialog)) return {};
     } else {
-        dialog.Flags |= OFN_OVERWRITEPROMPT;
+        // Workspace explicitly confirms replacement before starting the async write.
         dialog.lpstrDefExt = mode == DialogMode::Project ? L"gsp" : L"png";
         dialog.lpstrFilter = mode == DialogMode::Project ? L"Graphite project\0*.gsp\0" :
             L"PNG image\0*.png\0JPEG image\0*.jpg;*.jpeg\0BMP image\0*.bmp\0TGA image\0*.tga\0";

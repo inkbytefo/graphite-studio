@@ -10,6 +10,8 @@
 #include "agent/LiveSession.h"
 #endif
 #include <array>
+#include <atomic>
+#include <future>
 #include <optional>
 #include <span>
 #include <utility>
@@ -48,6 +50,29 @@ private:
     };
     enum class Group { File, Edit, Select, Layer, View, Workspace };
     enum class PathMode { Open, Save, Export };
+    enum class TransferPhase { Working, Cancelling, Publishing };
+    struct TransferState {
+        std::atomic<TransferPhase> phase{TransferPhase::Working};
+        std::atomic<int> percent{0};
+        bool Checkpoint(core::TransferProgress event);
+        void Cancel();
+    };
+    struct PathJob {
+        PathMode mode;
+        std::uint64_t tab;
+        std::filesystem::path path;
+        bool replace = false;
+    };
+    struct TransferJob {
+        PathMode mode = PathMode::Save;
+        std::uint64_t tab = 0, revision = 0;
+        std::filesystem::path path;
+        std::shared_ptr<TransferState> state;
+        std::future<std::string> future;
+        int ppi = 0;
+        bool replace = false, waitingForGpu = false;
+    };
+
     struct Command {
         Action action;
         Group group;
@@ -107,6 +132,11 @@ private:
     void RenderColor();
     void RenderStatus();
     void RenderDialogs();
+    bool StartFileTransfer(PathMode mode, std::uint64_t tab, const std::filesystem::path& path, bool replace);
+    void TickFileTransfer();
+    void FinishFileTransfer(std::string error);
+    void RenderFileTransfer();
+    void RenderNativeOverwrite();
     void RenderNew();
     void SelectPreset(int preset);
     void RenderPath();
@@ -123,7 +153,7 @@ private:
     void ScanRecovery();
     void CreateDock(ImGuiID id, ImVec2 size);
     void AskPath(PathMode mode, std::uint64_t tab = 0);
-    bool HandlePath(PathMode mode, std::uint64_t tab, const std::filesystem::path& path);
+    bool HandlePath(PathMode mode, std::uint64_t tab, const std::filesystem::path& path, bool replace = false);
     bool Open(const std::filesystem::path& path);
     void AskClose(std::uint64_t id);
     void Close(std::uint64_t id);
@@ -183,9 +213,11 @@ private:
     std::optional<LayerDropJob> m_LayerDrop;
     std::set<std::pair<std::uint64_t, std::uint64_t>> m_CollapsedGroups;
     std::vector<std::filesystem::path> m_Open;
-    std::optional<std::pair<PathMode, std::filesystem::path>> m_PathJob;
+    std::optional<PathJob> m_PathJob, m_NativeOverwrite;
     std::optional<PathMode> m_PathMode;
     std::uint64_t m_PathTab = 0;
+    std::optional<TransferJob> m_Transfer;
+    bool m_ShowTransfer = false, m_ShowNativeOverwrite = false;
     bool m_ShowPath = false, m_ShowNew = false, m_ShowPalette = false, m_ShowClose = false;
     std::array<char, 4096> m_PathInput{};
     std::array<char, 128> m_Search{};

@@ -238,7 +238,7 @@ void Workspace::Execute(Action action) {
     case Action::PrintSize: m_PrintPpi = doc->layers.ResolutionPpi(); m_ShowPrint = true; break;
     case Action::Save:
         if (doc->Path().empty()) AskPath(PathMode::Save, m_Current);
-        else HandlePath(PathMode::Save, m_Current, doc->Path());
+        else HandlePath(PathMode::Save, m_Current, doc->Path(), true);
         break;
     case Action::SaveAs: AskPath(PathMode::Save, m_Current); break;
     case Action::Export: AskPath(PathMode::Export, m_Current); break;
@@ -356,7 +356,7 @@ void Workspace::Tick() {
             if (auto* tab = FindTab(id)) {
                 m_SaveThenClose = id;
                 if (tab->document->Path().empty()) AskPath(PathMode::Save, id);
-                else if (!HandlePath(PathMode::Save, id, tab->document->Path())) {
+                else if (!HandlePath(PathMode::Save, id, tab->document->Path(), true)) {
                     m_SaveThenClose = 0;
                     m_QuitRequested = false;
                 }
@@ -432,15 +432,23 @@ void Workspace::Tick() {
         }
         if (m_PathJob) {
             const auto job = *std::exchange(m_PathJob, {});
-            if (!HandlePath(job.first, m_PathTab, job.second)) {
+            if (!HandlePath(job.mode, job.tab, job.path, job.replace)) {
+#ifndef _WIN32
                 m_PathError = m_Message;
-                m_PathMode = job.first;
+                m_PathMode = job.mode;
                 m_ShowPath = true;
+#else
+                if (m_SaveThenClose == job.tab) {
+                    m_SaveThenClose = 0;
+                    m_QuitRequested = false;
+                }
+#endif
             }
         }
         if (!m_ClosePrompt && !m_PathMode && !m_QuitRequested && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
             for (const auto& path : std::exchange(m_Open, {})) Open(path);
         }
+        TickFileTransfer();
         TickRecovery();
         if (m_QuitRequested && !m_ClosePrompt && !m_SaveThenClose && !m_PathMode) ContinueQuit();
 #ifdef GRAPHITE_LIVE_AGENT
@@ -452,7 +460,7 @@ void Workspace::Tick() {
 }
 
 void Workspace::RenderShortcuts() {
-    if (m_ShowNew || m_ShowPath || m_ShowPalette || m_ShowClose || m_ShowAccessibility ||
+    if (m_Transfer || m_ShowNew || m_ShowPath || m_ShowPalette || m_ShowClose || m_ShowAccessibility ||
         ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) || ImGui::GetIO().WantTextInput) return;
     for (const auto& command : Commands) {
         if (const auto chord = EffectiveChord(command); chord && Enabled(command.action) && ImGui::IsKeyChordPressed(chord)) {
@@ -705,11 +713,15 @@ void Workspace::AskPath(PathMode mode, std::uint64_t id) {
         mode == PathMode::Save ? platform::DialogMode::Project : platform::DialogMode::Export;
     const auto chosen = platform::ChooseFile(nativeMode, suggested);
     if (!chosen.empty()) {
-        if (!HandlePath(mode, id, core::PathFromText(chosen)) && m_SaveThenClose) {
-            m_SaveThenClose = 0;
-            m_QuitRequested = false;
+        auto path = core::PathFromText(chosen);
+        std::error_code error;
+        if (mode != PathMode::Open && std::filesystem::exists(path, error)) {
+            m_NativeOverwrite = PathJob{mode, id, std::move(path), true};
+            m_ShowNativeOverwrite = true;
+            return;
         }
-        return;
+        if (!error && HandlePath(mode, id, path)) return;
+        if (error) Report("Could not check the output path: " + error.message(), true);
     }
     if (m_SaveThenClose) {
         m_SaveThenClose = 0;
@@ -722,15 +734,11 @@ void Workspace::AskPath(PathMode mode, std::uint64_t id) {
     m_ShowPath = true;
 }
 
-bool Workspace::HandlePath(PathMode mode, std::uint64_t id, const std::filesystem::path& path) {
+bool Workspace::HandlePath(PathMode mode, std::uint64_t id, const std::filesystem::path& path, bool replace) {
     if (mode == PathMode::Open) return Open(path);
-    auto* tab = FindTab(id);
-    if (!tab) return false;
-    auto& doc = *tab->document;
-    bool success;
-    std::string error;
+    if (!FindTab(id)) return false;
     if (mode == PathMode::Save) {
-        for (auto& other : m_Tabs) {
+        for (const auto& other : m_Tabs) {
             std::error_code ignored;
             if (other.id != id && !other.document->Path().empty() &&
                 std::filesystem::equivalent(path, other.document->Path(), ignored)) {
@@ -738,26 +746,15 @@ bool Workspace::HandlePath(PathMode mode, std::uint64_t id, const std::filesyste
                 return false;
             }
         }
-        success = doc.Save(path, error);
-        if (success) {
-            RemoveCheckpoint(*tab);
-            m_Recent.Remember(doc.Path(), doc.layers, m_Canvas.Composite());
-        }
-    } else {
-        success = m_Canvas.Composite().Export(doc.layers, path);
-        error = m_Canvas.Composite().Error().empty() ? "Could not export. Check the path and image extension."
-            : std::string(m_Canvas.Composite().Error());
     }
-    Report(success ? (mode == PathMode::Save ? "Project saved: " : "Image exported: ") +
-        core::PathText(path.filename()) : error, !success);
-    if (success && mode == PathMode::Save && m_SaveThenClose == id) {
-        m_SaveThenClose = 0;
-        Close(id);
-    }
-    return success;
+    return StartFileTransfer(mode, id, path, replace);
 }
 
 void Workspace::AskClose(std::uint64_t id) {
+    if (m_Transfer) {
+        Report("Wait for the current file operation to finish before closing.", true);
+        return;
+    }
     if (auto* tab = FindTab(id)) {
         m_Canvas.EndGesture();
         FinishProperty();
@@ -782,6 +779,7 @@ void Workspace::Close(std::uint64_t id) {
 }
 
 void Workspace::ContinueQuit() {
+    if (m_Transfer) return;
     m_Canvas.EndGesture();
     FinishProperty();
     for (auto& tab : m_Tabs) {

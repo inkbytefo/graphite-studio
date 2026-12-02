@@ -138,6 +138,7 @@ void TestSnapshotTransfer() {
         "Cancel before publishing");
     const auto preserved = Document::Open(path, error);
     Check(preserved && preserved->layers.CanvasBounds() == preserved->layers.SourceBounds(), "Old file preserved");
+    Check(!Document::WriteSnapshot(current, path, error, false), "An unconfirmed target cannot be overwritten");
     Check(std::distance(std::filesystem::directory_iterator(temp.path), std::filesystem::directory_iterator{}) == 1,
         "Cancelled jobs remove staging files");
 
@@ -146,6 +147,10 @@ void TestSnapshotTransfer() {
         [](TransferProgress event) { return !event.publishing; }) && !std::filesystem::exists(png),
         "Cancel encoded output before publish");
     Check(WriteCompositeFile({1, 1, {11, 22, 33, 255}}, 300, png, error), "Publish encoded output");
+    Check(!WriteCompositeFile({1, 1, {99, 22, 33, 255}}, 300, png, error, false),
+        "A late-created export path requires confirmation");
+    Image exported;
+    Check(exported.LoadFromFile(PathText(png)) && exported.GetPixels()[0] == 11, "No-clobber export preserves old pixels");
 }
 
 void TestCanvasCrop() {

@@ -552,7 +552,14 @@ std::optional<CompositePreview> Compositor::PollAsyncPreview() {
         return {};
     }
     const auto [x, y, w, h] = m_TransferBounds;
-    CompositePreview result{w, h, Bytes(std::size_t(w) * h * 4)};
+    CompositePreview result{w, h, {}};
+    try {
+        result.pixels.resize(std::size_t(w) * h * 4);
+    } catch (const std::exception&) {
+        ReleasePreviewTransfer();
+        m_Error = "Could not allocate CPU memory for the OpenGL preview.";
+        return {};
+    }
     const auto buffer = m_PreviewTransfer.GetId();
     const auto* data = static_cast<const unsigned char*>(
         glMapNamedBufferRange(buffer, 0, static_cast<GLsizeiptr>(result.pixels.size()), GL_MAP_READ_BIT));

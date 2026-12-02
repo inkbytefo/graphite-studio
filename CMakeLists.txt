@@ -97,9 +97,11 @@ add_executable(GraphiteStudio
     src/gui/ToneControls.cpp
     src/gui/EditorDialogs.cpp
     src/gui/GroupDialogs.cpp
+    src/gui/FileTransfers.cpp
     src/gui/Recovery.cpp)
 target_include_directories(GraphiteStudio PRIVATE resources "${CMAKE_CURRENT_BINARY_DIR}")
-target_link_libraries(GraphiteStudio PRIVATE graphite_core graphite_imgui)
+find_package(Threads REQUIRED)
+target_link_libraries(GraphiteStudio PRIVATE graphite_core graphite_imgui Threads::Threads)
 if(WIN32)
     target_link_libraries(GraphiteStudio PRIVATE comctl32)
 elseif(UNIX AND NOT APPLE AND GLFW_BUILD_X11)

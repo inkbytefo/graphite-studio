@@ -53,7 +53,7 @@ void Workspace::RemoveCheckpoint(Tab& tab) {
 }
 
 void Workspace::TickRecovery() {
-    if (m_RecoveryDirectory.empty() || m_QuitRequested) return;
+    if (m_RecoveryDirectory.empty() || m_QuitRequested || m_Transfer) return;
     if (!m_RecoveryJob.empty()) {
         const auto path = std::exchange(m_RecoveryJob, {});
         std::string error;

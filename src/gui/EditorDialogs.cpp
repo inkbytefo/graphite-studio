@@ -34,6 +34,8 @@ void Workspace::RenderDialogs() {
     RenderTransform();
     RenderUngroup();
     RenderSelectionDialogs();
+    RenderNativeOverwrite();
+    RenderFileTransfer();
 }
 
 void Workspace::SelectPreset(int preset) {
@@ -265,7 +267,7 @@ void Workspace::RenderPath() {
         if (mode != PathMode::Open && m_Overwrite.empty() && std::filesystem::exists(path, error)) {
             m_Overwrite = path;
         } else {
-            m_PathJob = std::pair{mode, path};
+            m_PathJob = PathJob{mode, m_PathTab, std::move(path), !m_Overwrite.empty()};
             m_PathMode.reset();
             ImGui::CloseCurrentPopup();
         }
