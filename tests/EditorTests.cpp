@@ -311,6 +311,127 @@ void TestProject() {
     Check(savedAgain && savedAgain->layers.At(1)->props.locked, "Failed save damaged the project");
 }
 
+void TestPopulatedGroupLifecycle() {
+    Temp temp;
+    auto doc = Document::Create("Group lifecycle", 4, 3, {0, 0, 0, 0});
+    auto& stack = doc->layers;
+    const auto background = stack.Selected()->id;
+    const auto add = [&](const char* name, LayerKind kind, std::uint64_t parent = 0) {
+        LayerProperties p{name};
+        p.kind = kind;
+        p.parent = parent;
+        auto* layer = stack.Insert(stack.Count(), std::move(p));
+        Check(layer != nullptr, "Insert group fixture layer");
+        return layer->id;
+    };
+    const auto source = add("Source", LayerKind::Group);
+    const auto nested = add("Nested", LayerKind::Group, source);
+    const auto base = add("Base", LayerKind::Raster, nested);
+    const auto clip = add("Clip", LayerKind::Raster, nested);
+    Check(commands::SetClipping(*doc, clip, true), "Set nested clipping chain");
+    const auto target = add("Destination", LayerKind::Group);
+    const auto anchor = add("Anchor", LayerKind::Raster, target);
+    stack.Select(source);
+    Check(commands::AddMask(*doc), "Add masked source group");
+    stack.Find(source)->mask->Pixels()[0] = 76;
+    stack.Find(source)->mask->Changed({0, 0, 1, 1});
+    stack.Find(base)->image->Pixels()[0] = 88;
+    stack.Find(base)->image->Changed({0, 0, 1, 1});
+    commands::Commit(*doc, "Fixture");
+    const auto beforeCopy = doc->history.Entries().size();
+    Check(commands::Duplicate(*doc), "Duplicate populated subtree");
+    auto* copy = stack.Selected();
+    const auto clone = copy->id;
+    const auto nestedCopy = stack.At(stack.Children(clone).at(0))->id;
+    const auto children = stack.Children(nestedCopy);
+    const auto baseCopy = stack.At(children.at(0))->id, clipCopy = stack.At(children.at(1))->id;
+    Check(doc->history.Entries().size() == beforeCopy + 1 && stack.Count() == 11 &&
+        clone != source && nestedCopy != nested && baseCopy != base && clipCopy != clip,
+        "Clone subtree uses new IDs in one history entry");
+    Check(copy->mask.get() != stack.Find(source)->mask.get() && copy->mask->Pixels()[0] == 76 &&
+        stack.Find(clipCopy)->props.clipped && stack.Find(baseCopy)->image->Pixels()[0] == 88, "Copy masks, raster and internal clipping");
+    copy->mask->Pixels()[0] = 21;
+    copy->mask->Changed({0, 0, 1, 1});
+    Check(stack.Find(source)->mask->Pixels()[0] == 76, "Copied mask is independently editable");
+    Check(doc->history.Undo(stack) && !stack.Find(clone) && doc->history.Redo(stack) && stack.Find(clone),
+        "Undo and redo subtree copy atomically");
+
+    auto props = stack.Find(clipCopy)->props;
+    props.locked = true;
+    Check(commands::UpdateLayer(*doc, clipCopy, props, "Lock child"), "Lock nested child");
+    const auto lockedRevision = doc->history.CurrentRevision();
+    Check(!commands::DeleteLayer(*doc, clone) && !commands::Reparent(*doc, clone, target) &&
+        doc->history.CurrentRevision() == lockedRevision, "Locked descendant blocks subtree destruction or move");
+    props.locked = false;
+    Check(commands::UpdateLayer(*doc, clipCopy, props, "Unlock child"), "Unlock child");
+
+    using enum LayerPlacement;
+    const auto moveCount = doc->history.Entries().size();
+    const std::array ids{clipCopy, clone, source};
+    Check(commands::MoveLayers(*doc, ids, {anchor, Above}) == LayerTreeError::None,
+        "Move selected roots relative to explicit sibling; discard overlapping descendants");
+    const auto placed = stack.Children(target);
+    Check(placed.size() == 3 && stack.At(placed[0])->id == anchor &&
+        stack.At(placed[1])->id == source && stack.At(placed[2])->id == clone &&
+        stack.Find(clipCopy)->props.parent == nestedCopy &&
+        doc->history.Entries().size() == moveCount + 1, "Multi-move preserves stable stacking order and hierarchy");
+    Check(commands::MoveLayers(*doc, std::array{baseCopy}, {target, Into}) == LayerTreeError::ClippingChain,
+        "Do not silently orphan an existing clipping chain");
+    Check(commands::MoveLayers(*doc, std::array{target}, {nestedCopy, Into}) == LayerTreeError::InvalidTarget,
+        "Reject a cycle");
+    Check(commands::DeleteLayer(*doc, clone) && !stack.Find(clone) && !stack.Find(clipCopy) &&
+        stack.Find(source) && stack.Find(background), "Delete only the requested subtree");
+    Check(doc->history.Undo(stack) && stack.Find(clone) && stack.Find(clipCopy), "Undo subtree deletion atomically");
+
+    std::string error;
+    const auto path = temp.path / "group-lifecycle.gsp";
+    Check(doc->Save(path, error), "Save moved group tree");
+    auto reopened = Document::Open(path, error);
+    Check(reopened && reopened->layers.Count() == 11, "Reopen cloned hierarchy");
+    const auto& restored = reopened->layers;
+    const auto roots = restored.Children(0);
+    const auto restoredTarget = restored.At(roots.back())->id;
+    const auto restoredSiblings = restored.Children(restoredTarget);
+    Check(restoredSiblings.size() == 3 && restored.At(restoredSiblings[2])->mask->Pixels()[0] == 76,
+        "Reopened move retained masks and sibling order");
+}
+
+void TestLayerTreeGuards() {
+    auto doc = Document::Create("Layer tree guards", 1, 1, {0, 0, 0, 0});
+    auto& stack = doc->layers;
+    const auto initial = stack.Selected()->id;
+    Check(stack.ValidateDelete(initial) == LayerTreeError::LastLayer, "Reject removing last layer");
+    const auto add = [&](LayerKind kind, std::uint64_t parent = 0) {
+        LayerProperties props{"Fixture"};
+        props.kind = kind;
+        props.parent = parent;
+        return stack.Insert(stack.Count(), std::move(props))->id;
+    };
+    const auto outer = add(LayerKind::Group);
+    const auto inner = add(LayerKind::Group, outer);
+    auto target = add(LayerKind::Group, inner);
+    for (int d = 0; d < 2; ++d) target = add(LayerKind::Group, target);
+    Check(stack.ValidateMove(std::array{initial}, {target, LayerPlacement::Into}) == LayerTreeError::DepthLimit,
+        "Depth preflight covers the entire destination chain");
+    stack.Find(inner)->props.locked = true;
+    Check(stack.ValidateMove(std::array{initial}, {inner, LayerPlacement::Into}) == LayerTreeError::Locked &&
+        stack.ValidateDuplicate(target) == LayerTreeError::Locked, "Locked ancestor guards destination and structure");
+    Check(stack.ValidateMove(std::array{outer}, {0, LayerPlacement::Into}) == LayerTreeError::Locked,
+        "Locked descendants guard tree order");
+    stack.Find(inner)->props.locked = false;
+    Check(stack.ValidateMove(std::array{outer}, {0, LayerPlacement::Into}) == LayerTreeError::NoChange,
+        "No history for identical sibling order even when descendants are physically interleaved");
+    const auto clip = add(LayerKind::Raster);
+    Check(commands::SetClipping(*doc, clip, true), "Add external clipping dependent");
+    Check(stack.ValidateDelete(outer) == LayerTreeError::ClippingChain, "Do not delete a surviving layer's clipping base");
+    Check(commands::Duplicate(*doc, outer), "Clone group beside chain");
+    const auto root = stack.Children(0);
+    Check(root.size() == 4 && stack.At(root[1])->id == outer && stack.At(root[2])->id == clip &&
+        stack.At(root[3])->id == stack.Selected()->id, "Cloned base does not steal original clipped followers");
+    while (stack.Count() < LayerStack::LayerLimit) add(LayerKind::Raster);
+    Check(stack.ValidateDuplicate(outer) == LayerTreeError::Capacity, "Preflight aggregate tree count capacity");
+}
+
 void TestLayerOrganization() {
     Temp temp;
     auto doc = Document::Create("Layer tree", 2, 1, {0, 0, 0, 0}, 300);
@@ -373,6 +494,32 @@ void TestClippingGpu() {
     baseProps.parent = base->props.parent;
     Check(commands::UpdateLayer(*doc, base->id, baseProps, "Hide base") &&
         compositor.Sample(stack, 0, 0) == Pixel{0, 0, 0, 0}, "Hidden base hides clipping chain");
+}
+
+void TestGroupCloneGpu() {
+    auto doc = Document::Create("Masked clone GPU", 3, 1, {0, 0, 0, 0});
+    auto& stack = doc->layers;
+    LayerProperties groupProps{"Group"};
+    groupProps.kind = LayerKind::Group;
+    groupProps.opacity = 0.5f;
+    auto* group = stack.Insert(1, groupProps, {}, {255, 128, 0});
+    LayerProperties base{"Base"};
+    base.parent = group->id;
+    stack.Insert(2, base, {255, 0, 0, 128, 255, 0, 0, 255, 255, 0, 0, 255});
+    LayerProperties clip{"Clip"};
+    clip.parent = group->id;
+    clip.clipped = true;
+    stack.Insert(3, clip, {0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255});
+    Compositor compositor;
+    Check(compositor.Init(), "Compile GPU for cloned group");
+    const auto before = compositor.ReadPixels(stack);
+    Check(before[2] == 255 && before[3] == 64 && before[7] == 64 && before[11] == 0,
+        "Fixture shows clipped RGB, opacity and independent mask coverage");
+    Check(commands::Duplicate(*doc, group->id), "Clone masked group for GPU comparison");
+    auto props = group->props;
+    props.visible = false;
+    Check(commands::UpdateLayer(*doc, group->id, props, "Isolate cloned group") &&
+        compositor.ReadPixels(stack) == before, "Cloned group reproduces isolated composite exactly");
 }
 
 void TestCompositor() {
@@ -616,6 +763,7 @@ int GpuTests() {
     TestAffineGpu();
     TestToneGpu();
     TestClippingGpu();
+    TestGroupCloneGpu();
 #ifdef GRAPHITE_LIVE_AGENT
     TestLiveAgent();
 #endif
@@ -631,6 +779,8 @@ int main(int argc, char** argv) {
         TestHistory();
         TestProject();
         TestLayerOrganization();
+        TestPopulatedGroupLifecycle();
+        TestLayerTreeGuards();
         TestBatch();
         TestSelectionAndRecovery();
         TestCoverage();

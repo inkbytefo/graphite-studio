@@ -21,6 +21,14 @@ struct LayerStackSnapshot {
     Rect crop;
 };
 
+enum class LayerPlacement { Below, Above, Into };
+struct LayerDrop {
+    std::uint64_t target = 0; // Zero is the root only for Into.
+    LayerPlacement placement = LayerPlacement::Into;
+};
+enum class LayerTreeError { None, InvalidTarget, Locked, DepthLimit, ClippingChain, Capacity, LastLayer, NoChange };
+const char* LayerTreeMessage(LayerTreeError error);
+
 class LayerStack {
 public:
     LayerStack(int width, int height) : m_Width(width), m_Height(height) {}
@@ -59,9 +67,13 @@ public:
     bool HasHierarchy() const;
 
     Layer* Insert(int index, LayerProperties props, Bytes image = {}, Bytes mask = {});
-    Layer* Duplicate();
+    LayerTreeError ValidateDuplicate(std::uint64_t id) const;
+    LayerTreeError ValidateDelete(std::uint64_t id) const;
+    LayerTreeError ValidateMove(std::span<const std::uint64_t> ids, LayerDrop drop) const;
+    Layer* DuplicateSubtree(std::uint64_t id);
+    bool DeleteSubtree(std::uint64_t id);
+    LayerTreeError MoveSubtrees(std::span<const std::uint64_t> ids, LayerDrop drop);
     bool Remove(int index, bool allowEmpty = false);
-    bool Move(std::uint64_t id, int to);
     bool HasCapacity(LayerKind kind, bool mask = false) const;
     bool HasMaskCapacity() const;
     LayerStackSnapshot Capture() const;

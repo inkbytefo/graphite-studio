@@ -1,6 +1,6 @@
 # Graphite Studio yol haritası
 
-2 Aralık 2026 · Durum, yayınlanan `feature/layer-organization` dalına göre güncellendi.
+2 Aralık 2026 · Doğrulanan geliştirme dalı: `work/phase-a-silent-orbit`. [Yayın ve devam akışı](docs/development-handoff.md).
 
 Graphite Studio, katmanlı 2D düzenleme, fotoğraf rötuşu ve baskı hazırlığı için yerel bir masaüstü editörü. Çalışma alanı sıcak grafit tonlarını, bağlamsal araç kontrollerini ve tuval odağını kullanıyor. Kullanıcı ve AI ajanı aynı belge modelini, işlem geçmişini ve kompozit motorunu paylaşıyor.
 
@@ -8,7 +8,7 @@ Graphite Studio, katmanlı 2D düzenleme, fotoğraf rötuşu ve baskı hazırlı
 
 - Belge sekmeleri, dock panelleri, komut araması, tuval odağı ve bağlamsal araç seçenekleri.
 - Fırça, silgi, damlalık, dikdörtgen seçim, kement, renk aralığı ve feather.
-- Katman grupları, çoklu seçim, kırpma maskeleri, iç içe grup kompoziti ve boyanabilir maskeler.
+- Katman grupları, çoklu seçim, dolu grup kopyalama ve silme, toplu taşıma, kırpma maskeleri ve iç içe grup kompoziti.
 - Brightness/Contrast, Levels, ana RGB Curves, RGB ağırlıklı Black & White ve kompozit histogramı.
 - Tahribatsız tuval kırpma ve önizlemeli raster katman dönüşümü; kaynak piksel ve maskeler korunur.
 - Geri alma ve yineleme, otomatik kurtarma, GSP v1–v7 okuma, fiziksel baskı boyutu ve PNG yoğunluk bilgisi.

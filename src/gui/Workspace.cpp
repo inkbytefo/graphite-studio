@@ -18,6 +18,21 @@ constexpr ImGuiKeyChord Ctrl = ImGuiMod_Ctrl;
 constexpr ImGuiKeyChord Shift = ImGuiMod_Shift;
 constexpr ImGuiKeyChord Alt = ImGuiMod_Alt;
 
+std::optional<core::LayerDrop> AdjacentLayerDrop(const core::LayerStack& stack, bool up) {
+    const auto* active = stack.Selected();
+    if (!active) return {};
+    const auto& ids = stack.MultiSelected();
+    auto edge = active->id;
+    for (const auto id : ids) {
+        const auto* layer = stack.Find(id);
+        if (!layer || layer->props.parent != active->props.parent) return {};
+        if ((stack.Index(id) > stack.Index(edge)) == up) edge = id;
+    }
+    const auto* target = stack.At(stack.Sibling(edge, up ? 1 : -1));
+    if (!target) return {};
+    return core::LayerDrop{target->id, up ? core::LayerPlacement::Above : core::LayerPlacement::Below};
+}
+
 } // namespace
 
 const char* Workspace::GroupName(Group group) {
@@ -187,12 +202,12 @@ bool Workspace::Enabled(Action action) const {
     }
     case Action::Unclip: return layer && layer->props.clipped && !layer->props.locked;
     case Action::MoveOut: return layer && layer->props.parent && !layer->props.locked;
-    case Action::Duplicate: return layer && layers.Children(layer->id).empty() && layers.HasCapacity(layer->props.kind, !!layer->mask);
-    case Action::Delete: return layer && !layer->props.locked && layers.Count() > 1 && layers.Children(layer->id).empty();
+    case Action::Duplicate: return layer && layers.ValidateDuplicate(layer->id) == core::LayerTreeError::None;
+    case Action::Delete: return layer && layers.ValidateDelete(layer->id) == core::LayerTreeError::None;
     case Action::AddMask: return layer && !layer->props.locked && !layer->mask && layers.HasMaskCapacity();
     case Action::InvertMask: case Action::RemoveMask: return layer && layer->mask && !layer->props.locked;
-    case Action::Up: return layer && !layer->props.locked && layers.Sibling(layer->id, 1) >= 0;
-    case Action::Down: return layer && !layer->props.locked && layers.Sibling(layer->id, -1) >= 0;
+    case Action::Up: case Action::Down:
+        return AdjacentLayerDrop(layers, action == Action::Up).has_value();
     case Action::MergeDown: return core::commands::CanMergeDown(*doc);
     case Action::MergeVisible: return core::commands::CanMergeVisible(*doc);
     default: return true;
@@ -256,7 +271,10 @@ void Workspace::Execute(Action action) {
         break;
     case Action::MoveOut: {
         const auto* layer = doc->layers.Selected();
-        Reparent(*doc, layer->id, doc->layers.Find(layer->props.parent)->props.parent);
+        const auto id = layer->id;
+        const auto result = MoveLayers(*doc, std::span(&id, 1),
+            {layer->props.parent, core::LayerPlacement::Above});
+        if (result != core::LayerTreeError::None) Report(core::LayerTreeMessage(result), true);
         break;
     }
     case Action::Duplicate: Duplicate(*doc); break;
@@ -264,9 +282,12 @@ void Workspace::Execute(Action action) {
     case Action::MergeDown: case Action::MergeVisible:
         if (!m_Canvas.Composite().Merge(*doc, action == Action::MergeVisible)) Report("Could not merge layers.", true);
         break;
-    case Action::Up: case Action::Down:
-        Reorder(*doc, doc->layers.Selected()->id, doc->layers.Sibling(doc->layers.Selected()->id, action == Action::Up ? 1 : -1));
+    case Action::Up: case Action::Down: {
+        const auto drop = AdjacentLayerDrop(doc->layers, action == Action::Up);
+        const auto result = MoveLayers(*doc, doc->layers.MultiSelected(), *drop);
+        if (result != core::LayerTreeError::None) Report(core::LayerTreeMessage(result), true);
         break;
+    }
     case Action::AddMask: AddMask(*doc); break;
     case Action::InvertMask: InvertMask(*doc); break;
     case Action::RemoveMask: RemoveMask(*doc); break;
@@ -325,20 +346,16 @@ void Workspace::Tick() {
             if (auto* doc = Active()) doc->history.Jump(*m_HistoryJump, doc->layers);
             m_HistoryJump.reset();
         }
-        if (m_Reparent) {
-            const auto [layer, parent] = *std::exchange(m_Reparent, {});
+        if (m_LayerDrop) {
+            auto job = *std::exchange(m_LayerDrop, {});
             m_Canvas.EndGesture();
             FinishProperty();
-            if (auto* doc = Active()) {
-                if (core::commands::Reparent(*doc, layer, parent)) m_CollapsedGroups.erase({m_Current, parent});
-                else Report("Could not move layer to group.", true);
+            if (auto* doc = Active(); doc && job.tab == m_Current) {
+                const auto result = core::commands::MoveLayers(*doc, job.ids, job.target);
+                if (result != core::LayerTreeError::None) Report(core::LayerTreeMessage(result), true);
+                else if (job.target.placement == core::LayerPlacement::Into)
+                    m_CollapsedGroups.erase({m_Current, job.target.target});
             }
-        }
-        if (m_Reorder) {
-            m_Canvas.EndGesture();
-            FinishProperty();
-            if (auto* doc = Active()) core::commands::Reorder(*doc, m_Reorder->first, m_Reorder->second);
-            m_Reorder.reset();
         }
         if (std::exchange(m_Create, false)) {
             constexpr std::array<unsigned char, 4> colors[] = {{0, 0, 0, 0}, {255, 255, 255, 255}, {0, 0, 0, 255}};

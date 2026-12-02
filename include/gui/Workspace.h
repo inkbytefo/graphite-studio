@@ -147,8 +147,12 @@ private:
     std::optional<Action> m_Action;
     std::optional<Tool> m_Tool;
     std::optional<int> m_HistoryJump;
-    std::optional<std::pair<std::uint64_t, int>> m_Reorder;
-    std::optional<std::pair<std::uint64_t, std::uint64_t>> m_Reparent;
+    struct LayerDropJob {
+        std::uint64_t tab;
+        std::vector<std::uint64_t> ids;
+        core::LayerDrop target;
+    };
+    std::optional<LayerDropJob> m_LayerDrop;
     std::set<std::pair<std::uint64_t, std::uint64_t>> m_CollapsedGroups;
     std::vector<std::filesystem::path> m_Open;
     std::optional<std::pair<PathMode, std::filesystem::path>> m_PathJob;

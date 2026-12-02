@@ -52,6 +52,7 @@ add_library(graphite_core STATIC
     src/core/Image.cpp
     src/core/Layer.cpp
     src/core/LayerStack.cpp
+    src/core/LayerTopology.cpp
     src/core/Compositor.cpp
     src/core/HistoryManager.cpp
     src/core/DocumentCommands.cpp

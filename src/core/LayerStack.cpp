@@ -179,18 +179,6 @@ Layer* LayerStack::Insert(int index, LayerProperties props, Bytes image, Bytes m
     return result;
 }
 
-Layer* LayerStack::Duplicate() {
-    const auto* source = Selected();
-    if (!source || !HasCapacity(source->props.kind, !!source->mask) ||
-        (source->props.kind == LayerKind::Group && !Children(source->id).empty())) return nullptr;
-    auto props = source->props;
-    props.name += " Copy";
-    if (props.name.size() > 1024) props.name = "Layer Copy";
-    return Insert(SelectedIndex() + 1, std::move(props),
-        source->image ? source->image->Pixels() : Bytes{},
-        source->mask ? source->mask->Pixels() : Bytes{});
-}
-
 bool LayerStack::Remove(int index, bool allowEmpty) {
     auto* layer = At(index);
     if (!layer || (Count() == 1 && !allowEmpty) ||
@@ -205,16 +193,6 @@ bool LayerStack::Remove(int index, bool allowEmpty) {
         if (!m_MultiSelected.empty()) m_Selected = m_MultiSelected.back();
         else if (auto* next = At(std::min(index, Count() - 1))) Select(next->id);
     }
-    Touch();
-    return true;
-}
-
-bool LayerStack::Move(std::uint64_t id, int to) {
-    const int from = Index(id);
-    if (from < 0 || !At(to) || from == to || At(from)->props.parent != At(to)->props.parent) return false;
-    auto layer = std::move(m_Layers[from]);
-    m_Layers.erase(m_Layers.begin() + from);
-    m_Layers.insert(m_Layers.begin() + to, std::move(layer));
     Touch();
     return true;
 }

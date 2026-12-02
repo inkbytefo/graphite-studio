@@ -4,9 +4,14 @@
 #include "core/DocumentCommands.h"
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 
 namespace gui {
 namespace {
+
+struct LayerDragPayload {
+    std::uint64_t tab, id;
+};
 
 void EmptyPanel() {
     ImGui::TextDisabled("Open or create a document.");
@@ -77,7 +82,13 @@ void Workspace::RenderLayers() {
     const auto actionButton = [&](const char* text, Action action, const char* detail) {
         ImGui::BeginDisabled(!Enabled(action));
         if (ImGui::Button(text)) Queue(action);
-        ImGui::SetItemTooltip("%s", detail);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            const auto* layer = stack.Selected();
+            auto error = core::LayerTreeError::None;
+            if (layer && action == Action::Delete) error = stack.ValidateDelete(layer->id);
+            if (layer && action == Action::Duplicate) error = stack.ValidateDuplicate(layer->id);
+            ImGui::SetTooltip("%s", error == core::LayerTreeError::None ? detail : core::LayerTreeMessage(error));
+        }
         ImGui::EndDisabled();
     };
     actionButton("+ Layer", Action::RasterLayer, "New raster layer (Ctrl+Shift+N)");
@@ -197,7 +208,7 @@ void Workspace::RenderLayers() {
                 m_RenameTab = m_Current;
             }
         }
-        if (group) ImGui::SetItemTooltip("%s · %.0f%%\nAlt-drag a layer here to move it into the group.",
+        if (group) ImGui::SetItemTooltip("%s · %.0f%%\nAlt-drag selected layers here to move them into the group.",
             layer.props.name.c_str(), layer.props.opacity * 100.0f);
         else ImGui::SetItemTooltip("%s · %.0f%%%s", layer.props.name.c_str(), layer.props.opacity * 100.0f,
             layer.props.clipped ? "\nClipped to the base below" : "");
@@ -216,17 +227,41 @@ void Workspace::RenderLayers() {
                 textColor, layer.props.name.c_str());
             draw->PopClipRect();
         }
+        const auto rowMin = ImGui::GetItemRectMin(), rowMax = ImGui::GetItemRectMax();
         if (ImGui::BeginDragDropSource()) {
-            const auto id = layer.id;
-            ImGui::SetDragDropPayload("GRAPHITE_LAYER", &id, sizeof(id));
-            ImGui::TextUnformatted(layer.props.name.c_str());
+            const LayerDragPayload drag{m_Current, layer.id};
+            ImGui::SetDragDropPayload("GRAPHITE_LAYER", &drag, sizeof(drag));
+            if (selected && selection.size() > 1) ImGui::Text("%zu selected layers", selection.size());
+            else ImGui::TextUnformatted(layer.props.name.c_str());
             ImGui::EndDragDropSource();
         }
         if (ImGui::BeginDragDropTarget()) {
-            if (const auto* payload = ImGui::AcceptDragDropPayload("GRAPHITE_LAYER"); payload && payload->IsDelivery()) {
-                const auto id = *static_cast<const std::uint64_t*>(payload->Data);
-                if (group && ImGui::GetIO().KeyAlt) m_Reparent = {id, layer.id};
-                else m_Reorder = {id, index};
+            constexpr ImGuiDragDropFlags flags = ImGuiDragDropFlags_AcceptBeforeDelivery |
+                ImGuiDragDropFlags_AcceptNoDrawDefaultRect | ImGuiDragDropFlags_AcceptNoPreviewTooltip;
+            if (const auto* payload = ImGui::AcceptDragDropPayload("GRAPHITE_LAYER", flags);
+                payload && payload->DataSize == sizeof(LayerDragPayload)) {
+                LayerDragPayload drag{};
+                std::memcpy(&drag, payload->Data, sizeof(drag));
+                const auto [tab, id] = drag;
+                const auto& io = ImGui::GetIO();
+                using enum core::LayerPlacement;
+                const auto placement = group && io.KeyAlt ? Into : io.MousePos.y < (rowMin.y + rowMax.y) * 0.5f ? Above : Below;
+                const auto ids = std::find(selection.begin(), selection.end(), id) == selection.end()
+                    ? std::vector<std::uint64_t>{id} : selection;
+                const core::LayerDrop drop{layer.id, placement};
+                const auto error = tab == m_Current ? stack.ValidateMove(ids, drop) : core::LayerTreeError::InvalidTarget;
+                const bool valid = error == core::LayerTreeError::None;
+                auto* draw = ImGui::GetWindowDrawList();
+                const auto color = ImGui::GetColorU32(valid ? Gold : theme::Editor::TextError);
+                if (placement == Into) draw->AddRect(rowMin, rowMax, color, 3.0f, 0, 2.0f);
+                else {
+                    const auto y = placement == Above ? rowMin.y : rowMax.y;
+                    draw->AddLine({rowMin.x, y}, {rowMax.x, y}, color, 2.0f);
+                }
+                if (valid) ImGui::SetTooltip("Move %s %s", placement == Into ? "into" : placement == Above ? "above" : "below",
+                    layer.props.name.c_str());
+                else ImGui::SetTooltip("%s", core::LayerTreeMessage(error));
+                if (payload->IsDelivery() && tab == m_Current) m_LayerDrop = LayerDropJob{tab, ids, drop};
             }
             ImGui::EndDragDropTarget();
         }
@@ -280,9 +315,9 @@ void Workspace::RenderLayers() {
     ImGui::SameLine();
     actionButton("Down", Action::Down, "Move layer down");
     ImGui::SameLine();
-    actionButton("Duplicate", Action::Duplicate, "Duplicate layer (Ctrl+J)");
+    actionButton("Duplicate", Action::Duplicate, "Duplicate the active layer and its descendants (Ctrl+J)");
     ImGui::SameLine();
-    actionButton("Delete", Action::Delete, "Delete layer (Ctrl+Delete)");
+    actionButton("Delete", Action::Delete, "Delete the active layer and its descendants (Ctrl+Delete)");
     ImGui::EndDisabled();
     ImGui::End();
 }

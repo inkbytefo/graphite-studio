@@ -258,6 +258,24 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
         for (const auto& id : raw) ids.push_back(Identifier(id));
         return stack.SelectMany(ids);
     }
+    if (operation == "layer.move_many") {
+        Fields(edit, {"op", "layer_ids", "target_id", "placement"});
+        const auto target = Identifier(Field(edit, "target_id"), true);
+        const auto placement = String(Field(edit, "placement"), 16);
+        Require(placement == "above" || placement == "below" || placement == "into", "Unknown layer placement.");
+        auto ids = stack.MultiSelected();
+        if (edit.contains("layer_ids")) {
+            const auto& raw = edit.at("layer_ids");
+            Require(raw.is_array() && !raw.empty() && raw.size() <= core::LayerStack::LayerLimit,
+                "Provide one or more layer identifiers.");
+            ids.clear();
+            for (const auto& id : raw) ids.push_back(Identifier(id));
+        }
+        using enum core::LayerPlacement;
+        const auto result = MoveLayers(doc, ids, {target, placement == "into" ? Into : placement == "above" ? Above : Below});
+        Require(result == core::LayerTreeError::None, core::LayerTreeMessage(result));
+        return true;
+    }
     if (operation == "layer.group") {
         Fields(edit, {"op", "name"});
         return GroupSelection(doc, edit.contains("name") ? String(edit.at("name"), 1024) : "");
@@ -388,10 +406,14 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
         return true;
     }
     Fields(edit, {"op", "layer_id"});
+    if (operation == "layer.duplicate" || operation == "layer.delete") {
+        const bool duplicate = operation == "layer.duplicate";
+        const auto error = duplicate ? stack.ValidateDuplicate(layer->id) : stack.ValidateDelete(layer->id);
+        Require(error == core::LayerTreeError::None, core::LayerTreeMessage(error));
+        return duplicate ? Duplicate(doc, layer->id) : DeleteLayer(doc, layer->id);
+    }
     stack.Select(layer->id);
     if (operation == "layer.merge_down") return Compositor().Merge(doc, false);
-    if (operation == "layer.duplicate") return Duplicate(doc);
-    if (operation == "layer.delete") return DeleteLayer(doc);
     if (operation == "mask.add") return AddMask(doc);
     if (operation == "mask.invert") return InvertMask(doc);
     if (operation == "mask.remove") return RemoveMask(doc);
@@ -568,6 +590,10 @@ Json EditorHost::Tools() {
         Operation("layer.ungroup", layer, Json::array()),
         Operation("layer.reparent", {{"layer_id", positive}, {"parent_id", {{"type", "integer"}, {"minimum", 0}}}}, {"parent_id"}),
         Operation("layer.set_clipping", {{"layer_id", positive}, {"clipped", boolean}}, {"clipped"}),
+        Operation("layer.move_many", {{"layer_ids", {{"type", "array"}, {"minItems", 1},
+            {"maxItems", core::LayerStack::LayerLimit}, {"items", positive}}},
+            {"target_id", {{"type", "integer"}, {"minimum", 0}}},
+            {"placement", {{"type", "string"}, {"enum", {"above", "below", "into"}}}}}, {"target_id", "placement"}),
         Operation("layer.reorder", {{"layer_id", positive}, {"index", {{"type", "integer"}, {"minimum", 0}}}}, {"index"}),
         Operation("layer.duplicate", layer, Json::array()),
         Operation("layer.delete", layer, Json::array()),

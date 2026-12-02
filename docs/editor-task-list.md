@@ -10,7 +10,7 @@
 | --- | --- | --- | --- | --- |
 | A01 | Tamamlandı | Tahribatsız tuval kırpma | — | Serbest ve sabit oranlı kırpma, normalleştirilmiş tuval başlangıcı, önizleme ve iptal. Kırpma dışı kaynak alanı tekrar görünür yapılır. GSP yeniden açılışı ve export sınırı ayrı doğrulanır. |
 | A02 | Tamamlandı | Katman dönüşümü | — | Taşıma, ölçek, döndürme, yansıtma, pivot, oran kilidi ve sayısal giriş. Raster, maske ve seçim koordinatları için tutarlı eşleme. Tek onay bir undo adımı. Tekrar dönüşüm orijinal piksel kaynağından hesaplanır. |
-| A03 | Sırada | Dolu grup yaşam döngüsü | — | Alt ağaç kopyalama ve silme, kilitli çocukları koruma, çoklu taşıma, yeniden sıralama ve açık hedef geri bildirimi. Kopya bağımsız kimlikler alır ve grup maskesiyle kırpma zincirini korur. |
+| A03 | Tamamlandı | Dolu grup yaşam döngüsü | — | Alt ağaç kopyalama ve silme, kilitli çocukları koruma, çoklu taşıma, yeniden sıralama ve açık hedef geri bildirimi. Kopya bağımsız kimlikler alır ve grup maskesiyle kırpma zincirini korur. |
 | A04 | Sırada | Grup birleştirme ve kırpma zincirleri | A03 | Güvenli Merge Down, Merge Visible ve grup rasterleştirme için geçerli kombinasyonlar tanımlanır. Gizli, kilitli ve yarı saydam örneklerde piksel karşılaştırması yapılır. Grup çözülürken maske ve opaklık etkisinin nasıl ele alınacağı önizlemede görünür. |
 | A05 | Planlandı | Seçim bileştirme | — | Ekleme, çıkarma, kesişim, ters çevirme, genişletme, daraltma, elips ve çokgen. Yarı saydam kapsam sonuçları test edilir ve seçim maskeye aktarılır. |
 | A06 | Planlandı | Renk ve ton ayarları | — | Hue/Saturation, kanal başına Curves, RGB histogramı ve ayar önayarları. Açılan GSP aynı eğri ve kanal parametreleriyle görüntülenir. |
@@ -90,7 +90,7 @@
 
 - GSP v5 iç içe grubu, aktif katmanı, çoklu seçimi, kırpmayı ve PPI değerini yeniden açar. Döngü oluşturan grup taşıması reddedilir.
 - OpenGL testi yarı saydam tabanın alfa kapsamını, grup maskesini ve opaklığını piksel düzeyinde doğrular. Ajan testi grup işlemlerini, hatalı işlemin tüm adımları geri almasını ve undo davranışını kapsar.
-- Kırpılmış katman geçerli bir taban olmadan görünmez. Gruplar kendi kompozitlerini oluşturur. Grubu çözmek grup seviyesindeki maskeyi ve opaklığı kaldırır. Dolu gruplar, grup çözülmeden silinemez veya çoğaltılamaz. Grup ve kırpma içeren belgelerde birleştirme için ayrıca destek gerekir.
+- Kırpılmış katman geçerli bir taban olmadan görünmez. Gruplar kendi kompozitlerini oluşturur. Grubu çözmek grup seviyesindeki maskeyi ve opaklığı kaldırır. Dolu gruplar, alt ağaç korunarak kopyalanabilir ya da güvenli koşullarda silinebilir. Grup ve kırpma içeren belgelerde birleştirme A04 kapsamındadır.
 
 ## A01 · Tahribatsız kırpma doğrulaması
 
@@ -102,3 +102,9 @@
 - Linux Release + Mesa yazılım OpenGL: çekirdek, kompozit ve ajan protokolü test grupları geçti. GSP v7 turunda özgün veri, kırpma ve affine parametreleri korundu. Asimetrik örnekte 90° dönüşüm, fırça ve maske hizası GPU üzerinde doğrulandı.
 - Masaüstü GUI: Ctrl+T ile merkez pivot seçildi; yatay yansıma önizlemesi, Esc ile iptal, uygulama ve tek adımda geri alma görüntü pikselleriyle karşılaştırıldı. 850 × 550 pencerede kırpma ve dönüşüm girişleri ile uygulama/iptal eylemleri görünür.
 - Windows, fiziksel GPU ve yüksek DPI ayrıca doğrulanmadı.
+
+## A03 · Dolu grup yaşam döngüsü doğrulaması
+
+- Linux Release ve Mesa yazılım OpenGL: çekirdek, OpenGL ve ajan protokolü test gruplarının üçü de geçti. Genişletilmiş JSONL/MCP GPU doğrulaması da geçti.
+- Masaüstünde maskeli bir grup kopyalandı, silindi ve tek adımda geri alındı. Ctrl ile seçilen taban ve kırpılmış katman Alt-sürükleme ile başka gruba birlikte taşındı. Her durumun GSP kaydı yeniden açılarak çocuk sırası, maske ve kırpma ilişkisi kontrol edildi.
+- Testler kilitli çocuk, döngü, katman sayısı, yuvalama sınırı, son katman ve kırpma zinciri korumasını; ayrıca izole grup kopyasının GPU piksel eşitliğini kapsar. Windows, RTX 3060 ve yüksek DPI bu koşuda doğrulanmadı.

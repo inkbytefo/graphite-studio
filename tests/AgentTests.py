@@ -94,6 +94,47 @@ def test_layer_organization(binary, workspace):
     assert replies[5]["result"]["layers"] == grouped["layers"]
 
 
+def test_group_lifecycle(binary, workspace):
+    def rev(n):
+        return {"document_id": 1, "expected_revision": n}
+
+    fixture = [
+        {"op": "layer.add", "kind": "group", "name": "Destination"},
+        {"op": "layer.add", "kind": "raster", "name": "Anchor"},
+        {"op": "layer.select", "layer_id": 1},
+        {"op": "layer.add", "kind": "group", "name": "Source"},
+        {"op": "layer.add", "kind": "raster", "name": "Base"},
+        {"op": "layer.add", "kind": "raster", "name": "Clip"},
+        {"op": "layer.set_clipping", "layer_id": 6, "clipped": True},
+        {"op": "mask.add", "layer_id": 4},
+    ]
+    replies = run(binary, "--jsonl", workspace, [
+        request("new_document", name="Lifecycle", width=16, height=12),
+        request("edit_document", **rev(1), operations=fixture),
+        request("edit_document", **rev(2), operations=[{"op": "layer.duplicate", "layer_id": 4}]),
+        request("edit_document", **rev(3), operations=[
+            {"op": "layer.move_many", "layer_ids": [4, 7, 9], "target_id": 3, "placement": "above"},
+        ]),
+        request("edit_document", **rev(4), operations=[
+            {"op": "layer.update", "layer_id": 9, "locked": True},
+            {"op": "layer.delete", "layer_id": 7},
+        ]),
+        request("inspect_document"),
+        request("edit_document", **rev(4), operations=[{"op": "layer.delete", "layer_id": 7}]),
+        request("undo_document", **rev(5)),
+    ])
+    assert [r["ok"] for r in replies] == [True, True, True, True, False, True, True, True]
+    assert "locked" in replies[4]["error"].lower()
+    layout = replies[3]["result"]
+    assert replies[5]["result"] == layout and len(layout["history"]) == 4
+    assert [l["id"] for l in layout["layers"] if l["parent_id"] == 2] == [3, 4, 7]
+    assert {(l["id"], l["parent_id"], l["has_mask"], l["clipped"]) for l in layout["layers"]} >= {
+        (4, 2, True, False), (7, 2, True, False), (8, 7, False, False), (9, 7, False, True),
+    }
+    assert not {7, 8, 9} & {l["id"] for l in replies[6]["result"]["layers"]}
+    assert replies[7]["result"]["layers"] == layout["layers"]
+
+
 def test_canvas_crop(binary, workspace):
     full = dict(x=0, y=0, width=12, height=10)
     crop = dict(x=2, y=1, width=8, height=6)
@@ -222,6 +263,7 @@ if __name__ == "__main__":
         workspace = Path(directory)
         new = test_cli(args.binary, workspace)
         test_layer_organization(args.binary, workspace)
+        test_group_lifecycle(args.binary, workspace)
         test_canvas_crop(args.binary, workspace)
         test_affine(args.binary, workspace, args.gpu)
         test_mcp(args.binary, workspace, new, args.gpu)

@@ -183,10 +183,10 @@ bool Ungroup(Document& document, std::uint64_t id) {
 
 bool Reparent(Document& document, std::uint64_t id, std::uint64_t parent) {
     const auto* layer = document.layers.Find(id);
-    const auto* target = document.layers.Find(parent);
-    if (!layer || layer->props.locked || (target && target->props.locked) || !document.layers.SetParent(id, parent)) return false;
-    Commit(document, "Move layer to group");
-    return true;
+    if (!layer || layer->props.locked) return false;
+    if (const auto* target = document.layers.Find(parent); target && target->props.locked) return false;
+    if (layer->props.parent == parent) return true;
+    return MoveLayers(document, std::span(&id, 1), {parent, LayerPlacement::Into}) == LayerTreeError::None;
 }
 
 bool SetClipping(Document& document, std::uint64_t id, bool clipped) {
@@ -203,23 +203,34 @@ bool SetClipping(Document& document, std::uint64_t id, bool clipped) {
     return true;
 }
 
-bool Duplicate(Document& document) {
-    if (!document.layers.Duplicate()) return false;
-    Commit(document, "Duplicate layer");
+bool Duplicate(Document& document, std::uint64_t id) {
+    if (!id && document.layers.Selected()) id = document.layers.Selected()->id;
+    if (!document.layers.DuplicateSubtree(id)) return false;
+    Commit(document, "Duplicate layer tree");
     return true;
 }
 
-bool DeleteLayer(Document& document) {
-    const auto* layer = document.layers.Selected();
-    if (!layer || layer->props.locked || !document.layers.Remove(document.layers.SelectedIndex())) return false;
-    Commit(document, "Delete layer");
+bool DeleteLayer(Document& document, std::uint64_t id) {
+    if (!id && document.layers.Selected()) id = document.layers.Selected()->id;
+    if (!document.layers.DeleteSubtree(id)) return false;
+    Commit(document, "Delete layer tree");
     return true;
+}
+
+LayerTreeError MoveLayers(Document& document, std::span<const std::uint64_t> ids, LayerDrop drop) {
+    const auto result = document.layers.MoveSubtrees(ids, drop);
+    if (result == LayerTreeError::None) Commit(document, ids.size() > 1 ? "Move layers" : "Move layer");
+    return result;
 }
 
 bool Reorder(Document& document, std::uint64_t id, int target) {
-    if (!document.layers.Move(id, target)) return false;
-    Commit(document, "Reorder layer");
-    return true;
+    const auto& stack = document.layers;
+    const auto* layer = stack.Find(id);
+    const auto* destination = stack.At(target);
+    const auto from = stack.Index(id);
+    if (!layer || !destination || from == target || layer->props.parent != destination->props.parent) return false;
+    return MoveLayers(document, std::span(&id, 1),
+        {destination->id, target > from ? LayerPlacement::Above : LayerPlacement::Below}) == LayerTreeError::None;
 }
 
 bool AddMask(Document& document) {

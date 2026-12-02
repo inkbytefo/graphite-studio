@@ -39,7 +39,11 @@ Yeni belge kartları tuval oranını gösterir. Bir önayar seçtiğinizde geni�
 
 Katmanlar listesinde piksel veya maske minyatürüne tıklayarak fırça hedefini seçin. Siyah bir maske fırçası katmanı gizler, beyaz gösterir. **+ Tone** ile parlaklık/kontrast ekleyip değerleri Properties panelinden ayarlayın. **Workspace** menüsünden panel görünürlüğünü ve varsayılan yerleşimi yönetebilirsiniz.
 
-**+ Group** yeni grup oluşturur. Grubun yanındaki ok, çocuk katmanları açar veya kapatır. Bir katmanı gruba taşımak için Alt tuşu basılıyken katmanı grup satırına sürükleyin. Kırpma maskesini Layer menüsünden veya katman bağlam menüsünden oluşturabilirsiniz. Geçerli taban katmanı kırpılan katmanın altındaki aynı seviyede bulunur.
+**+ Group** yeni grup oluşturur. Grubun yanındaki ok, çocuk katmanları açar veya kapatır. **Duplicate** ve **Delete**, etkin grup doluysa maskeleri ve çocukları dahil tüm alt ağacı işler. Kilitli bir çocuk, grubun silinmesini veya taşınmasını engeller. Kopya ayrı kimlik ve piksel verisi kullanır; kaynak değişmez.
+
+Ctrl veya Shift ile birden çok satır seçin ve seçili satırlardan birini sürükleyin. Diğer satırların üst yarısına bırakmak seçim bloğunu hedefin üstüne, alt yarısına bırakmak altına taşır. Bir grubun içine taşımak için bırakırken Alt tutun. Altın çizgi veya çerçeve hedefi gösterir; geçersiz hedefte uyarı çıkar ve belge değişmez. **Up** ve **Down** aynı seviyedeki seçim bloğunu taşır. Her başarılı işlem tek geri alma adımıdır.
+
+Kırpma maskesini Layer menüsünden veya katman bağlam menüsünden oluşturabilirsiniz. Geçerli taban katmanı kırpılan katmanın altındaki aynı seviyede bulunur. Taşıma taban ilişkisini bozacaksa kırpılan katmanları tabanlarıyla birlikte seçin.
 
 ### Tahribatsız tuval kırpma
 
