@@ -2,7 +2,7 @@
 
 ## Çalışma dalı ve yayın kuralı
 
-- Tek geliştirme dalı: [`work/phase-a-silent-orbit`](https://github.com/inkbytefo/graphite-studio/tree/work/phase-a-silent-orbit). Taban: `feature/layer-organization`, `f8a1277`.
+- Faz A geliştirme dalı: [`work/phase-a-silent-orbit`](https://github.com/inkbytefo/graphite-studio/tree/work/phase-a-silent-orbit). Taban: `feature/layer-organization`, `f8a1277`.
 - Her tamamlanan görev için önce kapsam ve kabul kanıtını kaydet, ardından normal fast-forward güncellemeyle aynı GitHub dalını güncelle. Uzak dalın commit'ini doğrula. Ana dala birleştirme, force-push veya sürüm yayımlama bu iş akışına dahil değil.
 - Oturum ya da kullanım limiti yaklaşırsa yapılan işi küçük bir kontrol noktasına ayır. Son doğrulanmış commit'i, değişen dosyaları, çalışan veya başarısız testleri ve ilk yapılacak komutu kaydet. Denenmemiş işi tamamlandı olarak işaretleme. Doğrulanmış dalı bozmadan devam et.
 - Devam ederken önce `git fetch origin` ve `git status -sb` ile uzak dalı ve yerel farkları kontrol et; başkasının commit'lerini ezme.
@@ -16,7 +16,7 @@
 
 ## Kapsam kararı
 
-Faz A’da Linux üzerinde tamamlanabilen işler öne alındı. Windows/RTX 3060 ve bunlara bağlı fiziksel cihaz ve erişilebilirlik kabulü ertelendi; çalışan çapraz derleme bunun yerine geçmez. Kullanıcı yeni yön vermeden Faz B’ye başlanmaz. Açık platform ölçütleri [Faz A kabul kaydında](phase-a-validation.md).
+Faz A’da Linux üzerinde tamamlanabilen işler öne alındı. Windows/RTX 3060 ve bunlara bağlı fiziksel cihaz ve erişilebilirlik kabulü ertelendi; çalışan çapraz derleme bunun yerine geçmez. Kullanıcı yeni yön vermeden Faz B’ye başlanmaz. Faz A yerel Linux kabulüyle kapatıldı; GitHub Actions hesap kilidi nedeniyle ertelendi. BGFX 2D refaktörü ayrı `work/bgfx-2d-rhi` dalında ilerler. Açık platform ölçütleri [Faz A kabul kaydında](phase-a-validation.md).
 
 ## Tekrar doğrulama
 

@@ -44,4 +44,4 @@ Resmî referanslar: [GitHub runner etiketleri](https://docs.github.com/en/action
 
 ## GitHub sunucu kabulü
 
-Push, işleri oluşturuyor. [Graphite CI örnek koşusundaki not](https://github.com/inkbytefo/graphite-studio/actions/runs/46933607728#annotations) hesap faturalandırma kilidi nedeniyle Linux ve Windows işlerinin başlatılmadığını bildiriyor. Bu bir derleme/test hatası değil; yerel koşu bunun yerine GitHub başarısı sayılmaz. Kilit kalktığında en güncel geliştirme dalı commit’ini açıp yalnızca Linux işini yeniden çalıştır. Windows kabulü, kullanıcı kararıyla ertelendi.
+Push, işleri oluşturuyor. [0d4411d Graphite CI koşusundaki not](https://github.com/inkbytefo/graphite-studio/actions/runs/46934500373#annotations) hesap faturalandırma kilidi nedeniyle Linux ve Windows işlerinin başlatılmadığını bildiriyor. Bu bir derleme/test hatası değil; yerel koşu bunun yerine GitHub başarısı sayılmaz. Kilit kalktığında en güncel geliştirme dalı commit’ini açıp yalnızca Linux işini yeniden çalıştır. Linux ve Windows GitHub kabulü kullanıcı kararıyla ertelendi; Faz A yerel doğrulamayla kapatıldı.
