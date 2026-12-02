@@ -1,173 +1,75 @@
 #include "gui/Theme.h"
-#include <cstdio>
-
-#ifdef _WIN32
-#include <windows.h>
-#include <shlobj.h>
-#endif
+#include <filesystem>
 
 namespace gui {
 
-void ApplyPhotoshopTheme() {
-    ImGuiStyle& style = ImGui::GetStyle();
-    ImVec4* colors = style.Colors;
+void ApplyGraphiteTheme() {
+    ImGui::StyleColorsDark();
+    auto& style = ImGui::GetStyle();
+    style.WindowPadding = {12, 11};
+    style.FramePadding = {9, 6};
+    style.ItemSpacing = {8, 7};
+    style.ItemInnerSpacing = {6, 4};
+    style.WindowRounding = 0;
+    style.FrameRounding = 3;
+    style.PopupRounding = 5;
+    style.TabRounding = 3;
+    style.ScrollbarRounding = 3;
+    style.GrabRounding = 2;
+    style.WindowBorderSize = 1;
+    style.WindowMinSize = {46, 48};
+    style.DockingSeparatorSize = 2;
+    style.ScrollbarSize = 10;
 
-    // ── Geometry ──────────────────────────────────────────────
-    style.WindowRounding    = 0.0f;   // Photoshop uses sharp corners
-    style.ChildRounding     = 0.0f;
-    style.FrameRounding     = 2.0f;   // Subtle rounding on inputs
-    style.GrabRounding      = 2.0f;
-    style.PopupRounding     = 4.0f;
-    style.ScrollbarRounding = 2.0f;
-    style.TabRounding       = 4.0f;
-
-    style.WindowBorderSize  = 1.0f;
-    style.FrameBorderSize   = 0.0f;
-    style.PopupBorderSize   = 1.0f;
-    style.TabBorderSize     = 0.0f;
-
-    style.WindowPadding     = ImVec2(8.0f, 8.0f);
-    style.FramePadding      = ImVec2(6.0f, 4.0f);
-    style.ItemSpacing       = ImVec2(8.0f, 4.0f);
-    style.ItemInnerSpacing  = ImVec2(4.0f, 4.0f);
-    style.IndentSpacing     = 16.0f;
-    style.ScrollbarSize     = 12.0f;
-    style.GrabMinSize       = 8.0f;
-
-    style.WindowTitleAlign  = ImVec2(0.0f, 0.5f);
-    style.SeparatorTextAlign = ImVec2(0.0f, 0.5f);
-
-    // ── Photoshop 2026 Color Palette ──────────────────────────
-    // Sampled directly from Photoshop's "Dark" theme
-    ImVec4 bg_canvas       = ImVec4(0.118f, 0.118f, 0.118f, 1.0f);  // #1e1e1e  - canvas/docking bg
-    ImVec4 bg_panel        = ImVec4(0.176f, 0.176f, 0.176f, 1.0f);  // #2d2d2d  - panel/window bg
-    ImVec4 bg_popup        = ImVec4(0.157f, 0.157f, 0.157f, 1.0f);  // #282828  - popup bg
-    ImVec4 bg_header       = ImVec4(0.118f, 0.118f, 0.118f, 1.0f);  // #1e1e1e  - title bar
-    ImVec4 bg_menubar      = ImVec4(0.204f, 0.204f, 0.204f, 1.0f);  // #343434  - menu bar
-    ImVec4 bg_input        = ImVec4(0.137f, 0.137f, 0.137f, 1.0f);  // #232323  - input fields
-    ImVec4 bg_hover        = ImVec4(0.243f, 0.243f, 0.243f, 1.0f);  // #3e3e3e  - hover states
-    ImVec4 bg_active       = ImVec4(0.278f, 0.278f, 0.278f, 1.0f);  // #474747  - active/pressed
-    ImVec4 bg_tab_active   = ImVec4(0.176f, 0.176f, 0.176f, 1.0f);  // #2d2d2d  - active tab
-    ImVec4 bg_tab_inactive = ImVec4(0.137f, 0.137f, 0.137f, 1.0f);  // #232323  - inactive tab
-
-    ImVec4 accent          = ImVec4(0.176f, 0.365f, 0.667f, 1.0f);  // #2d5daa  - PS blue
-    ImVec4 accent_hover    = ImVec4(0.220f, 0.420f, 0.750f, 1.0f);  // #386bbf  - PS blue hover
-    ImVec4 accent_active   = ImVec4(0.145f, 0.310f, 0.580f, 1.0f);  // #254f94  - PS blue pressed
-
-    ImVec4 border          = ImVec4(0.243f, 0.243f, 0.243f, 1.0f);  // #3e3e3e  - borders
-    ImVec4 border_shadow   = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
-
-    ImVec4 text_primary    = ImVec4(0.800f, 0.800f, 0.800f, 1.0f);  // #cccccc  - main text
-    ImVec4 text_disabled   = ImVec4(0.502f, 0.502f, 0.502f, 1.0f);  // #808080  - disabled text
-
-    ImVec4 scrollbar_grab  = ImVec4(0.325f, 0.325f, 0.325f, 1.0f);  // #535353
-    ImVec4 scrollbar_hover = ImVec4(0.400f, 0.400f, 0.400f, 1.0f);  // #666666
-    ImVec4 scrollbar_active= ImVec4(0.502f, 0.502f, 0.502f, 1.0f);  // #808080
-
-    // ── Apply Colors ──────────────────────────────────────────
-    colors[ImGuiCol_Text]                   = text_primary;
-    colors[ImGuiCol_TextDisabled]           = text_disabled;
-    colors[ImGuiCol_WindowBg]               = bg_panel;
-    colors[ImGuiCol_ChildBg]                = ImVec4(0.0f, 0.0f, 0.0f, 0.0f); // transparent
-    colors[ImGuiCol_PopupBg]                = bg_popup;
-    colors[ImGuiCol_Border]                 = border;
-    colors[ImGuiCol_BorderShadow]           = border_shadow;
-
-    colors[ImGuiCol_FrameBg]                = bg_input;
-    colors[ImGuiCol_FrameBgHovered]         = bg_hover;
-    colors[ImGuiCol_FrameBgActive]          = bg_active;
-
-    colors[ImGuiCol_TitleBg]                = bg_header;
-    colors[ImGuiCol_TitleBgActive]          = bg_header;
-    colors[ImGuiCol_TitleBgCollapsed]       = bg_header;
-
-    colors[ImGuiCol_MenuBarBg]              = bg_menubar;
-
-    colors[ImGuiCol_ScrollbarBg]            = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
-    colors[ImGuiCol_ScrollbarGrab]          = scrollbar_grab;
-    colors[ImGuiCol_ScrollbarGrabHovered]   = scrollbar_hover;
-    colors[ImGuiCol_ScrollbarGrabActive]    = scrollbar_active;
-
-    colors[ImGuiCol_CheckMark]              = accent;
-    colors[ImGuiCol_SliderGrab]             = accent;
-    colors[ImGuiCol_SliderGrabActive]       = accent_hover;
-
-    colors[ImGuiCol_Button]                 = ImVec4(0.204f, 0.204f, 0.204f, 1.0f); // #343434
-    colors[ImGuiCol_ButtonHovered]          = bg_hover;
-    colors[ImGuiCol_ButtonActive]           = accent;
-
-    colors[ImGuiCol_Header]                 = ImVec4(0.220f, 0.220f, 0.220f, 1.0f); // #383838
-    colors[ImGuiCol_HeaderHovered]          = bg_hover;
-    colors[ImGuiCol_HeaderActive]           = accent;
-
-    colors[ImGuiCol_Separator]              = ImVec4(0.157f, 0.157f, 0.157f, 1.0f); // #282828
-    colors[ImGuiCol_SeparatorHovered]       = accent_hover;
-    colors[ImGuiCol_SeparatorActive]        = accent;
-
-    colors[ImGuiCol_ResizeGrip]             = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
-    colors[ImGuiCol_ResizeGripHovered]      = bg_hover;
-    colors[ImGuiCol_ResizeGripActive]       = accent;
-
-    colors[ImGuiCol_Tab]                    = bg_tab_inactive;
-    colors[ImGuiCol_TabHovered]             = bg_hover;
-    colors[ImGuiCol_TabActive]              = bg_tab_active;
-    colors[ImGuiCol_TabUnfocused]           = bg_tab_inactive;
-    colors[ImGuiCol_TabUnfocusedActive]     = bg_tab_active;
-
-    colors[ImGuiCol_DockingPreview]         = accent_hover;
-    colors[ImGuiCol_DockingEmptyBg]         = bg_canvas;
-
-    colors[ImGuiCol_PlotLines]              = accent;
-    colors[ImGuiCol_PlotLinesHovered]       = accent_hover;
-    colors[ImGuiCol_PlotHistogram]          = accent;
-    colors[ImGuiCol_PlotHistogramHovered]   = accent_hover;
-
-    colors[ImGuiCol_TableHeaderBg]          = bg_header;
-    colors[ImGuiCol_TableBorderStrong]      = border;
-    colors[ImGuiCol_TableBorderLight]       = ImVec4(0.196f, 0.196f, 0.196f, 1.0f);
-    colors[ImGuiCol_TableRowBg]             = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
-    colors[ImGuiCol_TableRowBgAlt]          = ImVec4(0.0f, 0.0f, 0.0f, 0.04f);
-
-    colors[ImGuiCol_TextSelectedBg]         = ImVec4(0.176f, 0.365f, 0.667f, 0.40f);
-    colors[ImGuiCol_DragDropTarget]         = accent_hover;
-    colors[ImGuiCol_NavHighlight]           = accent;
-    colors[ImGuiCol_NavWindowingHighlight]  = ImVec4(1.0f, 1.0f, 1.0f, 0.70f);
-    colors[ImGuiCol_NavWindowingDimBg]      = ImVec4(0.0f, 0.0f, 0.0f, 0.20f);
-    colors[ImGuiCol_ModalWindowDimBg]       = ImVec4(0.0f, 0.0f, 0.0f, 0.55f);
+    const ImVec4 panel{0.147f, 0.143f, 0.130f, 1.0f};
+    const ImVec4 input{0.101f, 0.098f, 0.090f, 1.0f};
+    const ImVec4 border{0.229f, 0.220f, 0.197f, 1.0f};
+    const ImVec4 hover{0.253f, 0.236f, 0.195f, 1.0f};
+    const ImVec4 selected{0.315f, 0.269f, 0.201f, 1.0f};
+    const ImVec4 tab{0.177f, 0.169f, 0.149f, 1.0f};
+    auto* c = style.Colors;
+    c[ImGuiCol_Text] = {0.91f, 0.89f, 0.84f, 1.0f};
+    c[ImGuiCol_TextDisabled] = Muted;
+    c[ImGuiCol_WindowBg] = panel;
+    c[ImGuiCol_PopupBg] = {0.170f, 0.163f, 0.147f, 1.0f};
+    c[ImGuiCol_Border] = c[ImGuiCol_Separator] = border;
+    c[ImGuiCol_FrameBg] = input;
+    c[ImGuiCol_FrameBgHovered] = hover;
+    c[ImGuiCol_FrameBgActive] = selected;
+    c[ImGuiCol_TitleBg] = c[ImGuiCol_TitleBgActive] = panel;
+    c[ImGuiCol_MenuBarBg] = {0.119f, 0.113f, 0.099f, 1.0f};
+    c[ImGuiCol_Button] = tab;
+    c[ImGuiCol_ButtonHovered] = c[ImGuiCol_HeaderHovered] = hover;
+    c[ImGuiCol_ButtonActive] = c[ImGuiCol_HeaderActive] = selected;
+    c[ImGuiCol_Header] = tab;
+    c[ImGuiCol_Tab] = c[ImGuiCol_TabDimmed] = input;
+    c[ImGuiCol_TabHovered] = hover;
+    c[ImGuiCol_TabSelected] = c[ImGuiCol_TabDimmedSelected] = selected;
+    c[ImGuiCol_TabSelectedOverline] = Gold;
+    c[ImGuiCol_DockingEmptyBg] = CanvasColor;
+    c[ImGuiCol_DockingPreview] = {Gold.x, Gold.y, Gold.z, 0.58f};
+    c[ImGuiCol_CheckMark] = c[ImGuiCol_SliderGrab] = c[ImGuiCol_SliderGrabActive] = Gold;
+    c[ImGuiCol_ResizeGripHovered] = c[ImGuiCol_ResizeGripActive] = selected;
+    c[ImGuiCol_ResizeGrip] = border;
+    c[ImGuiCol_DragDropTarget] = c[ImGuiCol_NavCursor] = Gold;
+    c[ImGuiCol_TextSelectedBg] = {Gold.x, Gold.y, Gold.z, 0.29f};
+    c[ImGuiCol_ScrollbarGrab] = border;
+    c[ImGuiCol_ScrollbarGrabHovered] = hover;
+    c[ImGuiCol_ScrollbarGrabActive] = selected;
+    c[ImGuiCol_ModalWindowDimBg] = {0.04f, 0.03f, 0.02f, 0.70f};
 }
 
 void InitFonts(ImGuiIO& io) {
-    io.Fonts->Clear();
-
-    float fontSize = 15.0f;
-    bool fontLoaded = false;
-
 #ifdef _WIN32
-    // Try to load Segoe UI from the Windows Fonts directory
-    char winDir[MAX_PATH] = {0};
-    if (GetWindowsDirectoryA(winDir, MAX_PATH)) {
-        char fontPath[MAX_PATH];
-        snprintf(fontPath, MAX_PATH, "%s\\Fonts\\segoeui.ttf", winDir);
-
-        ImFontConfig cfg;
-        cfg.OversampleH = 2;
-        cfg.OversampleV = 1;
-        cfg.PixelSnapH = true;
-
-        ImFont* font = io.Fonts->AddFontFromFileTTF(fontPath, fontSize, &cfg);
-        if (font) {
-            fontLoaded = true;
-        }
-    }
+    constexpr auto font = "C:/Windows/Fonts/segoeui.ttf";
+#else
+    constexpr auto font = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
 #endif
-
-    if (!fontLoaded) {
-        // Fallback: use ImGui built-in font with larger size
-        ImFontConfig cfg;
-        cfg.SizePixels = 14.0f;
-        cfg.OversampleH = 2;
-        io.Fonts->AddFontDefault(&cfg);
-    }
+    std::error_code error;
+    if (std::filesystem::is_regular_file(font, error) && io.Fonts->AddFontFromFileTTF(font, 15.0f)) return;
+    ImFontConfig config;
+    config.SizePixels = 15.0f;
+    io.Fonts->AddFontDefault(&config);
 }
 
 } // namespace gui

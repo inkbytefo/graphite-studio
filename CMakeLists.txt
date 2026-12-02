@@ -3,71 +3,51 @@ project(GraphiteStudio LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-
-# Configure FetchContent
-include(FetchContent)
-
-# 1. Fetch GLAD 2 (OpenGL Loader Generator)
-FetchContent_Declare(
-    glad
-    GIT_REPOSITORY https://github.com/Dav1dde/glad.git
-    GIT_TAG        v2.0.8
-    SOURCE_SUBDIR  cmake
-)
-FetchContent_MakeAvailable(glad)
-
-# Generate glad target using glad2 generator function
-glad_add_library(glad_gl_46 API gl:core=4.6)
-target_include_directories(glad_gl_46 PUBLIC ${CMAKE_CURRENT_BINARY_DIR}/gladsources/glad_gl_46/include)
-
-
-# 2. Fetch GLFW
-FetchContent_Declare(
-    glfw
-    GIT_REPOSITORY https://github.com/glfw/glfw.git
-    GIT_TAG        3.4
-)
-set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
-set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
-FetchContent_MakeAvailable(glfw)
-
-# 3. Fetch Dear ImGui (Docking Branch)
-FetchContent_Declare(
-    imgui
-    GIT_REPOSITORY https://github.com/ocornut/imgui.git
-    GIT_TAG        docking
-)
-FetchContent_MakeAvailable(imgui)
-
-# ImGui does not provide its own CMakeLists.txt. We define it manually.
-FetchContent_GetProperties(imgui)
-if(NOT imgui_POPULATED)
-    FetchContent_Populate(imgui)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(MSVC)
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/utf-8>")
 endif()
 
-set(IMGUI_SOURCES
-    ${imgui_SOURCE_DIR}/imgui.cpp
-    ${imgui_SOURCE_DIR}/imgui_draw.cpp
-    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
-    ${imgui_SOURCE_DIR}/imgui_tables.cpp
-    ${imgui_SOURCE_DIR}/imgui_demo.cpp
-    ${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp
-    ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp
-)
+include(FetchContent)
+include(CTest)
 
-add_library(imgui STATIC ${IMGUI_SOURCES})
-target_include_directories(imgui PUBLIC 
-    ${imgui_SOURCE_DIR}
-    ${imgui_SOURCE_DIR}/backends
-)
-# ImGui links to GLFW and the generated glad library
-target_link_libraries(imgui PUBLIC glfw glad_gl_46)
+FetchContent_Declare(glad
+    GIT_REPOSITORY https://github.com/Dav1dde/glad.git
+    GIT_TAG v2.0.8
+    GIT_SHALLOW ON
+    SOURCE_SUBDIR cmake)
+FetchContent_MakeAvailable(glad)
+glad_add_library(glad_gl_core REPRODUCIBLE API gl:core=4.5)
 
-# 4. Main Executable
-add_executable(GraphiteStudio 
-    src/main.cpp
+set(GLFW_BUILD_DOCS OFF CACHE BOOL "")
+set(GLFW_BUILD_TESTS OFF CACHE BOOL "")
+set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "")
+set(GLFW_INSTALL OFF CACHE BOOL "")
+FetchContent_Declare(glfw
+    GIT_REPOSITORY https://github.com/glfw/glfw.git
+    GIT_TAG 3.4
+    GIT_SHALLOW ON)
+FetchContent_MakeAvailable(glfw)
+
+FetchContent_Declare(imgui_source
+    GIT_REPOSITORY https://github.com/ocornut/imgui.git
+    GIT_TAG v1.92.7-docking
+    GIT_SHALLOW ON)
+FetchContent_MakeAvailable(imgui_source)
+
+add_library(graphite_imgui STATIC
+    ${imgui_source_SOURCE_DIR}/imgui.cpp
+    ${imgui_source_SOURCE_DIR}/imgui_draw.cpp
+    ${imgui_source_SOURCE_DIR}/imgui_widgets.cpp
+    ${imgui_source_SOURCE_DIR}/imgui_tables.cpp
+    ${imgui_source_SOURCE_DIR}/backends/imgui_impl_glfw.cpp
+    ${imgui_source_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp)
+target_include_directories(graphite_imgui PUBLIC
+    ${imgui_source_SOURCE_DIR} ${imgui_source_SOURCE_DIR}/backends)
+target_link_libraries(graphite_imgui PUBLIC glfw)
+target_compile_definitions(graphite_imgui PRIVATE GLFW_INCLUDE_NONE)
+
+add_library(graphite_core STATIC
     src/core/Image.cpp
     src/core/Layer.cpp
     src/core/LayerStack.cpp
@@ -76,31 +56,32 @@ add_executable(GraphiteStudio
     src/core/DocumentCommands.cpp
     src/core/BrushEngine.cpp
     src/core/Document.cpp
-    src/core/Application.cpp
     src/core/GLWrappers.cpp
-    src/platform/FileDialogs.cpp
+    src/platform/FileDialogs.cpp)
+target_include_directories(graphite_core PUBLIC include PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(graphite_core PUBLIC glad_gl_core)
+if(WIN32)
+    target_link_libraries(graphite_core PRIVATE comdlg32)
+endif()
+
+add_executable(GraphiteStudio
+    src/main.cpp
+    src/core/Application.cpp
     src/gui/CanvasView.cpp
     src/gui/Theme.cpp
     src/gui/Workspace.cpp
     src/gui/Toolbar.cpp
-    src/gui/StatusBar.cpp
-    src/gui/PropertiesPanel.cpp
-    src/gui/LayersPanel.cpp
-    src/gui/OptionsBar.cpp
-    src/gui/HistoryPanel.cpp
-    src/gui/ColorPanel.cpp
-    src/gui/IconHelper.cpp
-)
+    src/gui/EditorPanels.cpp
+    src/gui/EditorDialogs.cpp)
+target_link_libraries(GraphiteStudio PRIVATE graphite_core graphite_imgui)
+if(MINGW)
+    target_link_options(GraphiteStudio PRIVATE -municode)
+endif()
 
-target_include_directories(GraphiteStudio PRIVATE 
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
-    ${CMAKE_CURRENT_SOURCE_DIR}
-)
-
-target_link_libraries(GraphiteStudio PRIVATE imgui glad_gl_46 glfw)
-
-# Windows Specific Link Options
-if(WIN32)
-    # Ensure OpenGL and Comdlg32 standard libraries are linked
-    target_link_libraries(GraphiteStudio PRIVATE Opengl32 comdlg32 Shell32)
+if(BUILD_TESTING)
+    add_executable(graphite_tests tests/EditorTests.cpp)
+    target_link_libraries(graphite_tests PRIVATE graphite_core glfw)
+    add_test(NAME editor-core COMMAND graphite_tests)
+    add_test(NAME editor-opengl COMMAND graphite_tests --gpu)
+    set_tests_properties(editor-opengl PROPERTIES SKIP_RETURN_CODE 77)
 endif()

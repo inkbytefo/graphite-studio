@@ -1,103 +1,220 @@
 #include "core/Document.h"
 #include "core/Image.h"
-#include <glad/gl.h>
 #include <algorithm>
-#include <iostream>
-#include <vector>
+#include <bit>
+#include <cctype>
+#include <cmath>
+#include <fstream>
+#include <random>
+#include <stdexcept>
 
 namespace core {
+namespace {
+constexpr std::array<char, 8> Magic{'G', 'R', 'A', 'P', 'H', 'I', 'T', 'E'};
+constexpr std::uint32_t Version = 1;
+constexpr std::uint32_t NameLimit = 1024;
 
-Document::Document() : m_Loaded(false), m_Width(0), m_Height(0) {}
-
-Document::~Document() {
-    Clear();
+void Write(std::ostream& out, std::uint32_t value) {
+    const unsigned char bytes[] = {static_cast<unsigned char>(value), static_cast<unsigned char>(value >> 8),
+        static_cast<unsigned char>(value >> 16), static_cast<unsigned char>(value >> 24)};
+    out.write(reinterpret_cast<const char*>(bytes), sizeof(bytes));
 }
 
-void Document::Clear() {
-    m_LayerStack.Clear();
-    m_History.Clear();
-    m_Name.clear();
-    m_Width = 0;
-    m_Height = 0;
-    m_Loaded = false;
+std::uint32_t Read(std::istream& in) {
+    unsigned char bytes[4];
+    in.read(reinterpret_cast<char*>(bytes), sizeof(bytes));
+    return std::uint32_t(bytes[0]) | (std::uint32_t(bytes[1]) << 8) |
+        (std::uint32_t(bytes[2]) << 16) | (std::uint32_t(bytes[3]) << 24);
 }
 
-bool Document::LoadFromFile(const std::string& filepath) {
-    Clear();
+void Require(bool condition, const char* message) {
+    if (!condition) throw std::runtime_error(message);
+}
 
-    core::Image tempImage;
-    if (!tempImage.LoadFromFile(filepath)) {
+void WriteName(std::ostream& out, const std::string& text) {
+    Require(text.size() <= NameLimit, "Project name or layer name is too long.");
+    Write(out, static_cast<std::uint32_t>(text.size()));
+    out.write(text.data(), text.size());
+}
+
+std::string ReadName(std::istream& in) {
+    const auto length = Read(in);
+    Require(length && length <= NameLimit, "Invalid project or layer name.");
+    std::string text(length, '\0');
+    in.read(text.data(), length);
+    Require(text.find('\0') == std::string::npos, "Invalid project or layer name.");
+    return text;
+}
+
+bool IsProject(const std::filesystem::path& path) {
+    auto extension = PathText(path.extension());
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return extension == ".gsp";
+}
+
+class StagingDirectory {
+public:
+    explicit StagingDirectory(const std::filesystem::path& parent) {
+        std::random_device random;
+        for (int attempt = 0; attempt < 16; ++attempt) {
+            auto candidate = parent / (".graphite-save-" + std::to_string(random()));
+            if (std::filesystem::create_directory(candidate)) {
+                path = std::move(candidate);
+                return;
+            }
+        }
+        throw std::runtime_error("Could not stage the project save.");
+    }
+    ~StagingDirectory() {
+        std::error_code ignored;
+        std::filesystem::remove_all(path, ignored);
+    }
+    std::filesystem::path path;
+};
+} // namespace
+
+std::filesystem::path PathFromText(std::string_view text) {
+    return std::filesystem::path(std::u8string(text.begin(), text.end()));
+}
+
+std::string PathText(const std::filesystem::path& path) {
+    const auto text = path.u8string();
+    return {text.begin(), text.end()};
+}
+
+Document::Document(std::string name, int width, int height)
+    : layers(width, height), m_Name(std::move(name)) {}
+
+bool Document::ValidDimensions(int width, int height) {
+    return width > 0 && height > 0 && width <= MaxDimension && height <= MaxDimension &&
+        std::size_t(width) * height <= MaxPixels;
+}
+
+std::unique_ptr<Document> Document::Create(std::string name, int width, int height,
+                                           const std::array<unsigned char, 4>& color) {
+    if (!ValidDimensions(width, height) || name.empty() || name.size() > NameLimit) return {};
+    auto doc = std::unique_ptr<Document>(new Document(std::move(name), width, height));
+    Bytes pixels(std::size_t(width) * height * 4);
+    for (std::size_t i = 0; i < pixels.size(); i += 4)
+        std::copy(color.begin(), color.end(), pixels.begin() + i);
+    doc->layers.Insert(0, {"Background"}, std::move(pixels));
+    doc->history.Commit(doc->layers, "New document");
+    return doc;
+}
+
+std::unique_ptr<Document> Document::Open(const std::filesystem::path& path, std::string& error) {
+    try {
+        if (IsProject(path)) return OpenProject(path);
+        Image image;
+        Require(image.LoadFromFile(PathText(path)), "Could not decode this image or its dimensions exceed the canvas limit.");
+        auto name = PathText(path.stem());
+        if (name.empty()) name = "Untitled";
+        auto doc = std::unique_ptr<Document>(new Document(std::move(name), image.GetWidth(), image.GetHeight()));
+        doc->layers.Insert(0, {"Background"}, image.TakePixels());
+        doc->history.Commit(doc->layers, "Open image");
+        doc->m_SavedRevision = doc->history.CurrentRevision();
+        return doc;
+    } catch (const std::ios_base::failure&) {
+        error = "Could not read the project. Check the path and file completeness.";
+    } catch (const std::exception& exception) {
+        error = exception.what();
+    }
+    return {};
+}
+
+std::unique_ptr<Document> Document::OpenProject(const std::filesystem::path& path) {
+    std::ifstream in;
+    in.exceptions(std::ios::badbit | std::ios::failbit);
+    in.open(path, std::ios::binary);
+    std::array<char, Magic.size()> signature{};
+    in.read(signature.data(), signature.size());
+    Require(signature == Magic, "This is not a Graphite Studio project.");
+    Require(Read(in) == Version, "This Graphite Studio project uses an unsupported version.");
+    const auto width = Read(in), height = Read(in);
+    Require(width <= MaxDimension && height <= MaxDimension && ValidDimensions(width, height),
+        "Invalid project dimensions.");
+    const auto count = Read(in), selected = Read(in);
+    Require(count > 0 && count <= LayerStack::LayerLimit && selected < count, "Invalid project layer stack.");
+    auto doc = std::unique_ptr<Document>(new Document(ReadName(in), width, height));
+    const auto pixels = std::size_t(width) * height;
+    auto readRaster = [&](std::size_t size) {
+        Bytes bytes(size);
+        in.read(reinterpret_cast<char*>(bytes.data()), size);
+        return bytes;
+    };
+    for (std::uint32_t i = 0; i < count; ++i) {
+        LayerProperties props{ReadName(in)};
+        const auto kind = Read(in), flags = Read(in), blend = Read(in);
+        Require(kind <= 1 && flags <= 7 && blend < std::uint32_t(BlendMode::Count), "Invalid layer metadata.");
+        props.kind = static_cast<LayerKind>(kind);
+        props.visible = flags & 1;
+        props.locked = flags & 2;
+        props.blend = static_cast<BlendMode>(blend);
+        props.opacity = std::bit_cast<float>(Read(in));
+        props.x = std::bit_cast<std::int32_t>(Read(in));
+        props.y = std::bit_cast<std::int32_t>(Read(in));
+        props.brightness = std::bit_cast<float>(Read(in));
+        props.contrast = std::bit_cast<float>(Read(in));
+        Require(props.opacity >= 0 && props.opacity <= 1 && props.x >= -MaxDimension && props.x <= MaxDimension &&
+            props.y >= -MaxDimension && props.y <= MaxDimension &&
+            props.brightness >= -1 && props.brightness <= 1 && props.contrast >= -1 && props.contrast <= 1,
+            "Invalid layer properties.");
+        const bool masked = flags & 4;
+        Require(doc->layers.HasCapacity(props.kind, masked), "Project exceeds the layer storage limit.");
+        Bytes image = props.kind == LayerKind::Raster ? readRaster(pixels * 4) : Bytes{};
+        Bytes mask = masked ? readRaster(pixels) : Bytes{};
+        doc->layers.Insert(i, std::move(props), std::move(image), std::move(mask));
+    }
+    Require(in.peek() == std::char_traits<char>::eof(), "Unexpected data at the end of the project.");
+    doc->layers.Select(doc->layers.At(selected)->id);
+    doc->history.Commit(doc->layers, "Open project");
+    doc->m_Path = path;
+    doc->m_SavedRevision = doc->history.CurrentRevision();
+    return doc;
+}
+
+bool Document::Save(const std::filesystem::path& path, std::string& error) {
+    try {
+        Require(IsProject(path), "Use a .gsp extension for projects.");
+        StagingDirectory staging(path.parent_path().empty() ? std::filesystem::path(".") : path.parent_path());
+        const auto temporary = staging.path / "document.gsp";
+        std::ofstream out;
+        out.exceptions(std::ios::badbit | std::ios::failbit);
+        out.open(temporary, std::ios::binary);
+        out.write(Magic.data(), Magic.size());
+        Write(out, Version);
+        Write(out, layers.Width());
+        Write(out, layers.Height());
+        Write(out, layers.Count());
+        Write(out, layers.SelectedIndex());
+        WriteName(out, m_Name);
+        for (int i = 0; i < layers.Count(); ++i) {
+            const auto* layer = layers.At(i);
+            const auto& props = layer->props;
+            WriteName(out, props.name);
+            Write(out, static_cast<std::uint32_t>(props.kind));
+            Write(out, (props.visible ? 1 : 0) | (props.locked ? 2 : 0) | (layer->mask ? 4 : 0));
+            Write(out, static_cast<std::uint32_t>(props.blend));
+            Write(out, std::bit_cast<std::uint32_t>(props.opacity));
+            Write(out, std::bit_cast<std::uint32_t>(std::int32_t(props.x)));
+            Write(out, std::bit_cast<std::uint32_t>(std::int32_t(props.y)));
+            Write(out, std::bit_cast<std::uint32_t>(props.brightness));
+            Write(out, std::bit_cast<std::uint32_t>(props.contrast));
+            for (auto* raster : {layer->image.get(), layer->mask.get()}) {
+                if (raster) out.write(reinterpret_cast<const char*>(raster->Pixels().data()), raster->Pixels().size());
+            }
+        }
+        out.close();
+        auto savedPath = path;
+        std::filesystem::rename(temporary, path);
+        m_Path = std::move(savedPath);
+        m_SavedRevision = history.CurrentRevision();
+        return true;
+    } catch (const std::exception& exception) {
+        error = exception.what();
         return false;
     }
-
-    m_Width = tempImage.GetWidth();
-    m_Height = tempImage.GetHeight();
-    
-    // Extrct file name from path
-    size_t lastSlash = filepath.find_last_of("/\\");
-    if (lastSlash != std::string::npos) {
-        m_Name = filepath.substr(lastSlash + 1);
-    } else {
-        m_Name = filepath;
-    }
-
-    m_LayerStack.AddLayer("Background", m_Width, m_Height, tempImage.GetPixels());
-    m_Loaded = true;
-
-    m_History.RecordState(m_LayerStack, "Open Image");
-    return true;
-}
-
-bool Document::SaveCompositeToFile(const std::string& filepath, unsigned int textureId) const {
-    if (!m_Loaded || textureId == 0) return false;
-
-    std::vector<unsigned char> pixels(m_Width * m_Height * 4);
-
-    // Direct State Access (DSA): Retrieve texture image data directly from the texture object
-    // without binding the framebuffer or texture targets.
-    glGetTextureSubImage(textureId, 0, 0, 0, 0, m_Width, m_Height, 1, GL_RGBA, GL_UNSIGNED_BYTE, static_cast<GLsizei>(pixels.size()), pixels.data());
-
-    // Flip the image vertically for file output (OpenGL coordinate correction)
-    std::vector<unsigned char> flippedPixels(m_Width * m_Height * 4);
-    int rowSize = m_Width * 4;
-    for (int y = 0; y < m_Height; ++y) {
-        std::copy(
-            pixels.data() + y * rowSize,
-            pixels.data() + (y + 1) * rowSize,
-            flippedPixels.data() + (m_Height - 1 - y) * rowSize
-        );
-    }
-
-    core::Image tempImg(m_Width, m_Height, 4);
-    std::copy(flippedPixels.begin(), flippedPixels.end(), tempImg.GetPixels());
-    return tempImg.SaveToFile(filepath);
-}
-
-bool Document::CreateNew(const std::string& name, int width, int height, ImVec4 bgColor) {
-    Clear();
-
-    m_Name = name;
-    m_Width = width;
-    m_Height = height;
-
-    std::vector<unsigned char> pixels(width * height * 4);
-    unsigned char r = static_cast<unsigned char>(std::clamp(bgColor.x * 255.0f, 0.0f, 255.0f));
-    unsigned char g = static_cast<unsigned char>(std::clamp(bgColor.y * 255.0f, 0.0f, 255.0f));
-    unsigned char b = static_cast<unsigned char>(std::clamp(bgColor.z * 255.0f, 0.0f, 255.0f));
-    unsigned char a = static_cast<unsigned char>(std::clamp(bgColor.w * 255.0f, 0.0f, 255.0f));
-    
-    for (int i = 0; i < width * height * 4; i += 4) {
-        pixels[i]   = r;
-        pixels[i+1] = g;
-        pixels[i+2] = b;
-        pixels[i+3] = a;
-    }
-    
-    m_LayerStack.AddLayer(name, width, height, pixels.data());
-    m_Loaded = true;
-
-    m_History.RecordState(m_LayerStack, "New Document");
-    return true;
 }
 
 } // namespace core

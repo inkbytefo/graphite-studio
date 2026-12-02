@@ -4,100 +4,55 @@
 #define NOMINMAX
 #include <windows.h>
 #include <commdlg.h>
+#include <algorithm>
+#include <array>
+#include <filesystem>
 #endif
 
 namespace platform {
 
-// ── UTF Conversion Helpers ───────────────────────────────────────────────────
-
-std::string WStringToUTF8(const std::wstring& wstr) {
+std::wstring UTF8ToWString(const std::string& text) {
 #ifdef _WIN32
-    if (wstr.empty()) return "";
-    int size_needed = WideCharToMultiByte(CP_UTF8, 0, &wstr[0], (int)wstr.size(), NULL, 0, NULL, NULL);
-    std::string strTo(size_needed, 0);
-    WideCharToMultiByte(CP_UTF8, 0, &wstr[0], (int)wstr.size(), &strTo[0], size_needed, NULL, NULL);
-    return strTo;
+    const int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    if (count <= 0) return {};
+    std::wstring result(count, L'\0');
+    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), result.data(), count);
+    return result;
 #else
-    // On non-Windows platforms, wstring is rarely used; provide a basic stub
-    return std::string(wstr.begin(), wstr.end());
+    return std::wstring(text.begin(), text.end());
 #endif
 }
 
-std::wstring UTF8ToWString(const std::string& str) {
+std::string ChooseFile(DialogMode mode, const std::string& suggested) {
 #ifdef _WIN32
-    if (str.empty()) return L"";
-    int size_needed = MultiByteToWideChar(CP_UTF8, 0, str.c_str(), -1, NULL, 0);
-    std::wstring wpath(size_needed, 0);
-    MultiByteToWideChar(CP_UTF8, 0, str.c_str(), -1, &wpath[0], size_needed);
-    return wpath;
-#else
-    return std::wstring(str.begin(), str.end());
-#endif
-}
-
-// ── Native File Dialogs ──────────────────────────────────────────────────────
-
-#ifdef _WIN32
-
-std::string OpenFileDialog() {
-    wchar_t szFile[260] = { 0 };
-    OPENFILENAMEW ofn;
-    ZeroMemory(&ofn, sizeof(ofn));
-    ofn.lStructSize = sizeof(ofn);
-    ofn.hwndOwner = NULL;
-    ofn.lpstrFile = szFile;
-    ofn.nMaxFile = sizeof(szFile);
-    ofn.lpstrFilter = L"Görsel Dosyaları (*.png;*.jpg;*.jpeg;*.bmp;*.tga)\0*.png;*.jpg;*.jpeg;*.bmp;*.tga\0Tüm Dosyalar (*.*)\0*.*\0";
-    ofn.nFilterIndex = 1;
-    ofn.lpstrFileTitle = NULL;
-    ofn.nMaxFileTitle = 0;
-    ofn.lpstrInitialDir = NULL;
-    ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
-
-    if (GetOpenFileNameW(&ofn) == TRUE) {
-        return WStringToUTF8(std::wstring(ofn.lpstrFile));
+    std::array<wchar_t, 32768> filename{};
+    auto initial = UTF8ToWString(suggested);
+    std::copy_n(initial.begin(), std::min(initial.size(), filename.size() - 1), filename.begin());
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = GetActiveWindow();
+    dialog.lpstrFile = filename.data();
+    dialog.nMaxFile = static_cast<DWORD>(filename.size());
+    dialog.nFilterIndex = 1;
+    dialog.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST;
+    if (mode == DialogMode::Open) {
+        dialog.Flags |= OFN_FILEMUSTEXIST;
+        dialog.lpstrFilter = L"Graphite projects and images\0*.gsp;*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.psd;*.gif;*.hdr;*.pic;*.pnm\0All files\0*.*\0";
+        if (!GetOpenFileNameW(&dialog)) return {};
+    } else {
+        dialog.Flags |= OFN_OVERWRITEPROMPT;
+        dialog.lpstrDefExt = mode == DialogMode::Project ? L"gsp" : L"png";
+        dialog.lpstrFilter = mode == DialogMode::Project ? L"Graphite project\0*.gsp\0" :
+            L"PNG image\0*.png\0JPEG image\0*.jpg;*.jpeg\0BMP image\0*.bmp\0TGA image\0*.tga\0";
+        if (!GetSaveFileNameW(&dialog)) return {};
     }
-    return "";
-}
-
-std::string SaveFileDialog() {
-    wchar_t szFile[260] = { 0 };
-    OPENFILENAMEW ofn;
-    ZeroMemory(&ofn, sizeof(ofn));
-    ofn.lStructSize = sizeof(ofn);
-    ofn.hwndOwner = NULL;
-    ofn.lpstrFile = szFile;
-    ofn.nMaxFile = sizeof(szFile);
-    ofn.lpstrFilter = L"PNG Görsel (*.png)\0*.png\0JPEG Görsel (*.jpg;*.jpeg)\0*.jpg;*.jpeg\0BMP Görsel (*.bmp)\0*.bmp\0TGA Görsel (*.tga)\0*.tga\0";
-    ofn.nFilterIndex = 1;
-    ofn.lpstrFileTitle = NULL;
-    ofn.nMaxFileTitle = 0;
-    ofn.lpstrInitialDir = NULL;
-    ofn.Flags = OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT;
-
-    if (GetSaveFileNameW(&ofn) == TRUE) {
-        std::wstring path(ofn.lpstrFile);
-        if (path.find(L'.') == std::wstring::npos) {
-            if (ofn.nFilterIndex == 1) path += L".png";
-            else if (ofn.nFilterIndex == 2) path += L".jpg";
-            else if (ofn.nFilterIndex == 3) path += L".bmp";
-            else if (ofn.nFilterIndex == 4) path += L".tga";
-        }
-        return WStringToUTF8(path);
-    }
-    return "";
-}
-
+    const auto path = std::filesystem::path(filename.data()).u8string();
+    return {path.begin(), path.end()};
 #else
-
-std::string OpenFileDialog() {
-    return ""; // Fallback for other platforms
-}
-
-std::string SaveFileDialog() {
-    return "";
-}
-
+    (void)mode;
+    (void)suggested;
+    return {};
 #endif
+}
 
 } // namespace platform

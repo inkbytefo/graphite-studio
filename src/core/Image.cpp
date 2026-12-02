@@ -1,5 +1,8 @@
 #include "core/Image.h"
 #include "platform/FileDialogs.h"
+#include "core/Document.h"
+#include <cctype>
+#include <memory>
 #include <iostream>
 #include <algorithm>
 
@@ -25,42 +28,35 @@ Image::~Image() {
 bool Image::LoadFromFile(const std::string& filepath) {
     Clear();
 
-    // Force 4 channels (RGBA) for OpenGL compatibility
     int width, height, channels;
-    unsigned char* data = nullptr;
-
 #ifdef _WIN32
-    // Convert UTF-8 path to UTF-16 wide path for Windows
-    std::wstring wpath = platform::UTF8ToWString(filepath);
-
-    // Open file using _wfopen to support non-ASCII (Turkish, etc.) characters in path
-    FILE* f = _wfopen(wpath.c_str(), L"rb");
-    if (!f) {
-        std::cerr << "Failed to open file (Unicode): " << filepath << std::endl;
-        return false;
-    }
-    data = stbi_load_from_file(f, &width, &height, &channels, 4);
-    fclose(f);
+    FILE* handle = _wfopen(platform::UTF8ToWString(filepath).c_str(), L"rb");
 #else
-    data = stbi_load(filepath.c_str(), &width, &height, &channels, 4);
+    FILE* handle = fopen(filepath.c_str(), "rb");
 #endif
+    const auto close = [](FILE* input) { fclose(input); };
+    std::unique_ptr<FILE, decltype(close)> file(handle, close);
+    if (!file || !stbi_info_from_file(file.get(), &width, &height, &channels) ||
+        !Document::ValidDimensions(width, height)) return false;
 
-    if (!data) {
-        std::cerr << "Failed to load image: " << filepath << " Error: " << stbi_failure_reason() << std::endl;
-        return false;
-    }
-
+    std::unique_ptr<unsigned char, decltype(&stbi_image_free)> data(
+        stbi_load_from_file(file.get(), &width, &height, &channels, 4), stbi_image_free);
+    if (!data || !Document::ValidDimensions(width, height)) return false;
     m_Width = width;
     m_Height = height;
-    m_Channels = 4; // Since we forced 4 channels
-    m_Pixels.assign(data, data + (m_Width * m_Height * m_Channels));
-
-    stbi_image_free(data);
+    m_Channels = 4;
+    m_Pixels.assign(data.get(), data.get() + std::size_t(width) * height * 4);
     return true;
 }
 
+struct ImageOutput {
+    FILE* file;
+    bool ok = true;
+};
+
 static void stbi_write_func_file(void* context, void* data, int size) {
-    fwrite(data, 1, size, static_cast<FILE*>(context));
+    auto& output = *static_cast<ImageOutput*>(context);
+    if (size > 0) output.ok = fwrite(data, 1, size, output.file) == static_cast<std::size_t>(size) && output.ok;
 }
 
 bool Image::SaveToFile(const std::string& filepath) const {
@@ -76,7 +72,8 @@ bool Image::SaveToFile(const std::string& filepath) const {
     }
 
     std::string ext = filepath.substr(dotPos + 1);
-    for (auto& c : ext) c = std::tolower(c);
+    for (auto& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (ext != "png" && ext != "jpg" && ext != "jpeg" && ext != "bmp" && ext != "tga") return false;
 
     FILE* f = nullptr;
 #ifdef _WIN32
@@ -91,22 +88,20 @@ bool Image::SaveToFile(const std::string& filepath) const {
         return false;
     }
 
+    ImageOutput output{f};
     int result = 0;
     if (ext == "png") {
-        result = stbi_write_png_to_func(stbi_write_func_file, f, m_Width, m_Height, m_Channels, m_Pixels.data(), m_Width * m_Channels);
+        result = stbi_write_png_to_func(stbi_write_func_file, &output, m_Width, m_Height, m_Channels, m_Pixels.data(), m_Width * m_Channels);
     } else if (ext == "jpg" || ext == "jpeg") {
-        result = stbi_write_jpg_to_func(stbi_write_func_file, f, m_Width, m_Height, m_Channels, m_Pixels.data(), 90);
+        result = stbi_write_jpg_to_func(stbi_write_func_file, &output, m_Width, m_Height, m_Channels, m_Pixels.data(), 90);
     } else if (ext == "bmp") {
-        result = stbi_write_bmp_to_func(stbi_write_func_file, f, m_Width, m_Height, m_Channels, m_Pixels.data());
+        result = stbi_write_bmp_to_func(stbi_write_func_file, &output, m_Width, m_Height, m_Channels, m_Pixels.data());
     } else if (ext == "tga") {
-        result = stbi_write_tga_to_func(stbi_write_func_file, f, m_Width, m_Height, m_Channels, m_Pixels.data());
-    } else {
-        std::cerr << "Unsupported file extension: " << ext << ". Saving as PNG." << std::endl;
-        result = stbi_write_png_to_func(stbi_write_func_file, f, m_Width, m_Height, m_Channels, m_Pixels.data(), m_Width * m_Channels);
+        result = stbi_write_tga_to_func(stbi_write_func_file, &output, m_Width, m_Height, m_Channels, m_Pixels.data());
     }
 
-    fclose(f);
-    return result != 0;
+    const bool closed = fclose(f) == 0;
+    return result != 0 && output.ok && closed;
 }
 
 void Image::CreateEmpty(int width, int height, int channels, unsigned char fillValue) {

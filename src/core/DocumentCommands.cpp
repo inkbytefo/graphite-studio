@@ -1,61 +1,127 @@
 #include "core/DocumentCommands.h"
-#include <cstdio>
+#include <algorithm>
 
 namespace core::commands {
-
-void NewLayer(LayerStack& stack, HistoryManager& history, int imgWidth, int imgHeight) {
-    char name[64];
-    snprintf(name, sizeof(name), "Layer %d", stack.GetCount() + 1);
-    history.RecordState(stack, "New Layer");
-    stack.AddLayer(name, imgWidth, imgHeight, nullptr);
+namespace {
+Rect AreaOnLayer(const Document& document, const Layer& layer) {
+    const Rect bounds{0, 0, document.layers.Width(), document.layers.Height()};
+    if (document.selection.Empty()) return bounds;
+    Rect selection = document.selection;
+    selection.x -= layer.props.x;
+    selection.y -= layer.props.y;
+    return Intersect(selection, bounds);
+}
 }
 
-void DuplicateLayer(LayerStack& stack, HistoryManager& history, int selectedIdx) {
-    if (selectedIdx == -1) return;
-    history.RecordState(stack, "Duplicate Layer");
-    stack.DuplicateLayer(selectedIdx);
+void Commit(Document& document, const char* action) {
+    document.layers.Touch();
+    document.history.Commit(document.layers, action);
 }
 
-void DeleteLayer(LayerStack& stack, HistoryManager& history, int selectedIdx) {
-    if (selectedIdx == -1 || stack.GetCount() <= 1) return;
-    history.RecordState(stack, "Delete Layer");
-    stack.DeleteLayer(selectedIdx);
+bool AddLayer(Document& document, LayerKind kind) {
+    auto& stack = document.layers;
+    LayerProperties props{kind == LayerKind::Raster ? "Layer " + std::to_string(stack.Count() + 1)
+                                                     : "Brightness / Contrast"};
+    props.kind = kind;
+    if (!stack.Insert(stack.SelectedIndex() + 1, std::move(props))) return false;
+    Commit(document, kind == LayerKind::Raster ? "New layer" : "New adjustment");
+    return true;
 }
 
-void MergeDown(LayerStack& stack, HistoryManager& history, int selectedIdx) {
-    if (selectedIdx <= 0) return;
-    history.RecordState(stack, "Merge Down");
-    stack.MergeDown(selectedIdx);
+bool Duplicate(Document& document) {
+    if (!document.layers.Duplicate()) return false;
+    Commit(document, "Duplicate layer");
+    return true;
 }
 
-void MergeVisible(LayerStack& stack, HistoryManager& history, int width, int height) {
-    if (stack.GetCount() <= 1) return;
-    history.RecordState(stack, "Merge Visible");
-    stack.MergeVisible(width, height);
+bool DeleteLayer(Document& document) {
+    const auto* layer = document.layers.Selected();
+    if (!layer || layer->props.locked || !document.layers.Remove(document.layers.SelectedIndex())) return false;
+    Commit(document, "Delete layer");
+    return true;
 }
 
-void MoveLayerUp(LayerStack& stack, int selectedIdx) {
-    if (selectedIdx < stack.GetCount() - 1) {
-        stack.MoveLayer(selectedIdx, selectedIdx + 1);
+bool Reorder(Document& document, std::uint64_t id, int target) {
+    if (!document.layers.Move(id, target)) return false;
+    Commit(document, "Reorder layer");
+    return true;
+}
+
+bool AddMask(Document& document) {
+    auto& stack = document.layers;
+    auto* layer = stack.Selected();
+    if (!layer || layer->props.locked || layer->mask || !stack.HasMaskCapacity()) return false;
+    Bytes pixels(std::size_t(stack.Width()) * stack.Height(), document.selection.Empty() ? 255 : 0);
+    if (!document.selection.Empty()) {
+        const Rect area = AreaOnLayer(document, *layer);
+        for (int y = area.y; y < area.y + area.h; ++y)
+            std::fill_n(pixels.data() + std::size_t(y) * stack.Width() + area.x, area.w, 255);
     }
+    layer->mask = std::make_unique<Raster>(stack.Width(), stack.Height(), 1, std::move(pixels));
+    stack.Select(layer->id, true);
+    Commit(document, "Add layer mask");
+    return true;
 }
 
-void MoveLayerDown(LayerStack& stack, int selectedIdx) {
-    if (selectedIdx > 0) {
-        stack.MoveLayer(selectedIdx, selectedIdx - 1);
-    }
+bool RemoveMask(Document& document) {
+    auto* layer = document.layers.Selected();
+    if (!layer || !layer->mask || layer->props.locked) return false;
+    layer->mask.reset();
+    document.layers.Select(layer->id);
+    Commit(document, "Remove layer mask");
+    return true;
 }
 
-void SelectLayerUp(LayerStack& stack, int selectedIdx) {
-    if (selectedIdx < stack.GetCount() - 1) {
-        stack.SetSelectedIndex(selectedIdx + 1);
-    }
+bool InvertMask(Document& document) {
+    auto* layer = document.layers.Selected();
+    if (!layer || !layer->mask || layer->props.locked) return false;
+    for (auto& value : layer->mask->Pixels()) value = 255 - value;
+    layer->mask->Changed({0, 0, document.layers.Width(), document.layers.Height()});
+    Commit(document, "Invert mask");
+    return true;
 }
 
-void SelectLayerDown(LayerStack& stack, int selectedIdx) {
-    if (selectedIdx > 0) {
-        stack.SetSelectedIndex(selectedIdx - 1);
+bool CanPaint(const Document& document) {
+    const auto* layer = document.layers.Selected();
+    return layer && layer->props.visible && !layer->props.locked &&
+        (document.layers.EditingMask() || layer->image);
+}
+
+bool ClearSelectionPixels(Document& document) {
+    if (!CanPaint(document) || document.selection.Empty()) return false;
+    auto& stack = document.layers;
+    auto& layer = *stack.Selected();
+    Raster& raster = stack.EditingMask() ? *layer.mask : *layer.image;
+    const auto area = AreaOnLayer(document, layer);
+    if (area.Empty()) return false;
+    const int channels = raster.Channels();
+    for (int y = area.y; y < area.y + area.h; ++y)
+        std::fill_n(raster.Pixels().data() + (std::size_t(y) * stack.Width() + area.x) * channels,
+            area.w * channels, 0);
+    raster.Changed(area);
+    Commit(document, "Clear selected pixels");
+    return true;
+}
+
+bool CanMergeDown(const Document& document) {
+    const auto& stack = document.layers;
+    auto* upper = stack.Selected();
+    auto* lower = stack.At(stack.SelectedIndex() - 1);
+    return upper && lower && upper->image && lower->image &&
+        upper->props.blend == BlendMode::Normal && lower->props.blend == BlendMode::Normal &&
+        upper->props.visible && lower->props.visible && !upper->props.locked && !lower->props.locked;
+}
+
+bool CanMergeVisible(const Document& document) {
+    const auto& stack = document.layers;
+    int visible = 0;
+    for (int i = 0; i < stack.Count(); ++i) {
+        const auto& props = stack.At(i)->props;
+        if (!props.visible) continue;
+        if (props.locked) return false;
+        ++visible;
     }
+    return visible > 1;
 }
 
 } // namespace core::commands

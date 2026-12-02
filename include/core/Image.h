@@ -2,6 +2,7 @@
 
 #include <string>
 #include <vector>
+#include <utility>
 
 namespace core {
 
@@ -26,6 +27,8 @@ public:
     int GetChannels() const { return m_Channels; }
     const unsigned char* GetPixels() const { return m_Pixels.data(); }
     unsigned char* GetPixels() { return m_Pixels.data(); }
+
+    std::vector<unsigned char> TakePixels() { return std::move(m_Pixels); }
 
     bool IsLoaded() const { return !m_Pixels.empty(); }
 

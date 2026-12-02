@@ -1,78 +1,73 @@
 #pragma once
 
-#include <glad/gl.h>
 #include "core/GLWrappers.h"
+#include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace core {
 
-enum class BlendMode {
-    Normal = 0,
-    Multiply,
-    Screen,
-    Overlay,
-    SoftLight,
-    Difference,
-    Count
+struct Rect {
+    int x = 0, y = 0, w = 0, h = 0;
+    bool Empty() const { return w <= 0 || h <= 0; }
 };
 
-// Helper to get blend mode names
-inline const char* GetBlendModeName(BlendMode mode) {
-    switch (mode) {
-        case BlendMode::Normal:     return "Normal";
-        case BlendMode::Multiply:   return "Multiply";
-        case BlendMode::Screen:     return "Screen";
-        case BlendMode::Overlay:    return "Overlay";
-        case BlendMode::SoftLight:  return "Soft Light";
-        case BlendMode::Difference: return "Difference";
-        default:                    return "Unknown";
-    }
-}
+Rect Intersect(Rect a, Rect b);
+Rect Unite(Rect a, Rect b);
 
-// Centralized blend mode names array for GUI combo boxes (DRY: single source of truth)
-inline const char* const* GetBlendModeNames() {
-    static const char* const names[] = { "Normal", "Multiply", "Screen", "Overlay", "Soft Light", "Difference" };
-    return names;
-}
+using Bytes = std::vector<unsigned char>;
+using RasterTile = std::shared_ptr<const Bytes>;
+using RasterSnapshot = std::shared_ptr<const std::vector<RasterTile>>;
 
-inline constexpr int kBlendModeCount = static_cast<int>(BlendMode::Count);
-
-class Layer {
+class Raster {
 public:
-    Layer(const std::string& name, int width, int height, const unsigned char* pixels = nullptr);
-    ~Layer() = default;
+    Raster(int width, int height, int channels, Bytes pixels = {});
+    Raster(const Raster&) = delete;
+    Raster& operator=(const Raster&) = delete;
 
-    // Prevent copying (since we manage OpenGL texture lifetime)
-    Layer(const Layer&) = delete;
-    Layer& operator=(const Layer&) = delete;
-
-    // Allow moving (Rule of Zero / Default Move Semantics)
-    Layer(Layer&& other) noexcept = default;
-    Layer& operator=(Layer&& other) noexcept = default;
-
-    // Helper to upload pixel data to GPU texture
-    void UploadPixels(const unsigned char* pixels);
-
-    // Upload only a portion of the pixels (for performance during brush strokes)
-    void UploadSubRect(int x, int y, int w, int h);
-
-    // CPU pixels access
-    const std::vector<unsigned char>& GetCpuPixels() const { return m_CpuPixels; }
-    std::vector<unsigned char>& GetCpuPixels() { return m_CpuPixels; }
-
-    // Properties
-    std::string name;
-    GLTexture texture;
-    int width;
-    int height;
-    float opacity; // 0.0f to 1.0f
-    BlendMode blendMode;
-    bool visible;
-    bool locked;
+    const Bytes& Pixels() const { return m_Pixels; }
+    Bytes& Pixels() { return m_Pixels; }
+    int Channels() const { return m_Channels; }
+    void Changed(Rect bounds);
+    GLuint Texture() const;
+    RasterSnapshot Capture() const;
+    void Restore(const RasterSnapshot& snapshot);
 
 private:
-    std::vector<unsigned char> m_CpuPixels;
+    Rect TileBounds(int index) const;
+    void Upload(Rect bounds) const;
+
+    int m_Width, m_Height, m_Channels, m_Columns, m_Rows;
+    Bytes m_Pixels;
+    mutable GLTexture m_Texture;
+    mutable Rect m_UploadDirty;
+    mutable std::vector<bool> m_HistoryDirty;
+    mutable RasterSnapshot m_Snapshot;
+};
+
+enum class BlendMode { Normal, Multiply, Screen, Overlay, SoftLight, Difference, Count };
+inline constexpr const char* kBlendNames[] = {"Normal", "Multiply", "Screen", "Overlay", "Soft Light", "Difference"};
+
+enum class LayerKind { Raster, BrightnessContrast };
+
+struct LayerProperties {
+    std::string name;
+    LayerKind kind = LayerKind::Raster;
+    float opacity = 1.0f;
+    BlendMode blend = BlendMode::Normal;
+    bool visible = true;
+    bool locked = false;
+    int x = 0, y = 0;
+    float brightness = 0.0f, contrast = 0.0f;
+    bool operator==(const LayerProperties&) const = default;
+};
+
+struct Layer {
+    std::uint64_t id = 0;
+    LayerProperties props;
+    std::unique_ptr<Raster> image;
+    std::unique_ptr<Raster> mask;
 };
 
 } // namespace core

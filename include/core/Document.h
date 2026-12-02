@@ -1,53 +1,39 @@
 #pragma once
 
-#include "core/LayerStack.h"
 #include "core/HistoryManager.h"
-#include "imgui.h"
-#include <string>
+#include <array>
+#include <filesystem>
+#include <string_view>
 
 namespace core {
 
 class Document {
 public:
-    Document();
-    ~Document();
+    static constexpr int MaxDimension = 8192;
+    static constexpr std::size_t MaxPixels = 32ULL * 1024 * 1024;
+    static bool ValidDimensions(int width, int height);
+    static std::unique_ptr<Document> Create(std::string name, int width, int height,
+                                            const std::array<unsigned char, 4>& color);
+    static std::unique_ptr<Document> Open(const std::filesystem::path& path, std::string& error);
+    bool Save(const std::filesystem::path& path, std::string& error);
 
-    // Prevent copy
-    Document(const Document&) = delete;
-    Document& operator=(const Document&) = delete;
+    const std::string& Name() const { return m_Name; }
+    const std::filesystem::path& Path() const { return m_Path; }
+    bool Dirty() const { return !m_SavedRevision || m_SavedRevision != history.CurrentRevision(); }
 
-    // Load an image from disk into the document
-    bool LoadFromFile(const std::string& filepath);
-
-    // Save the composite texture (via glGetTextureSubImage) to disk
-    bool SaveCompositeToFile(const std::string& filepath, unsigned int textureId) const;
-
-    // Create a new blank document
-    bool CreateNew(const std::string& name, int width, int height, ImVec4 bgColor);
-
-    // Clear all document state
-    void Clear();
-
-    // Accessors
-    bool IsLoaded() const { return m_Loaded; }
-    const std::string& GetName() const { return m_Name; }
-    int GetWidth() const { return m_Width; }
-    int GetHeight() const { return m_Height; }
-
-    LayerStack& GetLayerStack() { return m_LayerStack; }
-    const LayerStack& GetLayerStack() const { return m_LayerStack; }
-
-    HistoryManager& GetHistory() { return m_History; }
-    const HistoryManager& GetHistory() const { return m_History; }
+    LayerStack layers;
+    HistoryManager history;
+    Rect selection;
 
 private:
+    Document(std::string name, int width, int height);
+    static std::unique_ptr<Document> OpenProject(const std::filesystem::path& path);
     std::string m_Name;
-    int m_Width = 0;
-    int m_Height = 0;
-    bool m_Loaded = false;
-
-    LayerStack m_LayerStack;
-    HistoryManager m_History;
+    std::filesystem::path m_Path;
+    std::uint64_t m_SavedRevision = 0;
 };
+
+std::filesystem::path PathFromText(std::string_view text);
+std::string PathText(const std::filesystem::path& path);
 
 } // namespace core

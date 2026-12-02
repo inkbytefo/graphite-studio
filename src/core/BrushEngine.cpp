@@ -1,122 +1,119 @@
 #include "core/BrushEngine.h"
 #include "core/BlendMath.h"
-#include <cmath>
+#include "core/DocumentCommands.h"
 #include <algorithm>
+#include <cmath>
 
 namespace core {
 
-void BrushEngine::BeginStroke(Layer* target, const BrushParams& params) {
-    if (!target || target->locked || !target->visible) return;
-    m_Target = target;
+bool BrushEngine::Begin(Document& document, const BrushParams& params, float x, float y) {
+    if (Active() || !commands::CanPaint(document)) return false;
+    auto& stack = document.layers;
+    auto& layer = *stack.Selected();
+    m_Document = &document;
+    m_Target = stack.EditingMask() ? layer.mask.get() : layer.image.get();
+    m_Before = m_Target->Capture();
     m_Params = params;
-    m_IsActive = true;
-}
-
-void BrushEngine::ContinueStroke(ImVec2 currentPos) {
-    if (!m_IsActive || !m_Target) return;
-
-    // On first call after BeginStroke, m_LastPos is set to currentPos
-    if (m_LastPos.x == 0.0f && m_LastPos.y == 0.0f) {
-        m_LastPos = currentPos;
+    m_Clip = {0, 0, stack.Width(), stack.Height()};
+    if (!document.selection.Empty()) {
+        auto area = document.selection;
+        area.x -= layer.props.x;
+        area.y -= layer.props.y;
+        m_Clip = Intersect(m_Clip, area);
     }
-
-    PaintSegment(m_LastPos, currentPos);
-    m_LastPos = currentPos;
+    m_LastX = x;
+    m_LastY = y;
+    m_UntilNext = std::max(0.25f, params.size * 0.12f);
+    m_Changed = false;
+    Update(Stamp(x, y));
+    return true;
 }
 
-void BrushEngine::EndStroke() {
-    m_IsActive = false;
+void BrushEngine::Continue(float x, float y) {
+    if (!Active()) return;
+    const float dx = x - m_LastX, dy = y - m_LastY;
+    const float distance = std::hypot(dx, dy);
+    if (distance < 0.0001f) return;
+    const float spacing = std::max(0.25f, m_Params.size * 0.12f);
+    Rect changed;
+    for (; m_UntilNext <= distance; m_UntilNext += spacing) {
+        const float t = m_UntilNext / distance;
+        changed = Unite(changed, Stamp(m_LastX + dx * t, m_LastY + dy * t));
+    }
+    m_UntilNext -= distance;
+    m_LastX = x;
+    m_LastY = y;
+    Update(changed);
+}
+
+void BrushEngine::End(bool cancel) {
+    if (!Active()) return;
+    if (m_Changed) {
+        if (cancel) {
+            m_Target->Restore(m_Before);
+            m_Document->layers.Touch();
+        } else {
+            commands::Commit(*m_Document, m_Params.erase ? "Erase stroke" :
+                (m_Target->Channels() == 1 ? "Paint mask" : "Brush stroke"));
+        }
+    }
+    m_Document = nullptr;
     m_Target = nullptr;
-    m_LastPos = {0, 0};
+    m_Before.reset();
 }
 
-void BrushEngine::PaintSegment(ImVec2 from, ImVec2 to) {
-    int w = m_Target->width;
-    int h = m_Target->height;
-    auto& pixels = m_Target->GetCpuPixels();
+void BrushEngine::Update(Rect changed) {
+    if (changed.Empty()) return;
+    m_Target->Changed(changed);
+    m_Document->layers.Touch();
+    m_Changed = true;
+}
 
-    float radius = m_Params.size * 0.5f;
-
-    // Interpolate steps along the line to prevent dotted gaps during fast mouse drag
-    float dx = to.x - from.x;
-    float dy = to.y - from.y;
-    float distance = std::sqrt(dx * dx + dy * dy);
-
-    // Step size is 10% of brush diameter, at least 1 pixel
-    float stepSize = std::max(1.0f, m_Params.size * 0.10f);
-    int numSteps = (distance == 0.0f) ? 1 : static_cast<int>(std::ceil(distance / stepSize));
-
-    // Track modified bounding box for uploading to GPU
-    int minX = w, maxX = 0, minY = h, maxY = 0;
-
-    for (int step = 0; step <= numSteps; ++step) {
-        float t = (numSteps == 0) ? 0.0f : (static_cast<float>(step) / numSteps);
-        float cx = from.x + dx * t;
-        float cy = from.y + dy * t;
-
-        // Bounding box of the brush circle at this step
-        int x0 = std::max(0, static_cast<int>(std::floor(cx - radius)));
-        int x1 = std::min(w - 1, static_cast<int>(std::ceil(cx + radius)));
-        int y0 = std::max(0, static_cast<int>(std::floor(cy - radius)));
-        int y1 = std::min(h - 1, static_cast<int>(std::ceil(cy + radius)));
-
-        for (int y = y0; y <= y1; ++y) {
-            for (int x = x0; x <= x1; ++x) {
-                float px = static_cast<float>(x) + 0.5f;
-                float py = static_cast<float>(y) + 0.5f;
-                float dist = std::sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy));
-
-                if (dist <= radius) {
-                    // Calculate hardness falloff density
-                    float density = 1.0f;
-                    if (m_Params.hardness < 1.0f) {
-                        float innerRadius = radius * m_Params.hardness;
-                        if (dist > innerRadius) {
-                            density = (radius - dist) / (radius - innerRadius);
-                        }
-                    }
-                    float strokeAlpha = density * m_Params.opacity;
-
-                    int idx = (y * w + x) * 4;
-
-                    if (m_Params.isEraser) {
-                        // Soft eraser: reduce alpha using centralized BlendMath
-                        float prevAlpha = ByteToFloat(pixels[idx + 3]);
-                        pixels[idx + 3] = FloatToByte(SoftErase(prevAlpha, strokeAlpha));
-                    } else {
-                        // Standard alpha compositing using centralized BlendMath
-                        float dstR = ByteToFloat(pixels[idx]);
-                        float dstG = ByteToFloat(pixels[idx + 1]);
-                        float dstB = ByteToFloat(pixels[idx + 2]);
-                        float dstA = ByteToFloat(pixels[idx + 3]);
-
-                        float srcA = m_Params.color.w * strokeAlpha;
-
-                        AlphaCompositeOver(
-                            m_Params.color.x, m_Params.color.y, m_Params.color.z, srcA,
-                            dstR, dstG, dstB, dstA
-                        );
-
-                        pixels[idx]     = FloatToByte(dstR);
-                        pixels[idx + 1] = FloatToByte(dstG);
-                        pixels[idx + 2] = FloatToByte(dstB);
-                        pixels[idx + 3] = FloatToByte(dstA);
-                    }
-
-                    // Expand modified bounding box
-                    if (x < minX) minX = x;
-                    if (x > maxX) maxX = x;
-                    if (y < minY) minY = y;
-                    if (y > maxY) maxY = y;
-                }
+Rect BrushEngine::Stamp(float x, float y) {
+    const float radius = m_Params.size * 0.5f;
+    if (m_Params.size <= 1.0f) {
+        x = std::floor(x) + 0.5f;
+        y = std::floor(y) + 0.5f;
+    }
+    const int left = static_cast<int>(std::floor(x - radius));
+    const int top = static_cast<int>(std::floor(y - radius));
+    const auto bounds = Intersect(m_Clip, {left, top, static_cast<int>(std::ceil(x + radius)) - left,
+                                                   static_cast<int>(std::ceil(y + radius)) - top});
+    const int channels = m_Target->Channels();
+    const int width = m_Document->layers.Width();
+    const auto color = m_Params.color;
+    const float gray = m_Params.erase ? 0.0f : color[0] * 0.2126f + color[1] * 0.7152f + color[2] * 0.0722f;
+    bool changed = false;
+    for (int py = bounds.y; py < bounds.y + bounds.h; ++py) {
+        for (int px = bounds.x; px < bounds.x + bounds.w; ++px) {
+            const float dx = px + 0.5f - x, dy = py + 0.5f - y;
+            const float distanceSquared = dx * dx + dy * dy;
+            if (distanceSquared > radius * radius) continue;
+            const float hardness = radius * m_Params.hardness;
+            const float falloff = distanceSquared <= hardness * hardness ? 1.0f
+                : (radius - std::sqrt(distanceSquared)) / (radius - hardness);
+            const float alpha = falloff * m_Params.opacity;
+            auto* dest = m_Target->Pixels().data() + (std::size_t(py) * width + px) * channels;
+            if (channels == 1) {
+                const auto value = FloatToByte(std::lerp(ByteToFloat(*dest), gray,
+                    alpha * (m_Params.erase ? 1.0f : color[3])));
+                changed |= value != *dest;
+                *dest = value;
+            } else if (m_Params.erase) {
+                const auto value = FloatToByte(SoftErase(ByteToFloat(dest[3]), alpha));
+                changed |= value != dest[3];
+                dest[3] = value;
+            } else if (alpha * color[3] > 0.0f) {
+                float r = ByteToFloat(dest[0]), g = ByteToFloat(dest[1]);
+                float b = ByteToFloat(dest[2]), a = ByteToFloat(dest[3]);
+                AlphaCompositeOver(color[0], color[1], color[2], alpha * color[3], r, g, b, a);
+                const unsigned char value[]{FloatToByte(r), FloatToByte(g), FloatToByte(b), FloatToByte(a)};
+                changed |= !std::equal(value, value + 4, dest);
+                std::copy_n(value, 4, dest);
             }
         }
     }
-
-    // Upload only the modified sub-rectangle to the GPU texture
-    if (maxX >= minX && maxY >= minY) {
-        m_Target->UploadSubRect(minX, minY, maxX - minX + 1, maxY - minY + 1);
-    }
+    return changed ? bounds : Rect{};
 }
 
 } // namespace core

@@ -1,21 +1,19 @@
 #pragma once
-
-#include "core/LayerStack.h"
-#include "core/HistoryManager.h"
+#include "core/Document.h"
 
 namespace core::commands {
 
-// Centralized layer operations with consistent history recording.
-// Eliminates triple-duplication across main.cpp shortcuts, menu bar, and LayersPanel buttons.
-
-void NewLayer(LayerStack& stack, HistoryManager& history, int imgWidth, int imgHeight);
-void DuplicateLayer(LayerStack& stack, HistoryManager& history, int selectedIdx);
-void DeleteLayer(LayerStack& stack, HistoryManager& history, int selectedIdx);
-void MergeDown(LayerStack& stack, HistoryManager& history, int selectedIdx);
-void MergeVisible(LayerStack& stack, HistoryManager& history, int width, int height);
-void MoveLayerUp(LayerStack& stack, int selectedIdx);
-void MoveLayerDown(LayerStack& stack, int selectedIdx);
-void SelectLayerUp(LayerStack& stack, int selectedIdx);
-void SelectLayerDown(LayerStack& stack, int selectedIdx);
+void Commit(Document& document, const char* action);
+bool AddLayer(Document& document, LayerKind kind);
+bool Duplicate(Document& document);
+bool DeleteLayer(Document& document);
+bool Reorder(Document& document, std::uint64_t id, int target);
+bool AddMask(Document& document);
+bool RemoveMask(Document& document);
+bool InvertMask(Document& document);
+bool ClearSelectionPixels(Document& document);
+bool CanPaint(const Document& document);
+bool CanMergeDown(const Document& document);
+bool CanMergeVisible(const Document& document);
 
 } // namespace core::commands

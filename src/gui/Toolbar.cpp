@@ -1,242 +1,152 @@
+#include "gui/Workspace.h"
+#include "gui/Theme.h"
 #include <algorithm>
-#include <cmath>
-#include <memory>
-#include <string>
-#include <vector>
-#include <unordered_map>
-
-#include "gui/Toolbar.h"
-#include "imgui_internal.h"
-#include "gui/IconHelper.h"
+#include <cfloat>
 
 namespace gui {
-
-// Define and initialize static members
-ImVec4 Toolbar::ForegroundColor = ImVec4(0.0f, 0.0f, 0.0f, 1.0f); // Default Black
-ImVec4 Toolbar::BackgroundColor = ImVec4(1.0f, 1.0f, 1.0f, 1.0f); // Default White
-
-float Toolbar::BrushSize = 20.0f;
-float Toolbar::BrushHardness = 0.5f;
-float Toolbar::BrushOpacity = 1.0f;
-
-struct ToolDef {
-    const char* iconFile;  // SVG filename under resources/icons/
-    const char* name;      // Full name for tooltip
-    const char* keyLabel;  // Keyboard shortcut label
-    ImGuiKey    hotkey;    // Keyboard shortcut key
-};
-
-static const ToolDef s_Tools[] = {
-    { "move.svg", "Move Tool",       "V", ImGuiKey_V },
-    { "marquee.svg", "Marquee Select",  "M", ImGuiKey_M },
-    { "lasso.svg", "Lasso Tool",      "L", ImGuiKey_L },
-    { "magic_wand.svg", "Magic Wand",      "W", ImGuiKey_W },
-    { "crop.svg", "Crop Tool",       "C", ImGuiKey_C },
-    { "eyedropper.svg", "Eyedropper",      "I", ImGuiKey_I },
-    { "healing_brush.svg", "Healing Brush",   "J", ImGuiKey_J },
-    { "brush.svg", "Brush Tool",      "B", ImGuiKey_B },
-    { "clone_stamp.svg", "Clone Stamp",     "S", ImGuiKey_S },
-    { "history_brush.svg", "History Brush",   "Y", ImGuiKey_Y },
-    { "eraser.svg", "Eraser Tool",      "E", ImGuiKey_E },
-    { "gradient.svg", "Gradient Tool",   "G", ImGuiKey_G },
-    { "dodge.svg", "Dodge Tool",      "O", ImGuiKey_O },
-    { "pen.svg", "Pen Tool",        "P", ImGuiKey_P },
-    { "text.svg", "Text Tool",       "T", ImGuiKey_T },
-    { "path_selection.svg", "Path Selection",  "A", ImGuiKey_A },
-    { "shape.svg", "Shape Tool",      "U", ImGuiKey_U },
-    { "hand.svg", "Hand Tool",       "H", ImGuiKey_H },
-    { "zoom.svg", "Zoom Tool",       "Z", ImGuiKey_Z },
-};
-
-static const int s_ToolCount = sizeof(s_Tools) / sizeof(s_Tools[0]);
-
-const char* Toolbar::GetSelectedToolName() const {
-    if (m_SelectedTool >= 0 && m_SelectedTool < s_ToolCount) {
-        return s_Tools[m_SelectedTool].name;
+namespace {
+void DrawToolIcon(Tool tool, ImVec2 center, ImU32 color) {
+    auto* draw = ImGui::GetWindowDrawList();
+    const auto point = [&](float x, float y) { return ImVec2{center.x + x, center.y + y}; };
+    const auto line = [&](float ax, float ay, float bx, float by) {
+        draw->AddLine(point(ax, ay), point(bx, by), color, 1.55f);
+    };
+    switch (tool) {
+    case Tool::Move:
+        line(-9, 0, 9, 0); line(0, -9, 0, 9);
+        line(-9, 0, -5, -4); line(-9, 0, -5, 4);
+        line(9, 0, 5, -4); line(9, 0, 5, 4);
+        line(0, -9, -4, -5); line(0, -9, 4, -5);
+        line(0, 9, -4, 5); line(0, 9, 4, 5);
+        break;
+    case Tool::Marquee:
+        for (float pos = -8; pos < 8; pos += 5) {
+            const float end = std::min(8.0f, pos + 3);
+            line(pos, -6, end, -6); line(pos, 6, end, 6);
+        }
+        line(-8, -4, -8, -1); line(-8, 1, -8, 4);
+        line(8, -4, 8, -1); line(8, 1, 8, 4);
+        break;
+    case Tool::Brush:
+        draw->AddQuad(point(-1, 3), point(-4, 0), point(5, -8), point(8, -5), color, 1.5f);
+        draw->AddTriangleFilled(point(-1, 3), point(-9, 8), point(-5, 1), color);
+        break;
+    case Tool::Eraser:
+        draw->AddQuad(point(-9, 3), point(0, -7), point(8, 0), point(1, 8), color, 1.5f);
+        line(-5, -1, 3, 5); line(1, 8, 9, 8);
+        break;
+    case Tool::Eyedropper:
+        line(-8, 8, -5, 7); line(-5, 7, 4, -2); line(-8, 8, -7, 5); line(-7, 5, 2, -4);
+        line(0, -5, 5, 0); line(2, -6, 5, -9); line(5, -9, 9, -5); line(9, -5, 6, -2);
+        break;
+    case Tool::Hand:
+        line(-3, -7, -3, 1); line(0, -9, 0, -1); line(3, -8, 3, -1); line(6, -5, 6, 5);
+        line(-3, 1, -7, -1); line(-7, -1, -8, 1); line(-8, 1, -3, 8); line(-3, 8, 4, 8); line(4, 8, 6, 5);
+        break;
+    case Tool::Zoom:
+        draw->AddCircle(point(-2, -2), 6.5f, color, 20, 1.6f);
+        line(3, 3, 8, 8);
+        break;
     }
-    return "Unknown";
+}
 }
 
-void Toolbar::Render() {
-    ImGuiIO& io = ImGui::GetIO();
-
-    // Handle keyboard shortcuts for tool selection (only when no modifier keys are pressed)
-    if (!io.KeyCtrl && !io.KeyAlt && !io.KeyShift) {
-        for (int i = 0; i < s_ToolCount; ++i) {
-            if (ImGui::IsKeyPressed(s_Tools[i].hotkey)) {
-                m_SelectedTool = i;
-            }
+void Workspace::RenderToolbar() {
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {7, 10});
+    const bool visible = ImGui::Begin("Tools", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar);
+    if (visible) {
+        const float width = ImGui::GetContentRegionAvail().x;
+        for (const auto& tool : Tools) {
+            ImGui::PushID(static_cast<int>(tool.tool));
+            const bool selected = m_Canvas.ActiveTool() == tool.tool;
+            if (selected) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
+            if (ImGui::Button("##Tool", {width, 40})) m_Tool = tool.tool;
+            if (selected) ImGui::PopStyleColor();
+            const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+            const auto color = ImGui::GetColorU32(selected ? Gold : ImGui::GetStyleColorVec4(ImGuiCol_Text));
+            DrawToolIcon(tool.tool, {(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f}, color);
+            if (selected) ImGui::GetWindowDrawList()->AddLine({lo.x + 1, lo.y + 4}, {lo.x + 1, hi.y - 4}, color, 2);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+                ImGui::SetTooltip("%s (%s)", tool.name, ImGui::GetKeyName(tool.key));
+            ImGui::PopID();
         }
-
-        // D: Reset Colors to Black & White
-        if (ImGui::IsKeyPressed(ImGuiKey_D)) {
-            ForegroundColor = ImVec4(0.0f, 0.0f, 0.0f, 1.0f);
-            BackgroundColor = ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
+        ImGui::Separator();
+        auto& color = m_Canvas.Brush().color;
+        if (ImGui::ColorButton("##Ink", ImVec4(color[0], color[1], color[2], color[3]),
+            ImGuiColorEditFlags_AlphaPreviewHalf, {width, 30}))
+            ImGui::OpenPopup("Foreground color");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Foreground color");
+        if (ImGui::BeginPopup("Foreground color")) {
+            ImGui::ColorPicker4("##InkPicker", color.data(), ImGuiColorEditFlags_AlphaBar);
+            ImGui::EndPopup();
         }
-
-        // X: Swap Colors
-        if (ImGui::IsKeyPressed(ImGuiKey_X)) {
-            std::swap(ForegroundColor, BackgroundColor);
-        }
     }
-
-    ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar |
-                             ImGuiWindowFlags_NoResize |
-                             ImGuiWindowFlags_NoMove |
-                             ImGuiWindowFlags_NoScrollbar |
-                             ImGuiWindowFlags_NoCollapse;
-
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f, 6.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.0f, 2.0f));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.176f, 0.176f, 0.176f, 1.0f)); // #2d2d2d
-
-    ImGui::Begin("##Toolbar", nullptr, flags);
-
-    float buttonSize = 28.0f;
-    ImVec4 selectedColor    = ImVec4(0.176f, 0.365f, 0.667f, 1.0f); // #2d5daa
-    ImVec4 normalColor      = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);      // transparent
-    ImVec4 hoverColor       = ImVec4(0.243f, 0.243f, 0.243f, 1.0f); // #3e3e3e
-
-    for (int i = 0; i < s_ToolCount; ++i) {
-        bool isSelected = (m_SelectedTool == i);
-
-        if (isSelected) {
-            ImGui::PushStyleColor(ImGuiCol_Button, selectedColor);
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, selectedColor);
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, selectedColor);
-        } else {
-            ImGui::PushStyleColor(ImGuiCol_Button, normalColor);
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, hoverColor);
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, selectedColor);
-        }
-
-        ImGui::PushID(i);
-        if (ImGui::Button("##tool_btn", ImVec2(buttonSize, buttonSize))) {
-            m_SelectedTool = i;
-        }
-
-        // Draw the SVG icon on top of the button
-        auto iconTex = IconHelper::GetIcon(s_Tools[i].iconFile, 22, 22);
-        if (iconTex) {
-            ImVec2 btnMin = ImGui::GetItemRectMin();
-            ImVec2 iconMin = ImVec2(btnMin.x + 3.0f, btnMin.y + 3.0f);
-            ImVec2 iconMax = ImVec2(iconMin.x + 22.0f, iconMin.y + 22.0f);
-            
-            ImGui::GetWindowDrawList()->AddImage(
-                reinterpret_cast<void*>(static_cast<intptr_t>(iconTex->GetId())),
-                iconMin, iconMax, ImVec2(0,0), ImVec2(1,1), IM_COL32(255, 255, 255, 255)
-            );
-        }
-
-        // Tooltip showing tool name and hotkey (V, M, etc.)
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
-            ImGui::SetTooltip("%s (%s)", s_Tools[i].name, s_Tools[i].keyLabel);
-        }
-
-        ImGui::PopID();
-        ImGui::PopStyleColor(3);
-    }
-
-    // Foreground/Background color indicator at bottom
-    ImGui::Dummy(ImVec2(0, 8.0f));
-    ImGui::Separator();
-    ImGui::Dummy(ImVec2(0, 4.0f));
-
-    // Draw the classic foreground/background color squares with swap/reset buttons
-    ImDrawList* drawList = ImGui::GetWindowDrawList();
-    ImVec2 cursor = ImGui::GetCursorScreenPos();
-    float sqSize = 14.0f;
-
-    ImVec2 bgMin = ImVec2(cursor.x + 10.0f, cursor.y + 10.0f);
-    ImVec2 bgMax = ImVec2(bgMin.x + sqSize, bgMin.y + sqSize);
-
-    ImVec2 fgMin = ImVec2(cursor.x + 2.0f, cursor.y + 2.0f);
-    ImVec2 fgMax = ImVec2(fgMin.x + sqSize, fgMin.y + sqSize);
-
-    // Make background square clickable
-    ImGui::SetCursorScreenPos(bgMin);
-    if (ImGui::InvisibleButton("##bgButton", ImVec2(sqSize, sqSize))) {
-        ImGui::OpenPopup("Background Color Picker");
-    }
-    ImU32 bgCol = ImGui::ColorConvertFloat4ToU32(BackgroundColor);
-    drawList->AddRectFilled(bgMin, bgMax, bgCol);
-    drawList->AddRect(bgMin, bgMax, IM_COL32(128, 128, 128, 255));
-
-    // Make foreground square clickable
-    ImGui::SetCursorScreenPos(fgMin);
-    if (ImGui::InvisibleButton("##fgButton", ImVec2(sqSize, sqSize))) {
-        ImGui::OpenPopup("Foreground Color Picker");
-    }
-    ImU32 fgCol = ImGui::ColorConvertFloat4ToU32(ForegroundColor);
-    drawList->AddRectFilled(fgMin, fgMax, fgCol);
-    drawList->AddRect(fgMin, fgMax, IM_COL32(128, 128, 128, 255));
-
-    // Draw the swap button (⇆)
-    ImGui::SetCursorScreenPos(ImVec2(cursor.x + 22.0f, cursor.y + 1.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
-    if (ImGui::Button("##swapBtn", ImVec2(12.0f, 12.0f))) {
-        std::swap(ForegroundColor, BackgroundColor);
-    }
-    auto swapIcon = IconHelper::GetIcon("swap_color.svg", 12, 12);
-    if (swapIcon) {
-        ImVec2 btnMin = ImGui::GetItemRectMin();
-        ImGui::GetWindowDrawList()->AddImage(
-            reinterpret_cast<void*>(static_cast<intptr_t>(swapIcon->GetId())),
-            ImVec2(btnMin.x, btnMin.y),
-            ImVec2(btnMin.x + 12.0f, btnMin.y + 12.0f)
-        );
-    }
-    if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Swap Colors (X)");
-    }
-
-    // Draw the reset button (⛶)
-    ImGui::SetCursorScreenPos(ImVec2(cursor.x + 2.0f, cursor.y + 22.0f));
-    if (ImGui::Button("##resetBtn", ImVec2(12.0f, 12.0f))) {
-        ForegroundColor = ImVec4(0.0f, 0.0f, 0.0f, 1.0f);
-        BackgroundColor = ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
-    }
-    auto resetIcon = IconHelper::GetIcon("reset_color.svg", 12, 12);
-    if (resetIcon) {
-        ImVec2 btnMin = ImGui::GetItemRectMin();
-        ImGui::GetWindowDrawList()->AddImage(
-            reinterpret_cast<void*>(static_cast<intptr_t>(resetIcon->GetId())),
-            ImVec2(btnMin.x, btnMin.y),
-            ImVec2(btnMin.x + 12.0f, btnMin.y + 12.0f)
-        );
-    }
-    if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Reset Colors (D)");
-    }
-    ImGui::PopStyleVar();
-
-    // Foreground Color Picker Popup
-    if (ImGui::BeginPopup("Foreground Color Picker")) {
-        ImGui::Text("Foreground Color");
-        ImGui::ColorPicker4("##fgPicker", (float*)&ForegroundColor, ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_NoSmallPreview);
-        if (ImGui::Button("OK", ImVec2(120, 0))) {
-            ImGui::CloseCurrentPopup();
-        }
-        ImGui::EndPopup();
-    }
-
-    // Background Color Picker Popup
-    if (ImGui::BeginPopup("Background Color Picker")) {
-        ImGui::Text("Background Color");
-        ImGui::ColorPicker4("##bgPicker", (float*)&BackgroundColor, ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_NoSmallPreview);
-        if (ImGui::Button("OK", ImVec2(120, 0))) {
-            ImGui::CloseCurrentPopup();
-        }
-        ImGui::EndPopup();
-    }
-
-    // Reserve space so ImGui knows about our custom drawing
-    ImGui::SetCursorScreenPos(ImVec2(cursor.x, cursor.y));
-    ImGui::Dummy(ImVec2(buttonSize, sqSize + 22.0f));
-
     ImGui::End();
+    ImGui::PopStyleVar();
+}
+
+void Workspace::RenderOptions() {
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {12, 7});
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_WindowBg));
+    ImGui::BeginChild("##ToolOptions", {0, 42}, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
+    const auto tool = m_Canvas.ActiveTool();
+    for (const auto& info : Tools) {
+        if (tool != info.tool) continue;
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(Gold, "%s", info.name);
+        break;
+    }
+
+    if (tool == Tool::Brush || tool == Tool::Eraser) {
+        auto& brush = m_Canvas.Brush();
+        ImGui::SameLine(112);
+        ImGui::SetNextItemWidth(105);
+        ImGui::DragFloat("Size", &brush.size, 1, 1, 500, "%.0f px", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(85);
+        float hardness = brush.hardness * 100.0f;
+        if (ImGui::DragFloat("Hardness", &hardness, 1, 0, 100, "%.0f%%", ImGuiSliderFlags_AlwaysClamp))
+            brush.hardness = hardness / 100.0f;
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(85);
+        float opacity = brush.opacity * 100.0f;
+        if (ImGui::DragFloat("Opacity", &opacity, 1, 0, 100, "%.0f%%", ImGuiSliderFlags_AlwaysClamp))
+            brush.opacity = opacity / 100.0f;
+    } else if (tool == Tool::Marquee) {
+        ImGui::SameLine(112);
+        ImGui::BeginDisabled(!Enabled(Action::Deselect));
+        if (ImGui::Button("Deselect")) Queue(Action::Deselect);
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!Enabled(Action::AddMask) || !Enabled(Action::Deselect));
+        if (ImGui::Button("Make mask")) Queue(Action::AddMask);
+        ImGui::EndDisabled();
+    } else if (tool == Tool::Move) {
+        if (const auto* doc = Active(); doc && doc->layers.Selected()) {
+            const auto& props = doc->layers.Selected()->props;
+            ImGui::SameLine(112);
+            ImGui::TextDisabled("X %d px     Y %d px", props.x, props.y);
+        }
+    } else if (tool == Tool::Zoom) {
+        ImGui::SameLine(112);
+        ImGui::BeginDisabled(!Active());
+        if (ImGui::Button("−")) Queue(Action::ZoomOut);
+        ImGui::SameLine();
+        if (ImGui::Button("+")) Queue(Action::ZoomIn);
+        ImGui::EndDisabled();
+    }
+
+    ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - 181.0f));
+    ImGui::BeginDisabled(!Active());
+    if (ImGui::Button("Fit", {50, 0})) Queue(Action::Fit);
+    ImGui::SameLine();
+    if (ImGui::Button("100%", {52, 0})) Queue(Action::Actual);
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button(m_Focus ? "Docks" : "Focus", {55, 0})) Queue(Action::Focus);
+    ImGui::EndChild();
     ImGui::PopStyleColor();
-    ImGui::PopStyleVar(2);
+    ImGui::PopStyleVar();
 }
 
 } // namespace gui

@@ -1,390 +1,259 @@
 #include "core/Compositor.h"
-#include <iostream>
-#include <vector>
+#include "core/DocumentCommands.h"
+#include "core/Image.h"
 #include <algorithm>
+#include <iostream>
 
 namespace core {
-
-// Vertex Shader: Renders a fullscreen quad using normalized device coordinates
-static const char* s_VertexShaderSource = R"(
-#version 460 core
-layout (location = 0) in vec2 aPos;
-layout (location = 1) in vec2 aTexCoords;
-
-out vec2 TexCoords;
-
+namespace {
+constexpr const char* Vertex = R"GLSL(
+#version 450 core
 void main() {
-    TexCoords = aTexCoords;
-    gl_Position = vec4(aPos, 0.0, 1.0);
+    vec2 vertices[3] = vec2[](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+    gl_Position = vec4(vertices[gl_VertexID], 0.0, 1.0);
 }
-)";
+)GLSL";
 
-// Fragment Shader: Blends front texture onto back texture using selected blend mode and opacity
-static const char* s_FragmentShaderSource = R"(
-#version 460 core
-in vec2 TexCoords;
-out vec4 FragColor;
+constexpr const char* Fragment = R"GLSL(
+#version 450 core
+layout(binding=0) uniform sampler2D below;
+layout(binding=1) uniform sampler2D content;
+layout(binding=2) uniform sampler2D maskImage;
+layout(location=0) uniform float opacity;
+layout(location=1) uniform int blendMode;
+layout(location=2) uniform bool adjustment;
+layout(location=3) uniform bool masked;
+layout(location=4) uniform ivec2 offset;
+layout(location=5) uniform vec2 tone;
+out vec4 result;
 
-uniform sampler2D backTex;
-uniform sampler2D frontTex;
-uniform float opacity;
-uniform int blendMode; // enum BlendMode: 0=Normal, 1=Multiply, 2=Screen, 3=Overlay, 4=SoftLight, 5=Difference
-
-// Blend Mode formulas matching Photoshop behavior
-vec3 BlendNormal(vec3 b, vec3 f) {
-    return f;
-}
-
-vec3 BlendMultiply(vec3 b, vec3 f) {
-    return b * f;
-}
-
-vec3 BlendScreen(vec3 b, vec3 f) {
-    return b + f - b * f;
-}
-
-vec3 BlendOverlay(vec3 b, vec3 f) {
-    return vec3(
-        (b.r < 0.5) ? (2.0 * b.r * f.r) : (1.0 - 2.0 * (1.0 - b.r) * (1.0 - f.r)),
-        (b.g < 0.5) ? (2.0 * b.g * f.g) : (1.0 - 2.0 * (1.0 - b.g) * (1.0 - f.g)),
-        (b.b < 0.5) ? (2.0 * b.b * f.b) : (1.0 - 2.0 * (1.0 - b.b) * (1.0 - f.b))
-    );
-}
-
-float SoftLightChannel(float b, float f) {
-    if (f < 0.5) {
-        return b - (1.0 - 2.0 * f) * b * (1.0 - b);
-    } else {
-        float d = (b > 0.25) ? sqrt(b) : ((16.0 * b - 12.0) * b + 4.0) * b;
-        return b + (2.0 * f - 1.0) * (d - b);
+vec3 blend(vec3 dst, vec3 src) {
+    switch (blendMode) {
+        case 1: return src * dst;
+        case 2: return src + dst - src * dst;
+        case 3: return mix(2.0 * dst * src, 1.0 - 2.0 * (1.0 - dst) * (1.0 - src),
+                           greaterThanEqual(dst, vec3(0.5)));
+        case 4: {
+            vec3 d = mix(((16.0 * dst - 12.0) * dst + 4.0) * dst, sqrt(dst),
+                         greaterThan(dst, vec3(0.25)));
+            return mix(dst - (1.0 - 2.0 * src) * dst * (1.0 - dst),
+                       dst + (2.0 * src - 1.0) * (d - dst), greaterThan(src, vec3(0.5)));
+        }
+        case 5: return abs(dst - src);
+        default: return src;
     }
 }
 
-vec3 BlendSoftLight(vec3 b, vec3 f) {
-    return vec3(
-        SoftLightChannel(b.r, f.r),
-        SoftLightChannel(b.g, f.g),
-        SoftLightChannel(b.b, f.b)
-    );
-}
-
-vec3 BlendDifference(vec3 b, vec3 f) {
-    return abs(b - f);
-}
-
 void main() {
-    vec4 back = texture(backTex, TexCoords);
-    vec4 front = texture(frontTex, TexCoords);
-    
-    // Perform blending in RGB channels
-    vec3 blendedRgb = vec3(0.0);
-    
-    if (blendMode == 0)      blendedRgb = BlendNormal(back.rgb, front.rgb);
-    else if (blendMode == 1) blendedRgb = BlendMultiply(back.rgb, front.rgb);
-    else if (blendMode == 2) blendedRgb = BlendScreen(back.rgb, front.rgb);
-    else if (blendMode == 3) blendedRgb = BlendOverlay(back.rgb, front.rgb);
-    else if (blendMode == 4) blendedRgb = BlendSoftLight(back.rgb, front.rgb);
-    else if (blendMode == 5) blendedRgb = BlendDifference(back.rgb, front.rgb);
-    else                     blendedRgb = BlendNormal(back.rgb, front.rgb);
-    
-    // Opacity mix (Photoshop blending math: front_alpha * opacity)
-    float blendedAlpha = front.a * opacity;
-    
-    // Standard transparency alpha compositing (Over operator)
-    float outAlpha = blendedAlpha + back.a * (1.0 - blendedAlpha);
-    vec3 outRgb = vec3(0.0);
-    
-    if (outAlpha > 0.0) {
-        outRgb = (blendedRgb * blendedAlpha + back.rgb * back.a * (1.0 - blendedAlpha)) / outAlpha;
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    vec4 dst = texelFetch(below, p, 0);
+    ivec2 local = p - offset;
+    if (any(lessThan(local, ivec2(0))) || any(greaterThanEqual(local, textureSize(below, 0)))) {
+        result = dst;
+        return;
     }
-    
-    FragColor = vec4(outRgb, outAlpha);
+    float amount = opacity * (masked ? texelFetch(maskImage, local, 0).r : 1.0);
+    if (adjustment) {
+        vec3 revised = clamp((dst.rgb - 0.5) * exp2(tone.y * 2.0) + 0.5 + tone.x, 0.0, 1.0);
+        result = dst.a > 0.0 ? vec4(mix(dst.rgb, revised, amount), dst.a) : dst;
+        return;
+    }
+    vec4 src = texelFetch(content, local, 0);
+    float alpha = src.a * amount;
+    float combined = alpha + dst.a * (1.0 - alpha);
+    vec3 rgb = alpha * mix(src.rgb, blend(dst.rgb, src.rgb), dst.a) + dst.rgb * dst.a * (1.0 - alpha);
+    result = combined > 0.0 ? vec4(rgb / combined, combined) : vec4(0.0);
 }
-)";
+)GLSL";
 
-Compositor::Compositor()
-    : m_ShaderProgram(0), m_QuadVAO(0), m_QuadVBO(0),
-      m_LocBackTex(-1), m_LocFrontTex(-1), m_LocOpacity(-1), m_LocBlendMode(-1),
-      m_CachedWidth(0), m_CachedHeight(0) {}
+GLuint Compile(GLenum type, const char* source) {
+    const GLuint shader = glCreateShader(type);
+    glShaderSource(shader, 1, &source, nullptr);
+    glCompileShader(shader);
+    GLint ok = GL_FALSE;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+    if (ok) return shader;
+    char error[2048]{};
+    glGetShaderInfoLog(shader, sizeof(error), nullptr, error);
+    std::cerr << "Compositor shader: " << error << '\n';
+    glDeleteShader(shader);
+    return 0;
+}
+
+class DrawState {
+public:
+    DrawState() {
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &framebuffer);
+        glGetIntegerv(GL_VIEWPORT, viewport);
+        glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+        glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
+        glGetIntegerv(GL_POLYGON_MODE, polygon);
+        glGetBooleanv(GL_COLOR_WRITEMASK, color);
+        for (GLuint unit = 0; unit < 3; ++unit) {
+            glGetIntegeri_v(GL_TEXTURE_BINDING_2D, unit, &textures[unit]);
+            glGetIntegeri_v(GL_SAMPLER_BINDING, unit, &samplers[unit]);
+            glBindSampler(unit, 0);
+        }
+        for (int i = 0; i < CapabilityCount; ++i) {
+            enabled[i] = glIsEnabled(capabilities[i]);
+            glDisable(capabilities[i]);
+        }
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    }
+
+    ~DrawState() {
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
+        glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+        glUseProgram(program);
+        glBindVertexArray(vao);
+        for (GLuint unit = 0; unit < 3; ++unit) {
+            glBindTextureUnit(unit, textures[unit]);
+            glBindSampler(unit, samplers[unit]);
+        }
+        for (int i = 0; i < CapabilityCount; ++i)
+            if (enabled[i]) glEnable(capabilities[i]);
+        glColorMask(color[0], color[1], color[2], color[3]);
+        glPolygonMode(GL_FRONT_AND_BACK, polygon[0]);
+    }
+
+private:
+    static constexpr GLenum capabilities[] = {
+        GL_BLEND, GL_SCISSOR_TEST, GL_DEPTH_TEST, GL_CULL_FACE, GL_STENCIL_TEST, GL_FRAMEBUFFER_SRGB, GL_DITHER
+    };
+    static constexpr int CapabilityCount = sizeof(capabilities) / sizeof(capabilities[0]);
+    GLint framebuffer, viewport[4], program, vao, polygon[2], textures[3], samplers[3];
+    GLboolean enabled[CapabilityCount], color[4];
+};
+} // namespace
 
 Compositor::~Compositor() {
-    Cleanup();
-}
-
-void Compositor::Cleanup() {
-    if (m_ShaderProgram != 0) {
-        glDeleteProgram(m_ShaderProgram);
-        m_ShaderProgram = 0;
-    }
-    if (m_QuadVAO != 0) {
-        glDeleteVertexArrays(1, &m_QuadVAO);
-        m_QuadVAO = 0;
-    }
-    if (m_QuadVBO != 0) {
-        glDeleteBuffers(1, &m_QuadVBO);
-        m_QuadVBO = 0;
-    }
+    if (m_Program) glDeleteProgram(m_Program);
 }
 
 bool Compositor::Init() {
-    CompileShaders();
-    SetupQuadGeometry();
-    return m_ShaderProgram != 0;
+    const auto vertex = Compile(GL_VERTEX_SHADER, Vertex);
+    const auto fragment = Compile(GL_FRAGMENT_SHADER, Fragment);
+    if (vertex && fragment) {
+        m_Program = glCreateProgram();
+        glAttachShader(m_Program, vertex);
+        glAttachShader(m_Program, fragment);
+        glLinkProgram(m_Program);
+    }
+    if (vertex) glDeleteShader(vertex);
+    if (fragment) glDeleteShader(fragment);
+    GLint linked = GL_FALSE;
+    if (m_Program) glGetProgramiv(m_Program, GL_LINK_STATUS, &linked);
+    if (linked) m_Vao.Create();
+    return linked == GL_TRUE;
 }
 
-void Compositor::CompileShaders() {
-    // Compile Vertex Shader
-    GLuint vs = glCreateShader(GL_VERTEX_SHADER);
-    glShaderSource(vs, 1, &s_VertexShaderSource, nullptr);
-    glCompileShader(vs);
-    
-    GLint success;
-    glGetShaderiv(vs, GL_COMPILE_STATUS, &success);
-    if (!success) {
-        char infoLog[512];
-        glGetShaderInfoLog(vs, 512, nullptr, infoLog);
-        std::cerr << "Compositor VS Compilation Failed:\n" << infoLog << std::endl;
+bool Compositor::EnsureTargets(int width, int height) {
+    if (m_Width == width && m_Height == height) return true;
+    m_Width = 0;
+    m_Height = 0;
+    for (int i = 0; i < 2; ++i) {
+        m_Targets[i].Create(GL_TEXTURE_2D);
+        m_Targets[i].AllocateStorage2D(1, GL_RGBA8, width, height);
+        m_Targets[i].SetParameteri(GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        m_Targets[i].SetParameteri(GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        m_Targets[i].SetParameteri(GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        m_Targets[i].SetParameteri(GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        m_Framebuffers[i].Create();
+        m_Framebuffers[i].AttachTexture(GL_COLOR_ATTACHMENT0, m_Targets[i], 0);
+        if (!m_Framebuffers[i].CheckStatus(GL_FRAMEBUFFER)) return false;
     }
-
-    // Compile Fragment Shader
-    GLuint fs = glCreateShader(GL_FRAGMENT_SHADER);
-    glShaderSource(fs, 1, &s_FragmentShaderSource, nullptr);
-    glCompileShader(fs);
-    
-    glGetShaderiv(fs, GL_COMPILE_STATUS, &success);
-    if (!success) {
-        char infoLog[512];
-        glGetShaderInfoLog(fs, 512, nullptr, infoLog);
-        std::cerr << "Compositor FS Compilation Failed:\n" << infoLog << std::endl;
-    }
-
-    // Link Program
-    m_ShaderProgram = glCreateProgram();
-    glAttachShader(m_ShaderProgram, vs);
-    glAttachShader(m_ShaderProgram, fs);
-    glLinkProgram(m_ShaderProgram);
-
-    glGetProgramiv(m_ShaderProgram, GL_LINK_STATUS, &success);
-    if (!success) {
-        char infoLog[512];
-        glGetProgramInfoLog(m_ShaderProgram, 512, nullptr, infoLog);
-        std::cerr << "Compositor Shader Program Linking Failed:\n" << infoLog << std::endl;
-        glDeleteProgram(m_ShaderProgram);
-        m_ShaderProgram = 0;
-    }
-
-    glDeleteShader(vs);
-    glDeleteShader(fs);
-
-    if (m_ShaderProgram != 0) {
-        // Retrieve uniform locations
-        m_LocBackTex = glGetUniformLocation(m_ShaderProgram, "backTex");
-        m_LocFrontTex = glGetUniformLocation(m_ShaderProgram, "frontTex");
-        m_LocOpacity = glGetUniformLocation(m_ShaderProgram, "opacity");
-        m_LocBlendMode = glGetUniformLocation(m_ShaderProgram, "blendMode");
-    }
+    m_Width = width;
+    m_Height = height;
+    return true;
 }
 
-void Compositor::SetupQuadGeometry() {
-    // Quad vertices (Positions (X,Y) and TexCoords (U,V))
-    float vertices[] = {
-        -1.0f,  1.0f,  0.0f, 1.0f,
-        -1.0f, -1.0f,  0.0f, 0.0f,
-         1.0f, -1.0f,  1.0f, 0.0f,
-
-        -1.0f,  1.0f,  0.0f, 1.0f,
-         1.0f, -1.0f,  1.0f, 0.0f,
-         1.0f,  1.0f,  1.0f, 1.0f
-    };
-
-    glCreateVertexArrays(1, &m_QuadVAO);
-    glCreateBuffers(1, &m_QuadVBO);
-
-    // Setup buffer storage using glNamedBufferStorage (immutable data, standard OpenGL 4.5+)
-    glNamedBufferStorage(m_QuadVBO, sizeof(vertices), vertices, 0);
-
-    // Associate buffer to binding point 0 of VAO
-    glVertexArrayVertexBuffer(m_QuadVAO, 0, m_QuadVBO, 0, 4 * sizeof(float));
-
-    // Enable attributes
-    glEnableVertexArrayAttrib(m_QuadVAO, 0);
-    glEnableVertexArrayAttrib(m_QuadVAO, 1);
-
-    // Describe attribute format (format, size, type, normalized, relativeOffset)
-    glVertexArrayAttribFormat(m_QuadVAO, 0, 2, GL_FLOAT, GL_FALSE, 0);
-    glVertexArrayAttribFormat(m_QuadVAO, 1, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float));
-
-    // Link attribute to binding point 0
-    glVertexArrayAttribBinding(m_QuadVAO, 0, 0);
-    glVertexArrayAttribBinding(m_QuadVAO, 1, 0);
+GLuint Compositor::Compose(const LayerStack& stack, int first, int last) {
+    if (!m_Program || !EnsureTargets(stack.Width(), stack.Height())) return 0;
+    DrawState state;
+    glViewport(0, 0, m_Width, m_Height);
+    glUseProgram(m_Program);
+    m_Vao.Bind();
+    const GLfloat transparent[4]{};
+    glClearNamedFramebufferfv(m_Framebuffers[0].GetId(), GL_COLOR, 0, transparent);
+    int front = 0;
+    for (int i = first; i < last; ++i) {
+        const auto* layer = stack.At(i);
+        const auto& props = layer->props;
+        if (!props.visible || props.opacity <= 0) continue;
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_Framebuffers[1 - front].GetId());
+        glBindTextureUnit(0, m_Targets[front].GetId());
+        glBindTextureUnit(1, layer->image ? layer->image->Texture() : 0);
+        glBindTextureUnit(2, layer->mask ? layer->mask->Texture() : 0);
+        glUniform1f(0, props.opacity);
+        glUniform1i(1, static_cast<int>(props.blend));
+        glUniform1i(2, props.kind == LayerKind::BrightnessContrast);
+        glUniform1i(3, !!layer->mask);
+        glUniform2i(4, props.x, props.y);
+        glUniform2f(5, props.brightness, props.contrast);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        front = 1 - front;
+    }
+    return m_Targets[front].GetId();
 }
 
-void Compositor::Composite(const LayerStack& stack, GLuint targetFboId, int width, int height) {
-    if (stack.GetCount() == 0 || m_ShaderProgram == 0) return;
-
-    // Create a fallback 1x1 transparent texture using DSA
-    if (m_EmptyTexture.GetId() == 0) {
-        m_EmptyTexture.Create(GL_TEXTURE_2D);
-        unsigned char emptyPixels[4] = {0, 0, 0, 0};
-        m_EmptyTexture.AllocateStorage2D(1, GL_RGBA8, 1, 1);
-        m_EmptyTexture.UploadSubImage2D(0, 0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, emptyPixels);
-        m_EmptyTexture.SetParameteri(GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        m_EmptyTexture.SetParameteri(GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+GLuint Compositor::Render(const LayerStack& stack) {
+    if (m_LastStack == &stack && m_LastRevision == stack.Revision()) return m_Rendered;
+    m_Rendered = Compose(stack, 0, stack.Count());
+    if (m_Rendered) {
+        m_LastStack = &stack;
+        m_LastRevision = stack.Revision();
     }
+    return m_Rendered;
+}
 
-    // Allocate resources using DSA if viewport size changes
-    if (m_CachedWidth != width || m_CachedHeight != height) {
-        std::cout << "[Compositor] Resizing ping-pong FBOs from " << m_CachedWidth << "x" << m_CachedHeight 
-                  << " to " << width << "x" << height << std::endl;
-        
-        // Delete old textures/FBOs if size changed
-        for (int i = 0; i < 2; ++i) {
-            m_PingPongTextures[i].Create(GL_TEXTURE_2D);
-            m_PingPongTextures[i].AllocateStorage2D(1, GL_RGBA8, width, height);
-            m_PingPongTextures[i].SetParameteri(GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-            m_PingPongTextures[i].SetParameteri(GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-            
-            m_PingPongFBOs[i].Create();
-            m_PingPongFBOs[i].AttachTexture(GL_COLOR_ATTACHMENT0, m_PingPongTextures[i], 0);
+Bytes Compositor::ReadPixels(const LayerStack& stack, int first, int last) {
+    const GLuint texture = last < 0 ? Render(stack) : Compose(stack, first, last);
+    if (last >= 0) Invalidate();
+    if (!texture) return {};
+    Bytes pixels(std::size_t(stack.Width()) * stack.Height() * 4);
+    GLint buffer = 0, rowLength = 0, alignment = 0;
+    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &buffer);
+    glGetIntegerv(GL_PACK_ROW_LENGTH, &rowLength);
+    glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glGetTextureImage(texture, 0, GL_RGBA, GL_UNSIGNED_BYTE, static_cast<GLsizei>(pixels.size()), pixels.data());
+    glPixelStorei(GL_PACK_ALIGNMENT, alignment);
+    glPixelStorei(GL_PACK_ROW_LENGTH, rowLength);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
+    return pixels;
+}
 
-            if (!m_PingPongFBOs[i].CheckStatus(GL_FRAMEBUFFER)) {
-                std::cerr << "[Compositor] Ping-pong Framebuffer " << i << " is not complete!" << std::endl;
-            } else {
-                std::cout << "[Compositor] Ping-pong Framebuffer " << i << " created successfully (Complete) via DSA." << std::endl;
-            }
+bool Compositor::Export(const LayerStack& stack, const std::filesystem::path& path) {
+    const auto pixels = ReadPixels(stack);
+    if (pixels.empty()) return false;
+    Image image(stack.Width(), stack.Height());
+    std::copy(pixels.begin(), pixels.end(), image.GetPixels());
+    return image.SaveToFile(PathText(path));
+}
+
+bool Compositor::Merge(Document& document, bool visible) {
+    auto& stack = document.layers;
+    if (visible ? !commands::CanMergeVisible(document) : !commands::CanMergeDown(document)) return false;
+    const int upper = stack.SelectedIndex();
+    auto pixels = visible ? ReadPixels(stack) : ReadPixels(stack, upper - 1, upper + 1);
+    if (pixels.empty()) return false;
+    int position = upper - 1;
+    std::string name = visible ? "Merged visible" : stack.At(position)->props.name;
+    if (visible) {
+        position = 0;
+        for (int index = stack.Count() - 1; index >= 0; --index) {
+            if (stack.At(index)->props.visible) stack.Remove(index, true);
         }
-        m_CachedWidth = width;
-        m_CachedHeight = height;
-    }
-
-    // ── Save ALL OpenGL states that we modify (ImGui depends on these) ──
-    GLint lastViewport[4];
-    glGetIntegerv(GL_VIEWPORT, lastViewport);
-    GLint lastFbo;
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &lastFbo);
-    GLint lastActiveTexture;
-    glGetIntegerv(GL_ACTIVE_TEXTURE, &lastActiveTexture);
-    GLboolean lastBlendEnabled = glIsEnabled(GL_BLEND);
-    GLint lastBlendSrc, lastBlendDst;
-    glGetIntegerv(GL_BLEND_SRC_ALPHA, &lastBlendSrc);
-    glGetIntegerv(GL_BLEND_DST_ALPHA, &lastBlendDst);
-    GLboolean lastScissorEnabled = glIsEnabled(GL_SCISSOR_TEST);
-
-    // Disable blending — the shader does all alpha compositing in GLSL.
-    // If left enabled, the GPU hardware blender will double-blend and produce black/wrong output.
-    glDisable(GL_BLEND);
-    glDisable(GL_SCISSOR_TEST);
-
-    glViewport(0, 0, width, height);
-
-    // Find the first visible layer to start composition
-    int startLayerIdx = -1;
-    for (int i = 0; i < stack.GetCount(); ++i) {
-        if (stack.GetLayer(i)->visible) {
-            startLayerIdx = i;
-            break;
-        }
-    }
-
-    // If no layers are visible, clear target and return
-    if (startLayerIdx == -1) {
-        glBindFramebuffer(GL_FRAMEBUFFER, targetFboId);
-        glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-        glClear(GL_COLOR_BUFFER_BIT);
-        glBindFramebuffer(GL_FRAMEBUFFER, lastFbo);
-        glViewport(lastViewport[0], lastViewport[1], lastViewport[2], lastViewport[3]);
-        glActiveTexture(lastActiveTexture);
-        if (lastBlendEnabled) glEnable(GL_BLEND); else glDisable(GL_BLEND);
-        if (lastScissorEnabled) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
-        return;
-    }
-
-    // Copy/Draw the first visible layer directly to our first ping-pong FBO
-    int currentWriteBuffer = 0;
-    m_PingPongFBOs[currentWriteBuffer].Bind(GL_FRAMEBUFFER);
-    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
-
-    // Simple copy shader (which is just our compositor with normal blend and 1.0 opacity on a black background)
-    glUseProgram(m_ShaderProgram);
-    glBindVertexArray(m_QuadVAO);
-
-    // Bind texture units directly via DSA (glBindTextureUnit)
-    glBindTextureUnit(0, m_EmptyTexture.GetId()); // Bind 1x1 transparent instead of 0
-    glUniform1i(m_LocBackTex, 0);
-
-    glBindTextureUnit(1, stack.GetLayer(startLayerIdx)->texture.GetId());
-    glUniform1i(m_LocFrontTex, 1);
-
-    glUniform1f(m_LocOpacity, stack.GetLayer(startLayerIdx)->opacity);
-    glUniform1i(m_LocBlendMode, 0); // Normal blending
-
-    glDrawArrays(GL_TRIANGLES, 0, 6);
-
-    // Now loop through remaining visible layers and blend them on top
-    for (int i = startLayerIdx + 1; i < stack.GetCount(); ++i) {
-        Layer* layer = stack.GetLayer(i);
-        if (!layer->visible) continue;
-
-        int readBuffer = currentWriteBuffer;
-        currentWriteBuffer = 1 - currentWriteBuffer;
-
-        m_PingPongFBOs[currentWriteBuffer].Bind(GL_FRAMEBUFFER);
-        glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-        glClear(GL_COLOR_BUFFER_BIT);
-
-        // Bind composite and active layer textures via DSA
-        glBindTextureUnit(0, m_PingPongTextures[readBuffer].GetId());
-        glUniform1i(m_LocBackTex, 0);
-
-        glBindTextureUnit(1, layer->texture.GetId());
-        glUniform1i(m_LocFrontTex, 1);
-
-        // Set opacity and blend mode
-        glUniform1f(m_LocOpacity, layer->opacity);
-        glUniform1i(m_LocBlendMode, static_cast<int>(layer->blendMode));
-
-        glDrawArrays(GL_TRIANGLES, 0, 6);
-    }
-
-    // Finally, render the final composite result onto the target FBO (Canvas FBO)
-    glBindFramebuffer(GL_FRAMEBUFFER, targetFboId);
-    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
-
-    glBindTextureUnit(0, m_EmptyTexture.GetId()); // Bind 1x1 transparent instead of 0
-    glUniform1i(m_LocBackTex, 0);
-
-    glBindTextureUnit(1, m_PingPongTextures[currentWriteBuffer].GetId());
-    glUniform1i(m_LocFrontTex, 1);
-
-    glUniform1f(m_LocOpacity, 1.0f);
-    glUniform1i(m_LocBlendMode, 0); // Normal blending
-
-    glDrawArrays(GL_TRIANGLES, 0, 6);
-
-    // ── Restore ALL OpenGL states so ImGui renders correctly ──
-    glBindVertexArray(0);
-    glUseProgram(0);
-    glBindFramebuffer(GL_FRAMEBUFFER, lastFbo);
-    glViewport(lastViewport[0], lastViewport[1], lastViewport[2], lastViewport[3]);
-
-    // Restore active texture unit (ImGui expects GL_TEXTURE0)
-    glActiveTexture(lastActiveTexture);
-
-    // Restore blend state
-    if (lastBlendEnabled) {
-        glEnable(GL_BLEND);
     } else {
-        glDisable(GL_BLEND);
+        stack.Remove(upper, true);
+        stack.Remove(position, true);
     }
-
-    // Restore scissor test
-    if (lastScissorEnabled) {
-        glEnable(GL_SCISSOR_TEST);
-    } else {
-        glDisable(GL_SCISSOR_TEST);
-    }
+    stack.Insert(position, {std::move(name)}, std::move(pixels));
+    commands::Commit(document, visible ? "Merge visible" : "Merge down");
+    return true;
 }
 
 } // namespace core

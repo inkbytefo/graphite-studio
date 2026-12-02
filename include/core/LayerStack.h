@@ -1,47 +1,56 @@
 #pragma once
 
 #include "core/Layer.h"
-#include <vector>
-#include <memory>
-#include <string>
 
 namespace core {
 
+struct LayerSnapshot {
+    std::uint64_t id;
+    LayerProperties props;
+    RasterSnapshot image, mask;
+    bool operator==(const LayerSnapshot&) const = default;
+};
+
+struct LayerStackSnapshot {
+    std::vector<LayerSnapshot> layers;
+    std::uint64_t selected = 0;
+    bool editMask = false;
+};
+
 class LayerStack {
 public:
-    LayerStack();
-    ~LayerStack();
+    LayerStack(int width, int height) : m_Width(width), m_Height(height) {}
+    static constexpr std::size_t ByteLimit = 256ULL * 1024 * 1024;
+    static constexpr int LayerLimit = 256;
 
-    // Prevent copy
-    LayerStack(const LayerStack&) = delete;
-    LayerStack& operator=(const LayerStack&) = delete;
+    int Width() const { return m_Width; }
+    int Height() const { return m_Height; }
+    int Count() const { return static_cast<int>(m_Layers.size()); }
+    std::uint64_t Revision() const { return m_Revision; }
+    void Touch() { ++m_Revision; }
+    Layer* At(int index) const;
+    Layer* Find(std::uint64_t id) const;
+    int Index(std::uint64_t id) const;
+    Layer* Selected() const { return Find(m_Selected); }
+    int SelectedIndex() const { return Index(m_Selected); }
+    bool EditingMask() const { return m_EditMask && Selected() && Selected()->mask; }
+    void Select(std::uint64_t id, bool mask = false);
 
-    // Clear stack
-    void Clear();
-
-    // Layer Operations
-    Layer* AddLayer(const std::string& name, int width, int height, const unsigned char* pixels = nullptr);
-    Layer* DuplicateLayer(int index);
-    void DeleteLayer(int index);
-    
-    // Merge Operations
-    void MergeDown(int index);
-    void MergeVisible(int width, int height);
-
-    // Stacking/Reordering
-    void MoveLayer(int fromIndex, int toIndex);
-
-    // Getters / Setters
-    int GetCount() const { return static_cast<int>(m_Layers.size()); }
-    Layer* GetLayer(int index) const;
-    
-    int GetSelectedIndex() const { return m_SelectedIndex; }
-    void SetSelectedIndex(int index);
-    Layer* GetSelectedLayer() const;
+    Layer* Insert(int index, LayerProperties props, Bytes image = {}, Bytes mask = {});
+    Layer* Duplicate();
+    bool Remove(int index, bool allowEmpty = false);
+    bool Move(std::uint64_t id, int to);
+    bool HasCapacity(LayerKind kind, bool mask = false) const;
+    bool HasMaskCapacity() const;
+    LayerStackSnapshot Capture() const;
+    void Restore(const LayerStackSnapshot& snapshot);
 
 private:
+    std::size_t RasterBytes() const;
+    int m_Width, m_Height;
     std::vector<std::unique_ptr<Layer>> m_Layers;
-    int m_SelectedIndex;
+    std::uint64_t m_Selected = 0, m_NextId = 1, m_Revision = 1;
+    bool m_EditMask = false;
 };
 
 } // namespace core

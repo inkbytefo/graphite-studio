@@ -1,76 +1,562 @@
 #include "gui/Workspace.h"
+#include "gui/Theme.h"
+#include "core/DocumentCommands.h"
+#include "platform/FileDialogs.h"
 #include "imgui_internal.h"
+#include <algorithm>
+#include <cstdio>
+#include <exception>
 
 namespace gui {
+namespace {
 
-void SetupDefaultLayout(ImGuiID dockspace_id, bool force) {
-    ImGuiDockNode* node = ImGui::DockBuilderGetNode(dockspace_id);
-    
-    // Only configure if explicitly forced OR if the dock node is empty (no splits, no windows)
-    if (!force) {
-        if (node != nullptr && (node->ChildNodes[0] != nullptr || node->Windows.Size > 0)) {
-            return; // Layout already configured or loaded from imgui.ini
+constexpr ImGuiKeyChord Ctrl = ImGuiMod_Ctrl;
+constexpr ImGuiKeyChord Shift = ImGuiMod_Shift;
+constexpr ImGuiKeyChord Alt = ImGuiMod_Alt;
+
+} // namespace
+
+const char* Workspace::GroupName(Group group) {
+    constexpr const char* names[]{"File", "Edit", "Select", "Layer", "View", "Workspace"};
+    return names[static_cast<int>(group)];
+}
+
+const Workspace::Command Workspace::Commands[] = {
+    {Action::New, Group::File, "New document", "Ctrl+N", Ctrl | ImGuiKey_N},
+    {Action::Open, Group::File, "Open project or image", "Ctrl+O", Ctrl | ImGuiKey_O},
+    {Action::Save, Group::File, "Save project", "Ctrl+S", Ctrl | ImGuiKey_S},
+    {Action::SaveAs, Group::File, "Save project as", "Ctrl+Shift+S", Ctrl | Shift | ImGuiKey_S},
+    {Action::Export, Group::File, "Export image", "Ctrl+Alt+S", Ctrl | Alt | ImGuiKey_S},
+    {Action::Close, Group::File, "Close document", "Ctrl+W", Ctrl | ImGuiKey_W},
+    {Action::Quit, Group::File, "Quit Graphite Studio", "Ctrl+Q", Ctrl | ImGuiKey_Q},
+    {Action::Undo, Group::Edit, "Undo", "Ctrl+Z", Ctrl | ImGuiKey_Z},
+    {Action::Redo, Group::Edit, "Redo", "Ctrl+Shift+Z", Ctrl | Shift | ImGuiKey_Z},
+    {Action::SelectAll, Group::Select, "Select all pixels", "Ctrl+A", Ctrl | ImGuiKey_A},
+    {Action::Deselect, Group::Select, "Deselect", "Ctrl+D", Ctrl | ImGuiKey_D},
+    {Action::ClearPixels, Group::Select, "Clear selected pixels", "Delete", ImGuiKey_Delete},
+    {Action::RasterLayer, Group::Layer, "New raster layer", "Ctrl+Shift+N", Ctrl | Shift | ImGuiKey_N},
+    {Action::Adjustment, Group::Layer, "New brightness / contrast adjustment", nullptr},
+    {Action::Duplicate, Group::Layer, "Duplicate layer", "Ctrl+J", Ctrl | ImGuiKey_J},
+    {Action::Delete, Group::Layer, "Delete layer", "Ctrl+Delete", Ctrl | ImGuiKey_Delete},
+    {Action::AddMask, Group::Layer, "Add layer mask", nullptr},
+    {Action::InvertMask, Group::Layer, "Invert layer mask", nullptr},
+    {Action::RemoveMask, Group::Layer, "Remove layer mask", nullptr},
+    {Action::Up, Group::Layer, "Move layer up", "Ctrl+]", Ctrl | ImGuiKey_RightBracket},
+    {Action::Down, Group::Layer, "Move layer down", "Ctrl+[", Ctrl | ImGuiKey_LeftBracket},
+    {Action::MergeDown, Group::Layer, "Merge down", "Ctrl+E", Ctrl | ImGuiKey_E},
+    {Action::MergeVisible, Group::Layer, "Merge visible", "Ctrl+Shift+E", Ctrl | Shift | ImGuiKey_E},
+    {Action::Fit, Group::View, "Fit canvas", "Ctrl+0", Ctrl | ImGuiKey_0},
+    {Action::Actual, Group::View, "Actual pixels", "Ctrl+1", Ctrl | ImGuiKey_1},
+    {Action::ZoomIn, Group::View, "Zoom in", "Ctrl+=", Ctrl | ImGuiKey_Equal},
+    {Action::ZoomOut, Group::View, "Zoom out", "Ctrl+-", Ctrl | ImGuiKey_Minus},
+    {Action::PixelGrid, Group::View, "Pixel grid", "Ctrl+'", Ctrl | ImGuiKey_Apostrophe},
+    {Action::Focus, Group::Workspace, "Canvas focus", "F11", ImGuiKey_F11},
+    {Action::ResetLayout, Group::Workspace, "Reset workspace layout", nullptr},
+    {Action::Palette, Group::Workspace, "Search commands", "Ctrl+K", Ctrl | ImGuiKey_K}
+};
+
+std::span<const Workspace::Command> Workspace::CommandList() { return Commands; }
+
+Workspace::Tab* Workspace::FindTab(std::uint64_t id) {
+    for (auto& tab : m_Tabs) if (tab.id == id) return &tab;
+    return nullptr;
+}
+
+core::Document* Workspace::Active() {
+    if (auto* tab = FindTab(m_Current)) return tab->document.get();
+    return nullptr;
+}
+
+const core::Document* Workspace::Active() const {
+    for (const auto& tab : m_Tabs) if (tab.id == m_Current) return tab.document.get();
+    return nullptr;
+}
+
+void Workspace::Add(std::unique_ptr<core::Document> document) {
+    const auto id = m_NextId++;
+    m_Tabs.push_back({id, std::move(document), std::make_unique<ViewState>()});
+    Activate(id);
+}
+
+void Workspace::Activate(std::uint64_t id) {
+    if (id == m_Current) return;
+    FinishProperty();
+    auto* tab = FindTab(id);
+    m_Canvas.Bind(tab ? tab->document.get() : nullptr, tab ? tab->view.get() : nullptr);
+    m_Current = tab ? id : 0;
+}
+
+void Workspace::Report(std::string text, bool error) {
+    m_Message = std::move(text);
+    m_Error = error;
+    m_MessageUntil = ImGui::GetTime() + (error ? 12.0 : 4.5);
+}
+
+void Workspace::QueueOpen(const std::filesystem::path& path) {
+    if (m_Open.size() < 16) m_Open.push_back(path);
+}
+
+void Workspace::RequestQuit() { m_QuitRequested = true; }
+
+bool Workspace::Open(const std::filesystem::path& path) {
+    std::error_code errorCode;
+    for (auto& tab : m_Tabs) {
+        const auto& existing = tab.document->Path();
+        if (!existing.empty() && std::filesystem::equivalent(existing, path, errorCode)) {
+            Activate(tab.id);
+            return true;
         }
     }
+    if (m_Tabs.size() >= 8) {
+        Report("Close a document before opening another. Eight tabs are available.", true);
+        return false;
+    }
+    std::string error;
+    auto document = core::Document::Open(path, error);
+    if (!document) {
+        Report(error, true);
+        return false;
+    }
+    Add(std::move(document));
+    Report("Opened " + core::PathText(path.filename()));
+    return true;
+}
 
-    // Clear any existing layout
-    ImGui::DockBuilderRemoveNode(dockspace_id);
-    ImGui::DockBuilderAddNode(dockspace_id, ImGuiDockNodeFlags_DockSpace);
-    ImGui::DockBuilderSetNodeSize(dockspace_id, ImGui::GetMainViewport()->WorkSize);
+bool Workspace::Enabled(Action action) const {
+    const auto* doc = Active();
+    const auto* layer = doc ? doc->layers.Selected() : nullptr;
+    switch (action) {
+    case Action::New: return m_Tabs.size() < 8;
+    case Action::Open: case Action::Quit: case Action::Focus: case Action::PixelGrid:
+    case Action::ResetLayout: case Action::Palette: return true;
+    default: break;
+    }
+    if (!doc) return false;
+    const auto& layers = doc->layers;
+    switch (action) {
+    case Action::Undo: return doc->history.CanUndo() || m_Canvas.Busy() || m_Property.layer;
+    case Action::Redo: return doc->history.CanRedo() && !m_Canvas.Busy() && !m_Property.layer;
+    case Action::Deselect: return !doc->selection.Empty();
+    case Action::ClearPixels: return !doc->selection.Empty() && core::commands::CanPaint(*doc);
+    case Action::RasterLayer: return layers.HasCapacity(core::LayerKind::Raster);
+    case Action::Adjustment: return layers.HasCapacity(core::LayerKind::BrightnessContrast);
+    case Action::Duplicate: return layer && layers.HasCapacity(layer->props.kind, !!layer->mask);
+    case Action::Delete: return layer && !layer->props.locked && layers.Count() > 1;
+    case Action::AddMask: return layer && !layer->props.locked && !layer->mask && layers.HasMaskCapacity();
+    case Action::InvertMask: case Action::RemoveMask: return layer && layer->mask && !layer->props.locked;
+    case Action::Up: return layer && layers.SelectedIndex() < layers.Count() - 1;
+    case Action::Down: return layer && layers.SelectedIndex() > 0;
+    case Action::MergeDown: return core::commands::CanMergeDown(*doc);
+    case Action::MergeVisible: return core::commands::CanMergeVisible(*doc);
+    default: return true;
+    }
+}
 
-    // ┌────────┬──────────────────────────┬─────────────┐
-    // │Toolbar │       Canvas             │  Right side │
-    // │  (5%)  │        (70%)             │   (25%)     │
-    // │        │                          ├─────────────┤
-    // │        │                          │             │
-    // │        │                          │   Layers    │
-    // └────────┴──────────────────────────┴─────────────┘
+void Workspace::Execute(Action action) {
+    if (!Enabled(action)) return;
+    m_Canvas.EndGesture();
+    FinishProperty();
+    auto* doc = Active();
+    using namespace core::commands;
+    switch (action) {
+    case Action::New: m_ShowNew = true; break;
+    case Action::Open: AskPath(PathMode::Open); break;
+    case Action::Save:
+        if (doc->Path().empty()) AskPath(PathMode::Save, m_Current);
+        else HandlePath(PathMode::Save, m_Current, doc->Path());
+        break;
+    case Action::SaveAs: AskPath(PathMode::Save, m_Current); break;
+    case Action::Export: AskPath(PathMode::Export, m_Current); break;
+    case Action::Close: AskClose(m_Current); break;
+    case Action::Quit: RequestQuit(); break;
+    case Action::Undo: doc->history.Undo(doc->layers); break;
+    case Action::Redo: doc->history.Redo(doc->layers); break;
+    case Action::SelectAll: doc->selection = {0, 0, doc->layers.Width(), doc->layers.Height()}; break;
+    case Action::Deselect: doc->selection = {}; break;
+    case Action::ClearPixels: ClearSelectionPixels(*doc); break;
+    case Action::RasterLayer: AddLayer(*doc, core::LayerKind::Raster); break;
+    case Action::Adjustment:
+        AddLayer(*doc, core::LayerKind::BrightnessContrast);
+        m_Docks.properties = true;
+        if (!m_Focus) ImGui::SetWindowFocus("Properties");
+        break;
+    case Action::Duplicate: Duplicate(*doc); break;
+    case Action::Delete: DeleteLayer(*doc); break;
+    case Action::MergeDown: case Action::MergeVisible:
+        if (!m_Canvas.Composite().Merge(*doc, action == Action::MergeVisible)) Report("Could not merge layers.", true);
+        break;
+    case Action::Up: case Action::Down:
+        Reorder(*doc, doc->layers.Selected()->id, doc->layers.SelectedIndex() + (action == Action::Up ? 1 : -1));
+        break;
+    case Action::AddMask: AddMask(*doc); break;
+    case Action::InvertMask: InvertMask(*doc); break;
+    case Action::RemoveMask: RemoveMask(*doc); break;
+    case Action::Fit: m_Canvas.Fit(); break;
+    case Action::Actual: m_Canvas.Actual(); break;
+    case Action::ZoomIn: m_Canvas.ZoomStep(true); break;
+    case Action::ZoomOut: m_Canvas.ZoomStep(false); break;
+    case Action::PixelGrid: m_Canvas.ShowGrid() = !m_Canvas.ShowGrid(); break;
+    case Action::Focus: m_Focus = !m_Focus; m_LastTabDrawn = 0; break;
+    case Action::ResetLayout: m_Reset = true; m_Focus = false; m_Docks = {}; break;
+    case Action::Palette: m_ShowPalette = true; m_Search.fill(0); m_PaletteIndex = 0; break;
+    }
+}
 
-    ImGuiID dock_main = dockspace_id;
+void Workspace::Tick() {
+    try {
+        if (m_ClosePrompt && !m_ShowClose && !m_Discard && !m_SaveClose && !ImGui::IsPopupOpen("Save changes?")) {
+            m_ClosePrompt = 0;
+            m_QuitRequested = false;
+        }
+        if (m_PathMode && !m_ShowPath && !ImGui::IsPopupOpen("File path")) {
+            m_PathMode.reset();
+            if (std::exchange(m_SaveThenClose, 0)) m_QuitRequested = false;
+        }
+        if (m_Discard) {
+            m_Discard = false;
+            Close(m_ClosePrompt);
+            m_ClosePrompt = 0;
+        }
+        if (m_SaveClose) {
+            m_SaveClose = false;
+            const auto id = std::exchange(m_ClosePrompt, 0);
+            if (auto* tab = FindTab(id)) {
+                m_SaveThenClose = id;
+                if (tab->document->Path().empty()) AskPath(PathMode::Save, id);
+                else if (!HandlePath(PathMode::Save, id, tab->document->Path())) {
+                    m_SaveThenClose = 0;
+                    m_QuitRequested = false;
+                }
+            }
+        }
+        if (m_CloseJob) AskClose(*std::exchange(m_CloseJob, {}));
+        if (m_Activate) Activate(std::exchange(m_Activate, 0));
+        if (m_Tool) m_Canvas.UseTool(*std::exchange(m_Tool, {}));
+        if (m_Action) Execute(*std::exchange(m_Action, {}));
 
-    // Split left toolbar (narrow, ~48px equivalent = ~4% of window)
-    ImGuiID dock_toolbar;
-    ImGuiID dock_remaining;
-    ImGui::DockBuilderSplitNode(dock_main, ImGuiDir_Left, 0.04f, &dock_toolbar, &dock_remaining);
+        if (m_HistoryJump) {
+            m_Canvas.EndGesture();
+            FinishProperty();
+            if (auto* doc = Active()) doc->history.Jump(*m_HistoryJump, doc->layers);
+            m_HistoryJump.reset();
+        }
+        if (m_Reorder) {
+            m_Canvas.EndGesture();
+            FinishProperty();
+            if (auto* doc = Active()) core::commands::Reorder(*doc, m_Reorder->first, m_Reorder->second);
+            m_Reorder.reset();
+        }
+        if (std::exchange(m_Create, false)) {
+            constexpr std::array<unsigned char, 4> colors[] = {{0, 0, 0, 0}, {255, 255, 255, 255}, {0, 0, 0, 255}};
+            if (auto doc = core::Document::Create(m_NewName.data(), m_Width, m_Height, colors[m_Background]))
+                Add(std::move(doc));
+            else Report("Enter a document name and supported dimensions.", true);
+        }
+        if (m_PathJob) {
+            const auto job = *std::exchange(m_PathJob, {});
+            if (!HandlePath(job.first, m_PathTab, job.second)) {
+                m_PathError = m_Message;
+                m_PathMode = job.first;
+                m_ShowPath = true;
+            }
+        }
+        if (!m_ClosePrompt && !m_PathMode && !m_QuitRequested && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
+            for (const auto& path : std::exchange(m_Open, {})) Open(path);
+        }
+        if (m_QuitRequested && !m_ClosePrompt && !m_SaveThenClose && !m_PathMode) ContinueQuit();
+    } catch (const std::exception& exception) {
+        Report(exception.what(), true);
+    }
+}
 
-    // Split top options bar from the remaining content area (~36px height)
-    ImGuiID dock_options;
-    ImGuiID dock_content_area;
-    ImGui::DockBuilderSplitNode(dock_remaining, ImGuiDir_Up, 0.045f, &dock_options, &dock_content_area);
+void Workspace::RenderShortcuts() {
+    if (m_ShowNew || m_ShowPath || m_ShowPalette || m_ShowClose ||
+        ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) || ImGui::GetIO().WantTextInput) return;
+    for (const auto& command : Commands) {
+        if (command.chord && Enabled(command.action) && ImGui::IsKeyChordPressed(command.chord)) {
+            Queue(command.action);
+            return;
+        }
+    }
+    if (ImGui::IsKeyChordPressed(ImGuiKey_Delete) && !Enabled(Action::Deselect)) Queue(Action::Delete);
+    if (ImGui::IsKeyChordPressed(Ctrl | ImGuiKey_Y)) Queue(Action::Redo);
+    if (ImGui::IsKeyChordPressed(Ctrl | ImGuiKey_KeypadAdd)) Queue(Action::ZoomIn);
+    if (ImGui::IsKeyChordPressed(Ctrl | ImGuiKey_KeypadSubtract)) Queue(Action::ZoomOut);
+    if (ImGui::IsKeyChordPressed(Alt | ImGuiKey_LeftBracket) || ImGui::IsKeyChordPressed(Alt | ImGuiKey_RightBracket)) {
+        if (auto* doc = Active(); doc && !m_Canvas.Busy() && !m_Property.layer) {
+            const int direction = ImGui::IsKeyPressed(ImGuiKey_LeftBracket) ? -1 : 1;
+            if (auto* layer = doc->layers.At(doc->layers.SelectedIndex() + direction)) doc->layers.Select(layer->id);
+        }
+    }
+    for (auto tool : Tools)
+        if (ImGui::IsKeyChordPressed(tool.key)) m_Tool = tool.tool;
+}
 
-    // Split right panel from the content area
-    ImGuiID dock_right;
-    ImGuiID dock_center;
-    ImGui::DockBuilderSplitNode(dock_content_area, ImGuiDir_Right, 0.22f, &dock_right, &dock_center);
+void Workspace::RenderMenu() {
+    if (!ImGui::BeginMenuBar()) return;
+    ImGui::PushStyleColor(ImGuiCol_Text, Gold);
+    ImGui::TextUnformatted("GRAPHITE STUDIO");
+    ImGui::PopStyleColor();
+    ImGui::Dummy({12, 0});
+    for (int index = 0; index <= static_cast<int>(Group::Workspace); ++index) {
+        if (!ImGui::BeginMenu(GroupName(static_cast<Group>(index)))) continue;
+        for (const auto& command : Commands) {
+            if (static_cast<int>(command.group) != index) continue;
+            const bool toggled = (command.action == Action::Focus && m_Focus) ||
+                (command.action == Action::PixelGrid && m_Canvas.ShowGrid());
+            if (ImGui::MenuItem(command.text, command.shortcut, toggled, Enabled(command.action))) Queue(command.action);
+        }
+        if (index == static_cast<int>(Group::Workspace)) {
+            ImGui::Separator();
+            ImGui::MenuItem("Layers", nullptr, &m_Docks.layers);
+            ImGui::MenuItem("Properties", nullptr, &m_Docks.properties);
+            ImGui::MenuItem("History", nullptr, &m_Docks.history);
+            ImGui::MenuItem("Color", nullptr, &m_Docks.color);
+        }
+        ImGui::EndMenu();
+    }
+    const char* search = "Search commands   Ctrl+K";
+    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - ImGui::CalcTextSize(search).x - 24));
+    if (ImGui::MenuItem(search)) Queue(Action::Palette);
+    ImGui::EndMenuBar();
+}
 
-    // Split right panel into top (Properties & History) and bottom (Layers)
-    ImGuiID dock_right_top;
-    ImGuiID dock_right_bottom;
-    ImGui::DockBuilderSplitNode(dock_right, ImGuiDir_Down, 0.55f, &dock_right_bottom, &dock_right_top);
+void Workspace::CreateDock(ImGuiID id, ImVec2 size) {
+    ImGui::DockBuilderRemoveNode(id);
+    ImGui::DockBuilderAddNode(id, ImGuiDockNodeFlags_DockSpace);
+    ImGui::DockBuilderSetNodeSize(id, size);
+    ImGuiID left, right, middle, inspector, layers;
+    const float toolbar = std::clamp(65.0f / size.x, 0.045f, 0.09f);
+    ImGui::DockBuilderSplitNode(id, ImGuiDir_Left, toolbar, &left, &middle);
+    ImGui::DockBuilderSplitNode(middle, ImGuiDir_Right, std::clamp(330.0f / size.x, 0.20f, 0.38f), &right, &middle);
+    ImGui::DockBuilderSplitNode(right, ImGuiDir_Up, 0.41f, &inspector, &layers);
+    for (auto node : {left, middle})
+        if (auto* dock = ImGui::DockBuilderGetNode(node))
+            dock->LocalFlags |= ImGuiDockNodeFlags_NoTabBar | ImGuiDockNodeFlags_NoDockingOverMe;
+    ImGui::DockBuilderDockWindow("Tools", left);
+    ImGui::DockBuilderDockWindow("Canvas", middle);
+    ImGui::DockBuilderDockWindow("Color", inspector);
+    ImGui::DockBuilderDockWindow("History", inspector);
+    ImGui::DockBuilderDockWindow("Properties", inspector);
+    ImGui::DockBuilderDockWindow("Layers", layers);
+    ImGui::DockBuilderFinish(id);
+}
 
-    // Dock windows into their respective nodes
-    ImGui::DockBuilderDockWindow("##Toolbar", dock_toolbar);
-    ImGui::DockBuilderDockWindow("##OptionsBar", dock_options);
-    ImGui::DockBuilderDockWindow("Canvas", dock_center);
-    ImGui::DockBuilderDockWindow("Properties", dock_right_top);
-    ImGui::DockBuilderDockWindow("History", dock_right_top);
-    ImGui::DockBuilderDockWindow("Color", dock_right_top);
-    ImGui::DockBuilderDockWindow("Layers", dock_right_bottom);
-
-    // Make toolbar and options nodes non-resizable and hide their tab bars
-    ImGuiDockNode* toolbarNode = ImGui::DockBuilderGetNode(dock_toolbar);
-    if (toolbarNode) {
-        toolbarNode->LocalFlags |= ImGuiDockNodeFlags_NoTabBar;
-        toolbarNode->LocalFlags |= ImGuiDockNodeFlags_NoResize;
+void Workspace::Render() {
+    RenderShortcuts();
+    auto* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowViewport(viewport->ID);
+    ImGui::SetNextWindowPos(viewport->WorkPos);
+    ImGui::SetNextWindowSize(viewport->WorkSize);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
+    ImGui::Begin("##GraphiteWorkspace", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_MenuBar |
+        ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_NoScrollbar);
+    ImGui::PopStyleVar(2);
+    RenderMenu();
+    RenderOptions();
+    const auto available = ImGui::GetContentRegionAvail();
+    const ImVec2 size{std::max(1.0f, available.x), std::max(1.0f, available.y - 34.0f)};
+    const auto id = ImGui::GetID("EditorDock-v1");
+    if (m_Reset || !ImGui::DockBuilderGetNode(id)) {
+        CreateDock(id, size);
+        m_Reset = false;
     }
 
-    ImGuiDockNode* optionsNode = ImGui::DockBuilderGetNode(dock_options);
-    if (optionsNode) {
-        optionsNode->LocalFlags |= ImGuiDockNodeFlags_NoTabBar;
-        optionsNode->LocalFlags |= ImGuiDockNodeFlags_NoResize;
+    if (m_Focus) {
+        ImGui::DockSpace(id, {0, 0}, ImGuiDockNodeFlags_KeepAliveOnly);
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, CanvasColor);
+        ImGui::BeginChild("##FocusCanvas", size, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
+        RenderCanvas(ImGui::GetContentRegionAvail());
+        ImGui::EndChild();
+        ImGui::PopStyleColor();
+    } else {
+        ImGui::DockSpace(id, size);
     }
+    RenderStatus();
+    ImGui::End();
 
-    ImGui::DockBuilderFinish(dockspace_id);
+    if (!m_Focus) {
+        RenderToolbar();
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, CanvasColor);
+        if (ImGui::Begin("Canvas", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar |
+            ImGuiWindowFlags_NoScrollWithMouse))
+            RenderCanvas(ImGui::GetContentRegionAvail());
+        ImGui::End();
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar();
+        if (m_Docks.properties) RenderProperties();
+        if (m_Docks.layers) RenderLayers();
+        if (m_Docks.color) RenderColor();
+        if (m_Docks.history) RenderHistory();
+    }
+    if (m_Property.layer && !ImGui::IsAnyItemActive()) FinishProperty();
+    RenderDialogs();
+}
+
+void Workspace::RenderCanvas(ImVec2 size) {
+    if (m_Tabs.empty()) {
+        const float x = std::max(16.0f, (size.x - 310.0f) * 0.5f);
+        const float y = std::max(30.0f, size.y * 0.42f);
+        ImGui::SetCursorPos({x, y});
+        ImGui::TextDisabled("Open a project or drop an image here.");
+        ImGui::SetCursorPosX(x);
+        if (ImGui::Button("New document", {145, 35})) Queue(Action::New);
+        ImGui::SameLine();
+        if (ImGui::Button("Open file", {145, 35})) Queue(Action::Open);
+        return;
+    }
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {11, 7});
+    if (ImGui::BeginTabBar("##Documents", ImGuiTabBarFlags_FittingPolicyScroll | ImGuiTabBarFlags_NoCloseWithMiddleMouseButton)) {
+        const bool syncing = m_LastTabDrawn != m_Current;
+        for (const auto& tab : m_Tabs) {
+            const auto& doc = *tab.document;
+            const auto label = doc.Name() + "###document-" + std::to_string(tab.id);
+            bool open = true;
+            ImGuiTabItemFlags flags = doc.Dirty() ? ImGuiTabItemFlags_UnsavedDocument : ImGuiTabItemFlags_None;
+            if (tab.id == m_Current && syncing) flags |= ImGuiTabItemFlags_SetSelected;
+            if (ImGui::BeginTabItem(label.c_str(), &open, flags)) {
+                if (!open) m_CloseJob = tab.id;
+                else if (tab.id != m_Current && !syncing) m_Activate = tab.id;
+                ImGui::EndTabItem();
+            }
+            if (!open) m_CloseJob = tab.id;
+        }
+        ImGui::EndTabBar();
+        m_LastTabDrawn = m_Current;
+    }
+    ImGui::PopStyleVar();
+    m_Canvas.Render(ImGui::GetContentRegionAvail());
+}
+
+void Workspace::RenderStatus() {
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {12, 4});
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_MenuBarBg));
+    ImGui::BeginChild("##Status", {0, 27}, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
+    if (const auto* doc = Active()) {
+        ImGui::Text("%.0f%%", m_Canvas.Zoom() * 100);
+        ImGui::SameLine(65);
+        ImGui::TextDisabled("%d × %d   /   RGBA 8-bit", doc->layers.Width(), doc->layers.Height());
+        const auto point = m_Canvas.Pixel();
+        if (point.x >= 0) {
+            ImGui::SameLine(270);
+            ImGui::TextDisabled("X %d   Y %d", int(point.x), int(point.y));
+        }
+        if (doc->layers.EditingMask()) {
+            ImGui::SameLine(420);
+            ImGui::TextColored(Gold, "Mask");
+        }
+    } else {
+        ImGui::TextDisabled("Ready");
+    }
+    if (!m_Message.empty() && ImGui::GetTime() < m_MessageUntil) {
+        const float x = ImGui::GetWindowWidth() - ImGui::CalcTextSize(m_Message.c_str()).x - 16;
+        ImGui::SameLine(std::max(ImGui::GetCursorPosX(), x));
+        ImGui::TextColored(m_Error ? ImVec4{1.0f, 0.66f, 0.57f, 1.0f} : Gold, "%s", m_Message.c_str());
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+}
+
+void Workspace::AskPath(PathMode mode, std::uint64_t id) {
+    m_PathTab = id;
+    m_PathInput.fill(0);
+    m_PathError.clear();
+    m_Overwrite.clear();
+    std::string suggested;
+    if (auto* tab = FindTab(id)) {
+        if (mode == PathMode::Save && !tab->document->Path().empty())
+            suggested = core::PathText(tab->document->Path());
+        else
+            suggested = tab->document->Name() + (mode == PathMode::Save ? ".gsp" : ".png");
+    }
+#ifdef _WIN32
+    const auto nativeMode = mode == PathMode::Open ? platform::DialogMode::Open :
+        mode == PathMode::Save ? platform::DialogMode::Project : platform::DialogMode::Export;
+    const auto chosen = platform::ChooseFile(nativeMode, suggested);
+    if (!chosen.empty()) {
+        if (!HandlePath(mode, id, core::PathFromText(chosen)) && m_SaveThenClose) {
+            m_SaveThenClose = 0;
+            m_QuitRequested = false;
+        }
+        return;
+    }
+    if (m_SaveThenClose) {
+        m_SaveThenClose = 0;
+        m_QuitRequested = false;
+    }
+    return;
+#endif
+    std::snprintf(m_PathInput.data(), m_PathInput.size(), "%s", suggested.c_str());
+    m_PathMode = mode;
+    m_ShowPath = true;
+}
+
+bool Workspace::HandlePath(PathMode mode, std::uint64_t id, const std::filesystem::path& path) {
+    if (mode == PathMode::Open) return Open(path);
+    auto* tab = FindTab(id);
+    if (!tab) return false;
+    auto& doc = *tab->document;
+    bool success;
+    std::string error;
+    if (mode == PathMode::Save) {
+        for (auto& other : m_Tabs) {
+            std::error_code ignored;
+            if (other.id != id && !other.document->Path().empty() &&
+                std::filesystem::equivalent(path, other.document->Path(), ignored)) {
+                Report("This project is already open in another tab.", true);
+                return false;
+            }
+        }
+        success = doc.Save(path, error);
+    } else {
+        success = m_Canvas.Composite().Export(doc.layers, path);
+        error = "Could not export. Check the path and image extension.";
+    }
+    Report(success ? (mode == PathMode::Save ? "Project saved: " : "Image exported: ") +
+        core::PathText(path.filename()) : error, !success);
+    if (success && mode == PathMode::Save && m_SaveThenClose == id) {
+        m_SaveThenClose = 0;
+        Close(id);
+    }
+    return success;
+}
+
+void Workspace::AskClose(std::uint64_t id) {
+    if (auto* tab = FindTab(id)) {
+        m_Canvas.EndGesture();
+        FinishProperty();
+        if (!tab->document->Dirty()) Close(id);
+        else {
+            m_ClosePrompt = id;
+            m_ShowClose = true;
+        }
+    }
+}
+
+void Workspace::Close(std::uint64_t id) {
+    const auto it = std::find_if(m_Tabs.begin(), m_Tabs.end(), [id](const Tab& tab) { return tab.id == id; });
+    if (it == m_Tabs.end()) return;
+    if (m_Current == id) {
+        const auto next = std::next(it);
+        Activate(next != m_Tabs.end() ? next->id : it != m_Tabs.begin() ? std::prev(it)->id : 0);
+    }
+    m_Tabs.erase(it);
+}
+
+void Workspace::ContinueQuit() {
+    m_Canvas.EndGesture();
+    FinishProperty();
+    for (auto& tab : m_Tabs) {
+        if (tab.document->Dirty()) {
+            AskClose(tab.id);
+            return;
+        }
+    }
+    m_Quit = true;
 }
 
 } // namespace gui

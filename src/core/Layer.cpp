@@ -1,80 +1,127 @@
 #include "core/Layer.h"
-#include <utility>
-#include <iostream>
 #include <algorithm>
+#include <stdexcept>
 
 namespace core {
-
-Layer::Layer(const std::string& name, int width, int height, const unsigned char* pixels)
-    : name(name), width(width), height(height),
-      opacity(1.0f), blendMode(BlendMode::Normal), visible(true), locked(false) {
-    
-    std::cout << "[Layer] Creating layer '" << name << "' (" << width << "x" << height << ")" << std::endl;
-
-    // Allocate CPU storage
-    m_CpuPixels.resize(width * height * 4, 0);
-    if (pixels) {
-        std::copy(pixels, pixels + (width * height * 4), m_CpuPixels.begin());
-    }
-
-    GLenum err;
-    while ((err = glGetError()) != GL_NO_ERROR) {
-        std::cerr << "[Layer] OpenGL error before texture creation: " << err << std::endl;
-    }
-
-    // Initialize the RAII GLTexture object using DSA
-    texture.Create(GL_TEXTURE_2D);
-    texture.SetParameteri(GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    texture.SetParameteri(GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    texture.SetParameteri(GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    texture.SetParameteri(GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    
-    // Set unpack alignment to 1 to prevent driver crashes on odd-width images
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-
-    // Allocate immutable GPU storage and upload using DSA
-    texture.AllocateStorage2D(1, GL_RGBA8, width, height);
-    texture.UploadSubImage2D(0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, m_CpuPixels.data());
-
-    err = glGetError();
-    if (err != GL_NO_ERROR) {
-        std::cerr << "[Layer] glTextureStorage2D/SubImage failed for layer '" << name << "' with error: " << err << std::endl;
-    } else {
-        std::cout << "[Layer] GPU texture " << texture.GetId() << " created successfully via DSA." << std::endl;
-    }
+namespace {
+constexpr int TileSize = 64;
 }
 
-void Layer::UploadPixels(const unsigned char* pixels) {
-    if (texture.GetId() == 0 || !pixels) return;
-    m_CpuPixels.assign(pixels, pixels + (width * height * 4));
-    
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    texture.UploadSubImage2D(0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, m_CpuPixels.data());
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+Rect Intersect(Rect a, Rect b) {
+    const int x = std::max(a.x, b.x);
+    const int y = std::max(a.y, b.y);
+    return {x, y, std::max(0, std::min(a.x + a.w, b.x + b.w) - x),
+                 std::max(0, std::min(a.y + a.h, b.y + b.h) - y)};
 }
 
-void Layer::UploadSubRect(int x, int y, int w, int h) {
-    if (texture.GetId() == 0) return;
-    
-    // Clamp coordinates to layer boundaries
-    x = std::max(0, std::min(x, width - 1));
-    y = std::max(0, std::min(y, height - 1));
-    w = std::max(1, std::min(w, width - x));
-    h = std::max(1, std::min(h, height - y));
+Rect Unite(Rect a, Rect b) {
+    if (a.Empty()) return b;
+    if (b.Empty()) return a;
+    const int x = std::min(a.x, b.x);
+    const int y = std::min(a.y, b.y);
+    return {x, y, std::max(a.x + a.w, b.x + b.w) - x, std::max(a.y + a.h, b.y + b.h) - y};
+}
 
-    // Tell OpenGL how to read a sub-rectangle out of our contiguous CPU pixels vector
+Raster::Raster(int width, int height, int channels, Bytes pixels)
+    : m_Width(width), m_Height(height), m_Channels(channels),
+      m_Columns((width + TileSize - 1) / TileSize), m_Rows((height + TileSize - 1) / TileSize),
+      m_Pixels(std::move(pixels)), m_UploadDirty{0, 0, width, height},
+      m_HistoryDirty(m_Columns * m_Rows, true) {
+    const auto size = static_cast<std::size_t>(width) * height * channels;
+    if (m_Pixels.empty()) m_Pixels.resize(size);
+    if (m_Pixels.size() != size) throw std::invalid_argument("Invalid raster size");
+}
+
+Rect Raster::TileBounds(int index) const {
+    const int x = (index % m_Columns) * TileSize;
+    const int y = (index / m_Columns) * TileSize;
+    return {x, y, std::min(TileSize, m_Width - x), std::min(TileSize, m_Height - y)};
+}
+
+void Raster::Changed(Rect bounds) {
+    bounds = Intersect(bounds, {0, 0, m_Width, m_Height});
+    if (bounds.Empty()) return;
+    m_UploadDirty = Unite(m_UploadDirty, bounds);
+    for (int y = bounds.y / TileSize; y <= (bounds.y + bounds.h - 1) / TileSize; ++y)
+        for (int x = bounds.x / TileSize; x <= (bounds.x + bounds.w - 1) / TileSize; ++x)
+            m_HistoryDirty[y * m_Columns + x] = true;
+}
+
+GLuint Raster::Texture() const {
+    if (!m_Texture.GetId()) {
+        m_Texture.Create(GL_TEXTURE_2D);
+        m_Texture.AllocateStorage2D(1, m_Channels == 1 ? GL_R8 : GL_RGBA8, m_Width, m_Height);
+        m_Texture.SetParameteri(GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        m_Texture.SetParameteri(GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        m_Texture.SetParameteri(GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        m_Texture.SetParameteri(GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        if (m_Channels == 1) {
+            m_Texture.SetParameteri(GL_TEXTURE_SWIZZLE_G, GL_RED);
+            m_Texture.SetParameteri(GL_TEXTURE_SWIZZLE_B, GL_RED);
+        }
+    }
+    if (!m_UploadDirty.Empty()) {
+        Upload(m_UploadDirty);
+        m_UploadDirty = {};
+    }
+    return m_Texture.GetId();
+}
+
+void Raster::Upload(Rect bounds) const {
+    GLint alignment, rowLength, buffer;
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
+    glGetIntegerv(GL_UNPACK_ROW_LENGTH, &rowLength);
+    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &buffer);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, width);
-    glPixelStorei(GL_UNPACK_SKIP_PIXELS, x);
-    glPixelStorei(GL_UNPACK_SKIP_ROWS, y);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, m_Width);
+    m_Texture.UploadSubImage2D(0, bounds.x, bounds.y, bounds.w, bounds.h,
+        m_Channels == 1 ? GL_RED : GL_RGBA, GL_UNSIGNED_BYTE,
+        m_Pixels.data() + (static_cast<std::size_t>(bounds.y) * m_Width + bounds.x) * m_Channels);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, rowLength);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, buffer);
+}
 
-    texture.UploadSubImage2D(0, x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, m_CpuPixels.data());
+RasterSnapshot Raster::Capture() const {
+    if (m_Snapshot && std::none_of(m_HistoryDirty.begin(), m_HistoryDirty.end(), [](bool dirty) { return dirty; }))
+        return m_Snapshot;
+    auto next = m_Snapshot ? std::make_shared<std::vector<RasterTile>>(*m_Snapshot)
+                           : std::make_shared<std::vector<RasterTile>>(m_Columns * m_Rows);
+    bool changed = !m_Snapshot;
+    for (int index = 0; index < m_Columns * m_Rows; ++index) {
+        if (!m_HistoryDirty[index]) continue;
+        const Rect rect = TileBounds(index);
+        auto tile = std::make_shared<Bytes>(rect.w * rect.h * m_Channels);
+        const int rowBytes = rect.w * m_Channels;
+        for (int y = 0; y < rect.h; ++y) {
+            const auto offset = (static_cast<std::size_t>(rect.y + y) * m_Width + rect.x) * m_Channels;
+            std::copy_n(m_Pixels.data() + offset, rowBytes, tile->data() + y * rowBytes);
+        }
+        if (!(*next)[index] || *(*next)[index] != *tile) {
+            (*next)[index] = std::move(tile);
+            changed = true;
+        }
+        m_HistoryDirty[index] = false;
+    }
+    if (changed) m_Snapshot = std::move(next);
+    return m_Snapshot;
+}
 
-    // Restore default unpack state
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-    glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
-    glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+void Raster::Restore(const RasterSnapshot& snapshot) {
+    for (int index = 0; index < m_Columns * m_Rows; ++index) {
+        if (m_Snapshot && (*m_Snapshot)[index] == (*snapshot)[index] && !m_HistoryDirty[index]) continue;
+        const Rect rect = TileBounds(index);
+        const auto& tile = *(*snapshot)[index];
+        const int rowBytes = rect.w * m_Channels;
+        for (int y = 0; y < rect.h; ++y) {
+            const auto offset = (static_cast<std::size_t>(rect.y + y) * m_Width + rect.x) * m_Channels;
+            std::copy_n(tile.data() + y * rowBytes, rowBytes, m_Pixels.data() + offset);
+        }
+        m_UploadDirty = Unite(m_UploadDirty, rect);
+        m_HistoryDirty[index] = false;
+    }
+    m_Snapshot = snapshot;
 }
 
 } // namespace core

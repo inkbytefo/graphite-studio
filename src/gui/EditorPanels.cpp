@@ -1,0 +1,324 @@
+#include "gui/Workspace.h"
+#include "gui/Theme.h"
+#include "core/DocumentCommands.h"
+#include <algorithm>
+#include <cstdio>
+#include <numbers>
+
+namespace gui {
+namespace {
+
+void EmptyPanel() {
+    ImGui::TextDisabled("Open or create a document.");
+}
+
+void Thumb(const core::Raster* raster, bool selected, const char* id, const char* tooltip, bool& clicked) {
+    const auto* style = &ImGui::GetStyle();
+    const ImVec2 size{36, 29};
+    clicked = ImGui::Button(id, size);
+    ImGui::SetItemTooltip("%s", tooltip);
+    const auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    if (!ImGui::IsItemVisible()) return;
+    const ImVec2 p{a.x + 3, a.y + 3}, q{b.x - 3, b.y - 3};
+    auto* draw = ImGui::GetWindowDrawList();
+    draw->AddRectFilled(p, q, IM_COL32(116, 109, 96, 255), style->FrameRounding);
+    if (raster) {
+        const ImVec2 midpoint{(p.x + q.x) / 2, (p.y + q.y) / 2};
+        draw->AddRectFilled(p, midpoint, IM_COL32(161, 153, 140, 255));
+        draw->AddRectFilled(midpoint, q, IM_COL32(161, 153, 140, 255));
+        draw->AddImage(static_cast<ImTextureID>(raster->Texture()), p, q);
+    } else {
+        draw->AddCircle({(p.x + q.x) * 0.5f, (p.y + q.y) * 0.5f}, 7, ImGui::GetColorU32(Gold), 24, 1.5f);
+        draw->AddLine({(p.x + q.x) * 0.5f, p.y + 4}, {(p.x + q.x) * 0.5f, q.y - 4}, ImGui::GetColorU32(Gold));
+    }
+    if (selected) draw->AddRect({a.x + 1, a.y + 1}, {b.x - 1, b.y - 1}, ImGui::GetColorU32(Gold), 3, 0, 1.6f);
+}
+
+void IconState(const char* id, bool state, bool lock) {
+    const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+    const ImVec2 mid{(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f};
+    const auto color = ImGui::GetColorU32(state ? Gold : Muted);
+    auto* draw = ImGui::GetWindowDrawList();
+    if (lock) {
+        draw->AddRect({mid.x - 4.5f, mid.y - 0.5f}, {mid.x + 4.5f, mid.y + 6}, color, 1.5f, 0, 1.2f);
+        draw->PathArcTo({mid.x + (state ? 0.0f : 2.0f), mid.y - 1}, 3.4f, std::numbers::pi_v<float>, 2 * std::numbers::pi_v<float>, 12);
+        draw->PathStroke(color, ImDrawFlags_None, 1.2f);
+        ImGui::SetItemTooltip("%s", state ? "Unlock layer" : "Lock layer");
+    } else {
+        draw->AddQuad({mid.x - 7, mid.y}, {mid.x, mid.y - 4}, {mid.x + 7, mid.y}, {mid.x, mid.y + 4}, color, 1.2f);
+        if (state) draw->AddCircleFilled(mid, 2, color);
+        else draw->AddLine({mid.x - 5, mid.y + 6}, {mid.x + 5, mid.y - 6}, color, 1.4f);
+        ImGui::SetItemTooltip("%s", id);
+    }
+}
+
+} // namespace
+
+void Workspace::FinishProperty(bool cancel) {
+    if (!m_Property.layer) return;
+    auto edit = std::exchange(m_Property, {});
+    if (auto* doc = Active()) {
+        if (auto* layer = doc->layers.Find(edit.layer)) {
+            if (cancel) {
+                layer->props = std::move(edit.before);
+                doc->layers.Touch();
+            } else if (layer->props != edit.before) {
+                core::commands::Commit(*doc, edit.label);
+            }
+        }
+    }
+}
+
+void Workspace::TrackProperty(core::Layer& layer, const core::LayerProperties& before,
+                              const char* label, bool changed) {
+    if (ImGui::IsItemActivated()) m_Property = {layer.id, before, label};
+    if (changed) {
+        Active()->layers.Touch();
+        if (!m_Property.layer) core::commands::Commit(*Active(), label);
+    }
+    if (ImGui::IsItemDeactivated() && m_Property.label == label) FinishProperty();
+}
+
+void Workspace::RenderLayers() {
+    if (!ImGui::Begin("Layers", &m_Docks.layers, ImGuiWindowFlags_NoCollapse)) {
+        ImGui::End();
+        return;
+    }
+    auto* doc = Active();
+    if (!doc) {
+        EmptyPanel();
+        ImGui::End();
+        return;
+    }
+    auto& stack = doc->layers;
+    ImGui::BeginDisabled(m_Canvas.Busy());
+    const auto actionButton = [&](const char* text, Action action, const char* detail) {
+        ImGui::BeginDisabled(!Enabled(action));
+        if (ImGui::Button(text)) Queue(action);
+        ImGui::SetItemTooltip("%s", detail);
+        ImGui::EndDisabled();
+    };
+    actionButton("+ Layer", Action::RasterLayer, "New raster layer (Ctrl+Shift+N)");
+    ImGui::SameLine();
+    actionButton("+ Mask", Action::AddMask, "Add editable layer mask");
+    ImGui::SameLine();
+    actionButton("+ Tone", Action::Adjustment, "New brightness / contrast adjustment");
+
+    ImGui::Separator();
+    const float height = std::max(38.0f, ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() - 7);
+    ImGui::BeginChild("##LayerRows", {0, height});
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {5, 6});
+    for (int index = stack.Count() - 1; index >= 0; --index) {
+        auto& layer = *stack.At(index);
+        ImGui::PushID(&layer);
+        bool selected = stack.Selected() == &layer;
+        if (selected)
+            ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetCursorScreenPos(),
+                {ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x, ImGui::GetCursorScreenPos().y + 30},
+                ImGui::GetColorU32(ImGuiCol_Header), 3);
+        if (ImGui::Button("##Visibility", {23, 29})) {
+            FinishProperty();
+            layer.props.visible = !layer.props.visible;
+            core::commands::Commit(*doc, layer.props.visible ? "Show layer" : "Hide layer");
+        }
+        IconState(layer.props.visible ? "Hide layer" : "Show layer", layer.props.visible, false);
+        ImGui::SameLine();
+        bool thumb = false;
+        Thumb(layer.image.get(), selected && !stack.EditingMask(), "##Pixels", layer.image ? "Edit layer pixels" : "Edit adjustment", thumb);
+        if (thumb) {
+            FinishProperty();
+            stack.Select(layer.id);
+        }
+        ImGui::SameLine();
+        if (layer.mask) {
+            Thumb(layer.mask.get(), selected && stack.EditingMask(), "##Mask", "Edit layer mask", thumb);
+            if (thumb) {
+                FinishProperty();
+                stack.Select(layer.id, true);
+            }
+            ImGui::SameLine();
+        }
+        if (ImGui::Button("##Lock", {21, 29})) {
+            FinishProperty();
+            layer.props.locked = !layer.props.locked;
+            core::commands::Commit(*doc, layer.props.locked ? "Lock layer" : "Unlock layer");
+        }
+        IconState("", layer.props.locked, true);
+        ImGui::SameLine();
+        const auto item = "##Row";
+        if (ImGui::Selectable(item, selected, ImGuiSelectableFlags_AllowDoubleClick, {0, 29})) {
+            FinishProperty();
+            stack.Select(layer.id);
+            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !layer.props.locked) {
+                m_RenameLayer = layer.id;
+                m_RenameTab = m_Current;
+            }
+        }
+        ImGui::SetItemTooltip("%s · %.0f%%", layer.props.name.c_str(), layer.props.opacity * 100.0f);
+        if (ImGui::IsItemVisible()) {
+            const auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+            auto* draw = ImGui::GetWindowDrawList();
+            draw->PushClipRect({a.x + 4, a.y}, {b.x - 3, b.y}, true);
+            draw->AddText({a.x + 7, a.y + (b.y - a.y - ImGui::GetFontSize()) * 0.5f},
+                ImGui::GetColorU32(layer.props.visible ? ImGuiCol_Text : ImGuiCol_TextDisabled), layer.props.name.c_str());
+            draw->PopClipRect();
+        }
+        if (ImGui::BeginDragDropSource()) {
+            const auto id = layer.id;
+            ImGui::SetDragDropPayload("GRAPHITE_LAYER", &id, sizeof(id));
+            ImGui::TextUnformatted(layer.props.name.c_str());
+            ImGui::EndDragDropSource();
+        }
+        if (ImGui::BeginDragDropTarget()) {
+            if (const auto* payload = ImGui::AcceptDragDropPayload("GRAPHITE_LAYER"); payload && payload->IsDelivery())
+                m_Reorder = {*static_cast<const std::uint64_t*>(payload->Data), index};
+            ImGui::EndDragDropTarget();
+        }
+        const bool context = ImGui::BeginPopupContextItem("Layer actions");
+        if (context) {
+            if (!selected) {
+                FinishProperty();
+                stack.Select(layer.id);
+            }
+            if (ImGui::MenuItem("Rename", nullptr, false, !layer.props.locked)) {
+                m_RenameLayer = layer.id;
+                m_RenameTab = m_Current;
+            }
+            for (const auto& command : CommandList()) {
+                if (command.action != Action::Duplicate && command.action != Action::Delete &&
+                    command.action != Action::InvertMask && command.action != Action::RemoveMask &&
+                    command.action != Action::MergeDown) continue;
+                if (ImGui::MenuItem(command.text, command.shortcut, false, Enabled(command.action))) Queue(command.action);
+            }
+        }
+        if (context) ImGui::EndPopup();
+        ImGui::PopID();
+    }
+    ImGui::PopStyleVar();
+    ImGui::EndChild();
+    if (m_RenameTab == m_Current) {
+        if (const auto* layer = stack.Find(m_RenameLayer)) {
+            std::snprintf(m_LayerName.data(), m_LayerName.size(), "%s", layer->props.name.c_str());
+            ImGui::OpenPopup("Rename layer");
+        }
+        m_RenameTab = 0;
+    }
+    if (ImGui::BeginPopup("Rename layer")) {
+        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+        auto* layer = stack.Find(m_RenameLayer);
+        const bool submitted = ImGui::InputText("##LayerName", m_LayerName.data(), m_LayerName.size(),
+            ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+        if (submitted && m_LayerName[0] && layer && !layer->props.locked) {
+            layer->props.name = m_LayerName.data();
+            core::commands::Commit(*doc, "Rename layer");
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    ImGui::Separator();
+    actionButton("Up", Action::Up, "Move layer up");
+    ImGui::SameLine();
+    actionButton("Down", Action::Down, "Move layer down");
+    ImGui::SameLine();
+    actionButton("Duplicate", Action::Duplicate, "Duplicate layer (Ctrl+J)");
+    ImGui::SameLine();
+    actionButton("Delete", Action::Delete, "Delete layer (Ctrl+Delete)");
+    ImGui::EndDisabled();
+    ImGui::End();
+}
+
+void Workspace::RenderProperties() {
+    if (!ImGui::Begin("Properties", &m_Docks.properties, ImGuiWindowFlags_NoCollapse)) {
+        ImGui::End();
+        return;
+    }
+    auto* doc = Active();
+    auto* layer = doc ? doc->layers.Selected() : nullptr;
+    if (!layer) {
+        EmptyPanel();
+        ImGui::End();
+        return;
+    }
+    auto& props = layer->props;
+    ImGui::PushID(layer);
+    ImGui::TextWrapped("%s", props.name.c_str());
+    ImGui::TextDisabled("%s", doc->layers.EditingMask() ? "Editing mask" :
+        props.kind == core::LayerKind::Raster ? "Raster layer" : "Adjustment layer");
+    ImGui::Separator();
+    ImGui::BeginDisabled(props.locked || m_Canvas.Busy());
+    const float width = std::max(70.0f, ImGui::GetContentRegionAvail().x - 94);
+    const auto slider = [&](const char* label, float& field, float min, float max, const char* action) {
+        const auto before = props;
+        float displayed = field * 100.0f;
+        ImGui::SetNextItemWidth(width);
+        const bool changed = ImGui::SliderFloat(label, &displayed, min, max, "%.0f%%", ImGuiSliderFlags_AlwaysClamp);
+        if (ImGui::IsItemActivated()) FinishProperty();
+        if (changed) field = displayed / 100.0f;
+        TrackProperty(*layer, before, action, changed);
+    };
+    slider("Opacity", props.opacity, 0, 100, "Layer opacity");
+    if (layer->image) {
+        ImGui::SetNextItemWidth(width);
+        int blend = static_cast<int>(props.blend);
+        if (ImGui::Combo("Blend", &blend, core::kBlendNames, IM_ARRAYSIZE(core::kBlendNames))) {
+            FinishProperty();
+            props.blend = static_cast<core::BlendMode>(blend);
+            core::commands::Commit(*doc, "Layer blend mode");
+        }
+        const auto offset = [&](const char* label, int& value) {
+            const auto before = props;
+            ImGui::SetNextItemWidth(width);
+            int displayed = value;
+            const bool changed = ImGui::DragInt(label, &displayed, 1, -core::Document::MaxDimension,
+                core::Document::MaxDimension, "%d px", ImGuiSliderFlags_AlwaysClamp);
+            if (ImGui::IsItemActivated()) FinishProperty();
+            if (changed) value = displayed;
+            TrackProperty(*layer, before, label, changed);
+        };
+        offset("Position X", props.x);
+        offset("Position Y", props.y);
+    } else {
+        slider("Brightness", props.brightness, -100, 100, "Brightness");
+        slider("Contrast", props.contrast, -100, 100, "Contrast");
+    }
+    ImGui::EndDisabled();
+    ImGui::PopID();
+    ImGui::End();
+}
+
+void Workspace::RenderHistory() {
+    if (ImGui::Begin("History", &m_Docks.history, ImGuiWindowFlags_NoCollapse)) {
+        if (auto* doc = Active()) {
+            const auto& history = doc->history;
+            ImGui::BeginDisabled(m_Canvas.Busy());
+            for (int index = static_cast<int>(history.Entries().size()) - 1; index >= 0; --index) {
+                ImGui::PushID(index);
+                const auto& entry = history.Entries()[index];
+                const bool future = index > history.CurrentIndex();
+                if (future) ImGui::PushStyleColor(ImGuiCol_Text, Muted);
+                if (ImGui::Selectable(entry.name.c_str(), index == history.CurrentIndex(), 0, {0, 23}))
+                    m_HistoryJump = index;
+                if (future) ImGui::PopStyleColor();
+                ImGui::PopID();
+            }
+            ImGui::EndDisabled();
+        } else {
+            EmptyPanel();
+        }
+    }
+    ImGui::End();
+}
+
+void Workspace::RenderColor() {
+    if (ImGui::Begin("Color", &m_Docks.color, ImGuiWindowFlags_NoCollapse)) {
+        auto& color = m_Canvas.Brush().color;
+        ImGui::SetNextItemWidth(std::min(ImGui::GetContentRegionAvail().x, 260.0f));
+        ImGui::ColorPicker4("##Foreground", color.data(), ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoSidePreview);
+        if (ImGui::SmallButton("Black")) color = {0, 0, 0, 1};
+        ImGui::SameLine();
+        if (ImGui::SmallButton("White")) color = {1, 1, 1, 1};
+    }
+    ImGui::End();
+}
+
+} // namespace gui

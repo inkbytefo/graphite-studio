@@ -1,39 +1,36 @@
 #pragma once
 
-#include "imgui.h"
-#include "core/Layer.h"
-#include <vector>
+#include "core/Document.h"
+#include <array>
 
 namespace core {
 
 struct BrushParams {
-    float size = 20.0f;
-    float hardness = 0.5f;
+    float size = 28.0f;
+    float hardness = 0.75f;
     float opacity = 1.0f;
-    ImVec4 color = ImVec4(0.0f, 0.0f, 0.0f, 1.0f);
-    bool isEraser = false;
+    std::array<float, 4> color{0.10f, 0.09f, 0.08f, 1.0f};
+    bool erase = false;
 };
 
 class BrushEngine {
 public:
-    // Call when the user presses the mouse button to start drawing
-    void BeginStroke(Layer* target, const BrushParams& params);
-
-    // Call each frame while the user is dragging the mouse
-    void ContinueStroke(ImVec2 currentPos);
-
-    // Call when the user releases the mouse button
-    void EndStroke();
-
-    bool IsActive() const { return m_IsActive; }
+    bool Begin(Document& document, const BrushParams& params, float x, float y);
+    void Continue(float x, float y);
+    void End(bool cancel = false);
+    bool Active() const { return m_Document != nullptr; }
 
 private:
-    void PaintSegment(ImVec2 from, ImVec2 to);
+    Rect Stamp(float x, float y);
+    void Update(Rect changed);
 
-    Layer* m_Target = nullptr;
+    Document* m_Document = nullptr;
+    Raster* m_Target = nullptr;
+    RasterSnapshot m_Before;
     BrushParams m_Params;
-    bool m_IsActive = false;
-    ImVec2 m_LastPos = {0, 0};
+    Rect m_Clip;
+    float m_LastX = 0, m_LastY = 0, m_UntilNext = 0;
+    bool m_Changed = false;
 };
 
 } // namespace core

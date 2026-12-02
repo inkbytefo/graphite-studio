@@ -1,46 +1,29 @@
 #pragma once
-
-#include <glad/gl.h>
-#include "core/LayerStack.h"
+#include "core/Document.h"
 
 namespace core {
 
 class Compositor {
 public:
-    Compositor();
     ~Compositor();
-
-    // Prevent copy
-    Compositor(const Compositor&) = delete;
-    Compositor& operator=(const Compositor&) = delete;
-
-    // Initialize shader program and geometry
     bool Init();
-
-    // Composite all layers in LayerStack onto a target FBO texture
-    void Composite(const LayerStack& stack, GLuint targetFboId, int width, int height);
+    void Invalidate() { m_LastStack = nullptr; }
+    GLuint Render(const LayerStack& stack);
+    Bytes ReadPixels(const LayerStack& stack, int first = 0, int last = -1);
+    bool Export(const LayerStack& stack, const std::filesystem::path& path);
+    bool Merge(Document& document, bool visible);
 
 private:
-    void CompileShaders();
-    void SetupQuadGeometry();
-    void Cleanup();
+    bool EnsureTargets(int width, int height);
+    GLuint Compose(const LayerStack& stack, int first, int last);
 
-    GLuint m_ShaderProgram;
-    GLuint m_QuadVAO;
-    GLuint m_QuadVBO;
-
-    // Shader Uniform Locations
-    GLint m_LocBackTex;
-    GLint m_LocFrontTex;
-    GLint m_LocOpacity;
-    GLint m_LocBlendMode;
-
-    // Viewport rendering resources (RAII: non-static class members)
-    GLTexture m_EmptyTexture;
-    GLTexture m_PingPongTextures[2];
-    GLFramebuffer m_PingPongFBOs[2];
-    int m_CachedWidth = 0;
-    int m_CachedHeight = 0;
+    GLTexture m_Targets[2];
+    GLFramebuffer m_Framebuffers[2];
+    GLVertexArray m_Vao;
+    GLuint m_Program = 0, m_Rendered = 0;
+    int m_Width = 0, m_Height = 0;
+    const LayerStack* m_LastStack = nullptr;
+    std::uint64_t m_LastRevision = 0;
 };
 
 } // namespace core

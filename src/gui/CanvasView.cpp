@@ -1,482 +1,301 @@
 #include "gui/CanvasView.h"
-#include "gui/Toolbar.h"
-#include <iostream>
+#include "core/DocumentCommands.h"
 #include <algorithm>
 #include <cmath>
 
 namespace gui {
+namespace {
+constexpr float ZoomLevels[]{0.02f, 0.04f, 0.0625f, 0.125f, 0.25f, 0.33333f, 0.5f,
+    0.66667f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f, 12.0f, 16.0f, 32.0f, 64.0f};
 
-// Helper function to draw a checkerboard background (transparency indicator)
-// Photoshop behavior: checkerboard squares stay fixed size on screen regardless of zoom
-static void DrawCheckerboard(ImDrawList* drawList, ImVec2 imgMin, ImVec2 imgMax) {
-    const float squareSize = 12.0f; // Fixed screen-space size (Photoshop-style)
+float Step(float current, bool in) {
+    if (in) {
+        const auto next = std::upper_bound(std::begin(ZoomLevels), std::end(ZoomLevels), current + 0.0001f);
+        return next == std::end(ZoomLevels) ? ZoomLevels[std::size(ZoomLevels) - 1] : *next;
+    }
+    const auto previous = std::lower_bound(std::begin(ZoomLevels), std::end(ZoomLevels), current - 0.0001f);
+    return previous == std::begin(ZoomLevels) ? ZoomLevels[0] : *(previous - 1);
+}
 
-    drawList->PushClipRect(imgMin, imgMax, true);
+void Checkerboard(ImDrawList* draw, ImVec2 top, ImVec2 bottom) {
+    constexpr float Cell = 12.0f;
+    const auto clipMin = draw->GetClipRectMin(), clipMax = draw->GetClipRectMax();
+    if (top.x >= clipMax.x || top.y >= clipMax.y || bottom.x <= clipMin.x || bottom.y <= clipMin.y) return;
+    draw->PushClipRect(top, bottom, true);
+    draw->AddRectFilled(top, bottom, IM_COL32(211, 208, 201, 255));
+    const int x0 = std::max(0, int(std::floor((clipMin.x - top.x) / Cell)));
+    const int y0 = std::max(0, int(std::floor((clipMin.y - top.y) / Cell)));
+    const float maxX = std::min(bottom.x, clipMax.x), maxY = std::min(bottom.y, clipMax.y);
+    for (int y = y0; top.y + y * Cell < maxY; ++y) {
+        for (int x = x0 + ((x0 + y) & 1); top.x + x * Cell < maxX; x += 2) {
+            const ImVec2 p{top.x + x * Cell, top.y + y * Cell};
+            draw->AddRectFilled(p, {p.x + Cell, p.y + Cell}, IM_COL32(173, 170, 164, 255));
+        }
+    }
+    draw->PopClipRect();
+}
 
-    // Light squares base
-    drawList->AddRectFilled(imgMin, imgMax, IM_COL32(204, 204, 204, 255));
+void SelectionEdge(ImDrawList* draw, ImVec2 p, ImVec2 q, float phase) {
+    const bool horizontal = p.y == q.y;
+    const float start = horizontal ? p.x : p.y;
+    const float finish = horizontal ? q.x : q.y;
+    const auto clipMin = draw->GetClipRectMin(), clipMax = draw->GetClipRectMax();
+    const float visibleStart = std::max(start, horizontal ? clipMin.x : clipMin.y);
+    const float visibleEnd = std::min(finish, horizontal ? clipMax.x : clipMax.y);
+    if (visibleStart >= visibleEnd) return;
+    draw->AddLine(p, q, IM_COL32_BLACK);
+    float dash = start + phase + 10.0f * std::floor((visibleStart - start - phase) / 10.0f);
+    for (; dash < visibleEnd; dash += 10.0f) {
+        const float a = std::max(dash, visibleStart), b = std::min(dash + 5.0f, visibleEnd);
+        if (b > a)
+            draw->AddLine(horizontal ? ImVec2{a, p.y} : ImVec2{p.x, a},
+                horizontal ? ImVec2{b, p.y} : ImVec2{p.x, b}, IM_COL32_WHITE);
+    }
+}
+}
 
-    // Dark squares
-    ImU32 darkColor = IM_COL32(170, 170, 170, 255);
-    for (float y = imgMin.y; y < imgMax.y; y += squareSize) {
-        int rowIdx = static_cast<int>((y - imgMin.y) / squareSize);
-        bool oddRow = (rowIdx % 2) == 1;
+void CanvasView::Bind(core::Document* document, ViewState* view) {
+    if (m_Document == document) return;
+    EndGesture();
+    m_Document = document;
+    m_View = view;
+    m_Pixel = {-1, -1};
+    m_Compositor.Invalidate();
+}
 
-        for (float x = imgMin.x; x < imgMax.x; x += squareSize) {
-            int colIdx = static_cast<int>((x - imgMin.x) / squareSize);
-            bool oddCol = (colIdx % 2) == 1;
+bool CanvasView::Busy() const { return m_Gesture != Gesture::None; }
 
-            if (oddRow ^ oddCol) {
-                ImVec2 sqMin = ImVec2(x, y);
-                ImVec2 sqMax = ImVec2(std::min(x + squareSize, imgMax.x), std::min(y + squareSize, imgMax.y));
-                drawList->AddRectFilled(sqMin, sqMax, darkColor);
+void CanvasView::UseTool(Tool tool) {
+    EndGesture();
+    m_Tool = tool;
+}
+
+void CanvasView::Fit() {
+    if (!m_View) return;
+    m_View->fit = true;
+    m_View->pan = {};
+}
+
+void CanvasView::Actual() {
+    if (!m_View) return;
+    m_View->fit = false;
+    m_View->zoom = 1.0f;
+    m_View->pan = {};
+}
+
+void CanvasView::ZoomAt(float value, ImVec2 anchor) {
+    const float zoom = std::clamp(value, ZoomLevels[0], ZoomLevels[std::size(ZoomLevels) - 1]);
+    const float factor = zoom / m_View->zoom;
+    anchor.x -= m_Center.x;
+    anchor.y -= m_Center.y;
+    m_View->pan = {anchor.x + (m_View->pan.x - anchor.x) * factor,
+                   anchor.y + (m_View->pan.y - anchor.y) * factor};
+    m_View->zoom = zoom;
+    m_View->fit = false;
+}
+
+void CanvasView::ZoomStep(bool in) {
+    if (m_View) ZoomAt(Step(m_View->zoom, in), m_Center);
+}
+
+ImVec2 CanvasView::ImageOrigin() const {
+    return {m_Center.x + m_View->pan.x - m_Document->layers.Width() * m_View->zoom * 0.5f,
+            m_Center.y + m_View->pan.y - m_Document->layers.Height() * m_View->zoom * 0.5f};
+}
+
+void CanvasView::EndGesture(bool cancel) {
+    if (!m_Document) return;
+    auto& stack = m_Document->layers;
+    if (m_Gesture == Gesture::Paint) m_Paint.End(cancel);
+    if (m_Gesture == Gesture::Marquee && cancel) m_Document->selection = m_SelectionBefore;
+    if (m_Gesture == Gesture::Move) {
+        if (auto* layer = stack.Find(m_MoveLayer)) {
+            if (cancel) {
+                layer->props.x = m_MoveX;
+                layer->props.y = m_MoveY;
+                stack.Touch();
+            } else {
+                core::commands::Commit(*m_Document, "Move layer");
+            }
+        }
+    }
+    m_Gesture = Gesture::None;
+}
+
+void CanvasView::Sample(int x, int y) {
+    auto& stack = m_Document->layers;
+    const auto texture = m_Compositor.Render(stack);
+    if (!texture) return;
+    unsigned char pixel[4]{};
+    glGetTextureSubImage(texture, 0, x, y, 0, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, sizeof(pixel), pixel);
+    for (int i = 0; i < 3; ++i) m_Brush.color[i] = pixel[i] / 255.0f;
+    m_Brush.color[3] = 1.0f;
+}
+
+void CanvasView::HandleInput(bool hovered) {
+    const auto& io = ImGui::GetIO();
+    const auto mouse = io.MousePos;
+    auto& stack = m_Document->layers;
+    if (Busy() && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        EndGesture(true);
+        return;
+    }
+
+    if (hovered && !Busy() && io.MouseWheel) ZoomAt(Step(m_View->zoom, io.MouseWheel > 0), mouse);
+    const auto origin = ImageOrigin();
+    const float zoom = m_View->zoom;
+    const ImVec2 pixel{(mouse.x - origin.x) / zoom, (mouse.y - origin.y) / zoom};
+    const bool inside = pixel.x >= 0 && pixel.y >= 0 && pixel.x < stack.Width() && pixel.y < stack.Height();
+    m_Pixel = hovered && inside ? pixel : ImVec2{-1, -1};
+    const bool pan = m_Tool == Tool::Hand || ImGui::IsKeyDown(ImGuiKey_Space);
+
+    if (!Busy() && hovered) {
+        m_MouseButton = ImGuiMouseButton_Left;
+        const bool middle = ImGui::IsMouseClicked(ImGuiMouseButton_Middle);
+        const bool left = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+        if (left || middle) {
+            m_PointerStart = mouse;
+            m_Dragged = false;
+        }
+        if (middle || (pan && left)) {
+            m_MouseButton = middle ? ImGuiMouseButton_Middle : ImGuiMouseButton_Left;
+            m_Gesture = Gesture::Pan;
+            m_View->fit = false;
+            m_DragStart = mouse;
+            m_DragPan = m_View->pan;
+        } else if (left && m_Tool == Tool::Zoom) {
+            m_Gesture = Gesture::Zoom;
+            m_DragStart = mouse;
+            m_StartZoom = zoom;
+            m_DragPan = m_View->pan;
+        } else if (left && inside) {
+            auto* layer = stack.Selected();
+            if (m_Tool == Tool::Brush || m_Tool == Tool::Eraser) {
+                auto brush = m_Brush;
+                brush.erase = m_Tool == Tool::Eraser;
+                if (m_Paint.Begin(*m_Document, brush, pixel.x - (layer ? layer->props.x : 0),
+                                  pixel.y - (layer ? layer->props.y : 0))) {
+                    m_Gesture = Gesture::Paint;
+                    m_MoveX = layer->props.x;
+                    m_MoveY = layer->props.y;
+                }
+            } else if (m_Tool == Tool::Move && layer && layer->image && !layer->props.locked && layer->props.visible) {
+                m_Gesture = Gesture::Move;
+                m_MoveLayer = layer->id;
+                m_MoveX = layer->props.x;
+                m_MoveY = layer->props.y;
+                m_DragStart = pixel;
+            } else if (m_Tool == Tool::Marquee) {
+                m_Gesture = Gesture::Marquee;
+                m_DragStart = pixel;
+                m_SelectionBefore = m_Document->selection;
+            } else if (m_Tool == Tool::Eyedropper) {
+                Sample(static_cast<int>(pixel.x), static_cast<int>(pixel.y));
             }
         }
     }
 
-    drawList->PopClipRect();
-}
-
-CanvasView::CanvasView()
-    : m_Zoom(1.0f), m_PanOffset(0.0f, 0.0f), m_IsPanning(false),
-      m_LastMousePos(0.0f, 0.0f),
-      m_IsScrubbyZooming(false), m_ScrubbyStartX(0.0f), m_ScrubbyStartZoom(1.0f),
-      m_ActiveTool(ActiveTool::Move),
-      m_ShowPixelGrid(true),
-      m_MouseImageX(0.0f), m_MouseImageY(0.0f),
-      m_LastCanvasSize(0.0f, 0.0f), m_NeedsFitToWindow(false) {}
-
-CanvasView::~CanvasView() {
-    CleanupFbo();
-}
-
-void CanvasView::Init() {
-    m_Compositor.Init();
-}
-
-void CanvasView::CleanupFbo() {
-    m_Fbo.Destroy();
-    m_FboTexture.Destroy();
-}
-
-void CanvasView::SetupFbo(int width, int height) {
-    std::cout << "[CanvasView] SetupFbo called with dimensions: " << width << "x" << height << std::endl;
-    CleanupFbo();
-
-    GLenum err;
-    while ((err = glGetError()) != GL_NO_ERROR) {
-        std::cerr << "[CanvasView] OpenGL error before SetupFbo: " << err << std::endl;
+    if ((hovered && pan) || m_Gesture == Gesture::Pan) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+    if (!Busy()) return;
+    if (!ImGui::IsMousePosValid(&mouse) || io.AppFocusLost) {
+        EndGesture();
+        return;
     }
 
-    // Create FBO Texture using modern DSA and RAII
-    m_FboTexture.Create(GL_TEXTURE_2D);
-    m_FboTexture.AllocateStorage2D(1, GL_RGBA8, width, height);
-
-    err = glGetError();
-    if (err != GL_NO_ERROR) {
-        std::cerr << "[CanvasView] glTextureStorage2D failed with error: " << err << std::endl;
-    }
-
-    // Photoshop pixel rendering style (Nearest Neighbor for crisp pixels) using DSA/RAII
-    m_FboTexture.SetParameteri(GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    m_FboTexture.SetParameteri(GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    m_FboTexture.SetParameteri(GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    m_FboTexture.SetParameteri(GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-
-    // Create FBO (Framebuffer Object) using modern DSA and RAII
-    m_Fbo.Create();
-
-    // Bind texture to FBO using DSA/RAII
-    m_Fbo.AttachTexture(GL_COLOR_ATTACHMENT0, m_FboTexture, 0);
-
-    if (!m_Fbo.CheckStatus(GL_FRAMEBUFFER)) {
-        std::cerr << "[CanvasView] Framebuffer is not complete!" << std::endl;
-    } else {
-        std::cout << "[CanvasView] Framebuffer " << m_Fbo.GetId() << " created successfully (Complete) via DSA/RAII." << std::endl;
-    }
-
-    // Unbind
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glBindTexture(GL_TEXTURE_2D, 0);
-}
-
-bool CanvasView::LoadImageFromFile(const std::string& filepath) {
-    if (!m_Document.LoadFromFile(filepath)) {
-        return false;
-    }
-
-    // Set up GPU Framebuffer (FBO) for target rendering
-    SetupFbo(m_Document.GetWidth(), m_Document.GetHeight());
-    
-    m_NeedsFitToWindow = true;
-    return true;
-}
-
-bool CanvasView::SaveCompositeToFile(const std::string& filepath) {
-    return m_Document.SaveCompositeToFile(filepath, m_FboTexture.GetId());
-}
-
-bool CanvasView::CreateNewDocument(const std::string& name, int width, int height, ImVec4 bgColor) {
-    if (!m_Document.CreateNew(name, width, height, bgColor)) {
-        return false;
-    }
-
-    // Set up GPU Framebuffer (FBO) for target rendering
-    SetupFbo(width, height);
-
-    m_NeedsFitToWindow = true;
-    return true;
-}
-
-// ─── Zoom Helpers ────────────────────────────────────────────────────────────
-
-int CanvasView::FindNearestZoomIndex(float zoom) const {
-    int bestIdx = 0;
-    float bestDist = std::abs(std::log(zoom) - std::log(kZoomLevels[0]));
-    for (int i = 1; i < kZoomLevels.size(); ++i) {
-        float dist = std::abs(std::log(zoom) - std::log(kZoomLevels[i]));
-        if (dist < bestDist) {
-            bestDist = dist;
-            bestIdx = i;
-        }
-    }
-    return bestIdx;
-}
-
-void CanvasView::ZoomToLevel(float newZoom, ImVec2 zoomCenter, ImVec2 canvasCenter) {
-    float prevZoom = m_Zoom;
-    m_Zoom = std::clamp(newZoom, kZoomLevels[0], kZoomLevels[kZoomLevels.size() - 1]);
-
-    // Adjust pan offset so the zoom center stays fixed on screen
-    ImVec2 mouseRelToImg = ImVec2(zoomCenter.x - (canvasCenter.x + m_PanOffset.x),
-                                  zoomCenter.y - (canvasCenter.y + m_PanOffset.y));
-
-    m_PanOffset.x = zoomCenter.x - canvasCenter.x - (mouseRelToImg.x / prevZoom) * m_Zoom;
-    m_PanOffset.y = zoomCenter.y - canvasCenter.y - (mouseRelToImg.y / prevZoom) * m_Zoom;
-}
-
-void CanvasView::ZoomIn() {
-    int idx = FindNearestZoomIndex(m_Zoom);
-    if (idx < kZoomLevels.size() - 1) {
-        // If we're already at or very close to this level, go to the next
-        if (std::abs(m_Zoom - kZoomLevels[idx]) < 0.001f || m_Zoom >= kZoomLevels[idx]) {
-            idx++;
-        }
-        if (idx < kZoomLevels.size()) {
-            // Zoom centered on canvas center
-            ImVec2 canvasCenter = ImVec2(m_LastCanvasSize.x / 2.0f, m_LastCanvasSize.y / 2.0f);
-            float prevZoom = m_Zoom;
-            m_Zoom = kZoomLevels[idx];
-            // Keep pan offset centered (no shift)
-        }
-    }
-}
-
-void CanvasView::ZoomOut() {
-    int idx = FindNearestZoomIndex(m_Zoom);
-    if (idx > 0) {
-        // If we're already at or very close to this level, go to the previous
-        if (std::abs(m_Zoom - kZoomLevels[idx]) < 0.001f || m_Zoom <= kZoomLevels[idx]) {
-            idx--;
-        }
-        if (idx >= 0) {
-            m_Zoom = kZoomLevels[idx];
-        }
-    }
-}
-
-void CanvasView::ZoomToActual() {
-    m_Zoom = 1.0f;
-    m_PanOffset = ImVec2(0.0f, 0.0f);
-}
-
-void CanvasView::ResetView() {
-    // Fit image to the current canvas panel size
-    if (m_Document.IsLoaded() && m_LastCanvasSize.x > 0 && m_LastCanvasSize.y > 0) {
-        float scaleX = m_LastCanvasSize.x / static_cast<float>(m_Document.GetWidth());
-        float scaleY = m_LastCanvasSize.y / static_cast<float>(m_Document.GetHeight());
-
-        // Use the smaller scale to fit completely, with a small margin
-        m_Zoom = std::min(scaleX, scaleY) * 0.92f;
-
-        // Clamp to Photoshop zoom boundaries
-        m_Zoom = std::clamp(m_Zoom, kZoomLevels[0], kZoomLevels[kZoomLevels.size() - 1]);
-    } else {
-        m_Zoom = 1.0f;
-    }
-
-    m_PanOffset = ImVec2(0.0f, 0.0f);
-}
-
-// ─── Input Handling ──────────────────────────────────────────────────────────
-
-void CanvasView::HandleInputs(ImVec2 canvasCenter, ImVec2 canvasSize) {
-    ImGuiIO& io = ImGui::GetIO();
-    bool isHovered = ImGui::IsWindowHovered();
-
-    // ── 1. Pan: Middle mouse, Space+Left, or Hand tool + Left ──────────────
-    bool spacePressed = ImGui::IsKeyDown(ImGuiKey_Space);
-    bool middleMouseDown = ImGui::IsMouseDown(ImGuiMouseButton_Middle);
-    bool leftMouseDown = ImGui::IsMouseDown(ImGuiMouseButton_Left);
-    bool isHandTool = (m_ActiveTool == ActiveTool::Hand);
-
-    bool shouldPan = isHovered && (middleMouseDown || (spacePressed && leftMouseDown) || (isHandTool && leftMouseDown));
-
-    if (shouldPan && !m_IsScrubbyZooming) {
-        if (!m_IsPanning) {
-            m_IsPanning = true;
-            m_LastMousePos = io.MousePos;
-        }
-        ImVec2 delta = ImVec2(io.MousePos.x - m_LastMousePos.x, io.MousePos.y - m_LastMousePos.y);
-        m_PanOffset.x += delta.x;
-        m_PanOffset.y += delta.y;
-        m_LastMousePos = io.MousePos;
-    } else if (!shouldPan) {
-        m_IsPanning = false;
-    }
-
-    // ── 2. Scrubby Zoom: Zoom tool + Left click drag ──────────────────────
-    bool isZoomTool = (m_ActiveTool == ActiveTool::Zoom);
-    if (isHovered && isZoomTool && !m_IsPanning) {
-        if (leftMouseDown) {
-            if (!m_IsScrubbyZooming) {
-                m_IsScrubbyZooming = true;
-                m_ScrubbyStartX = io.MousePos.x;
-                m_ScrubbyStartZoom = m_Zoom;
-            }
-            // Scrubby: drag right = zoom in, drag left = zoom out
-            float dragDelta = io.MousePos.x - m_ScrubbyStartX;
-            float sensitivity = 0.005f; // Pixels per zoom factor
-            float factor = std::exp(dragDelta * sensitivity);
-            float newZoom = m_ScrubbyStartZoom * factor;
-            newZoom = std::clamp(newZoom, kZoomLevels[0], kZoomLevels[kZoomLevels.size() - 1]);
-
-            // Zoom centered on scrubby start position
-            ZoomToLevel(newZoom, ImVec2(m_ScrubbyStartX, io.MousePos.y), canvasCenter);
-        } else {
-            m_IsScrubbyZooming = false;
-        }
-    } else {
-        m_IsScrubbyZooming = false;
-    }
-
-    // ── 3. Cursor appearance (Photoshop-accurate) ──────────────────────────
-    if (isHovered) {
-        if (m_IsPanning || spacePressed || isHandTool) {
-            ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll); // Open hand / grab
-        } else if (isZoomTool) {
-            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand); // Magnifying glass approximation
-        }
-    }
-
-    // ── 4. Zoom to cursor (Mouse Wheel) ────────────────────────────────────
-    if (isHovered && io.MouseWheel != 0.0f && !m_IsScrubbyZooming) {
-        int idx = FindNearestZoomIndex(m_Zoom);
-
-        if (io.MouseWheel > 0.0f) {
-            // Zoom in: go to next step
-            if (m_Zoom >= kZoomLevels[idx] - 0.001f && idx < kZoomLevels.size() - 1) {
-                idx++;
-            }
-        } else {
-            // Zoom out: go to previous step
-            if (m_Zoom <= kZoomLevels[idx] + 0.001f && idx > 0) {
-                idx--;
+    const bool down = ImGui::IsMouseDown(m_MouseButton);
+    m_Dragged |= std::hypot(mouse.x - m_PointerStart.x, mouse.y - m_PointerStart.y) >= io.MouseDragThreshold;
+    if (m_Gesture == Gesture::Paint) {
+        const float x = std::clamp(pixel.x, -512.0f, stack.Width() + 512.0f);
+        const float y = std::clamp(pixel.y, -512.0f, stack.Height() + 512.0f);
+        m_Paint.Continue(x - m_MoveX, y - m_MoveY);
+    } else if (m_Gesture == Gesture::Pan) {
+        m_View->pan = {m_DragPan.x + mouse.x - m_DragStart.x, m_DragPan.y + mouse.y - m_DragStart.y};
+    } else if (m_Gesture == Gesture::Zoom) {
+        const float delta = mouse.x - m_DragStart.x;
+        const float value = !down && !m_Dragged
+            ? Step(m_StartZoom, !io.KeyAlt) : m_StartZoom * std::exp(delta * 0.008f);
+        m_View->zoom = m_StartZoom;
+        m_View->pan = m_DragPan;
+        ZoomAt(value, m_DragStart);
+    } else if (m_Gesture == Gesture::Move) {
+        if (auto* layer = stack.Find(m_MoveLayer)) {
+            const float limit = core::Document::MaxDimension;
+            const int x = std::lround(std::clamp(m_MoveX + pixel.x - m_DragStart.x, -limit, limit));
+            const int y = std::lround(std::clamp(m_MoveY + pixel.y - m_DragStart.y, -limit, limit));
+            if (x != layer->props.x || y != layer->props.y) {
+                layer->props.x = x;
+                layer->props.y = y;
+                stack.Touch();
             }
         }
+    } else if (m_Gesture == Gesture::Marquee) {
+        const int x = int(std::floor(std::min(pixel.x, m_DragStart.x)));
+        const int y = int(std::floor(std::min(pixel.y, m_DragStart.y)));
+        const int right = int(std::ceil(std::max(pixel.x, m_DragStart.x)));
+        const int bottom = int(std::ceil(std::max(pixel.y, m_DragStart.y)));
+        m_Document->selection = core::Intersect({x, y, right - x, bottom - y}, {0, 0, stack.Width(), stack.Height()});
+        if (!down && !m_Dragged) m_Document->selection = {};
+    }
+    if (!down) EndGesture();
+}
 
-        ZoomToLevel(kZoomLevels[idx], io.MousePos, canvasCenter);
+void CanvasView::DrawImage(ImDrawList* draw) {
+    const auto& stack = m_Document->layers;
+    const auto top = ImageOrigin();
+    const auto zoom = m_View->zoom;
+    const ImVec2 bottom{top.x + stack.Width() * zoom, top.y + stack.Height() * zoom};
+    draw->AddRectFilled({top.x - 1, top.y - 1}, {bottom.x + 4, bottom.y + 5}, IM_COL32(0, 0, 0, 100));
+    Checkerboard(draw, top, bottom);
+    if (const auto texture = m_Compositor.Render(stack))
+        draw->AddImage(static_cast<ImTextureID>(texture), top, bottom);
+
+    if (m_ShowGrid && zoom >= 6.0f) {
+        draw->PushClipRect(top, bottom, true);
+        const auto lo = draw->GetClipRectMin(), hi = draw->GetClipRectMax();
+        for (float x = top.x + std::max(1.0f, std::ceil((lo.x - top.x) / zoom)) * zoom; x < hi.x; x += zoom)
+            draw->AddLine({x, lo.y}, {x, hi.y}, IM_COL32(110, 106, 99, 80));
+        for (float y = top.y + std::max(1.0f, std::ceil((lo.y - top.y) / zoom)) * zoom; y < hi.y; y += zoom)
+            draw->AddLine({lo.x, y}, {hi.x, y}, IM_COL32(110, 106, 99, 80));
+        draw->PopClipRect();
     }
 
-    // ── 5. Track mouse position in image coordinates for StatusBar ─────────
-    if (isHovered && m_Document.IsLoaded()) {
-        ImVec2 imgOrigin = ImVec2(canvasCenter.x + m_PanOffset.x - (m_Document.GetWidth() * m_Zoom) / 2.0f,
-                                  canvasCenter.y + m_PanOffset.y - (m_Document.GetHeight() * m_Zoom) / 2.0f);
-        m_MouseImageX = (io.MousePos.x - imgOrigin.x) / m_Zoom;
-        m_MouseImageY = (io.MousePos.y - imgOrigin.y) / m_Zoom;
-
-        // Clamp to image bounds
-        m_MouseImageX = std::clamp(m_MouseImageX, 0.0f, static_cast<float>(m_Document.GetWidth()));
-        m_MouseImageY = std::clamp(m_MouseImageY, 0.0f, static_cast<float>(m_Document.GetHeight()));
+    const auto selection = m_Document->selection;
+    if (!selection.Empty()) {
+        const ImVec2 a{top.x + selection.x * zoom, top.y + selection.y * zoom};
+        const ImVec2 b{a.x + selection.w * zoom, a.y + selection.h * zoom};
+        const float phase = std::fmod(static_cast<float>(ImGui::GetTime()) * 12.0f, 10.0f);
+        SelectionEdge(draw, a, {b.x, a.y}, phase);
+        SelectionEdge(draw, {b.x, a.y}, b, phase);
+        SelectionEdge(draw, {a.x, b.y}, b, phase);
+        SelectionEdge(draw, a, {a.x, b.y}, phase);
     }
 }
 
-// ─── Pixel Grid ──────────────────────────────────────────────────────────────
-
-void CanvasView::DrawPixelGrid(ImDrawList* drawList, ImVec2 imgMin, ImVec2 imgMax) {
-    // Only draw within the visible canvas region to avoid performance issues
-    ImVec2 clipMin = drawList->GetClipRectMin();
-    ImVec2 clipMax = drawList->GetClipRectMax();
-
-    float startX = std::max(imgMin.x, clipMin.x);
-    float endX   = std::min(imgMax.x, clipMax.x);
-    float startY = std::max(imgMin.y, clipMin.y);
-    float endY   = std::min(imgMax.y, clipMax.y);
-
-    // Calculate the range of pixels visible
-    int pixStartX = std::max(0, static_cast<int>((startX - imgMin.x) / m_Zoom));
-    int pixEndX   = std::min(m_Document.GetWidth(), static_cast<int>((endX - imgMin.x) / m_Zoom) + 1);
-    int pixStartY = std::max(0, static_cast<int>((startY - imgMin.y) / m_Zoom));
-    int pixEndY   = std::min(m_Document.GetHeight(), static_cast<int>((endY - imgMin.y) / m_Zoom) + 1);
-
-    ImU32 gridColor = IM_COL32(128, 128, 128, 60);
-
-    // Vertical grid lines
-    for (int x = pixStartX + 1; x < pixEndX; ++x) {
-        float posX = imgMin.x + x * m_Zoom;
-        drawList->AddLine(ImVec2(posX, startY), ImVec2(posX, endY), gridColor);
+void CanvasView::Render(ImVec2 size) {
+    if (!m_Document || size.x <= 1 || size.y <= 1) return;
+    const auto top = ImGui::GetCursorScreenPos();
+    m_Center = {top.x + size.x * 0.5f, top.y + size.y * 0.5f};
+    if (m_View->fit) {
+        const float margin = std::min(32.0f, std::min(size.x, size.y) * 0.08f);
+        m_View->zoom = std::clamp(std::min((size.x - 2 * margin) / m_Document->layers.Width(),
+            (size.y - 2 * margin) / m_Document->layers.Height()), ZoomLevels[0], 4.0f);
     }
-
-    // Horizontal grid lines
-    for (int y = pixStartY + 1; y < pixEndY; ++y) {
-        float posY = imgMin.y + y * m_Zoom;
-        drawList->AddLine(ImVec2(startX, posY), ImVec2(endX, posY), gridColor);
+    ImGui::InvisibleButton("##ImageViewport", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonMiddle);
+    const bool hovered = ImGui::IsItemHovered();
+    HandleInput(hovered);
+    auto* draw = ImGui::GetWindowDrawList();
+    draw->PushClipRect(top, {top.x + size.x, top.y + size.y}, true);
+    DrawImage(draw);
+    if (hovered && m_Pixel.x >= 0 && (m_Tool == Tool::Brush || m_Tool == Tool::Eraser) &&
+        !ImGui::IsKeyDown(ImGuiKey_Space) && m_Gesture != Gesture::Pan && core::commands::CanPaint(*m_Document)) {
+        const auto mouse = ImGui::GetIO().MousePos;
+        const float radius = std::max(2.0f, m_Brush.size * m_View->zoom * 0.5f);
+        const int segments = std::clamp(static_cast<int>(radius / 2), 24, 96);
+        ImGui::SetMouseCursor(ImGuiMouseCursor_None);
+        draw->AddCircle(mouse, radius + 1.0f, IM_COL32_BLACK, segments);
+        draw->AddCircle(mouse, radius, IM_COL32_WHITE, segments);
     }
-}
-
-// ─── Render ──────────────────────────────────────────────────────────────────
-
-void CanvasView::Render() {
-    // Photoshop canvas background color
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.118f, 0.118f, 0.118f, 1.0f)); // #1e1e1e
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.118f, 0.118f, 0.118f, 1.0f));
-
-    ImGui::Begin("Canvas", nullptr, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-
-    ImVec2 panelSize = ImGui::GetContentRegionAvail();
-    ImVec2 panelPos = ImGui::GetWindowPos();
-    ImVec2 cursorStart = ImGui::GetCursorStartPos();
-
-    // Track canvas size for fit-to-window
-    m_LastCanvasSize = panelSize;
-
-    // Calculate the physical center of the ImGui canvas window
-    ImVec2 canvasCenter = ImVec2(panelPos.x + cursorStart.x + panelSize.x / 2.0f,
-                                 panelPos.y + cursorStart.y + panelSize.y / 2.0f);
-
-    // Execute deferred fit-to-window after we know canvas size
-    if (m_NeedsFitToWindow && m_Document.IsLoaded()) {
-        ResetView();
-        m_NeedsFitToWindow = false;
-    }
-
-    if (m_Document.IsLoaded()) {
-        // 0. Composite all layers on GPU onto our FBO
-        m_Compositor.Composite(m_Document.GetLayerStack(), m_Fbo.GetId(), m_Document.GetWidth(), m_Document.GetHeight());
-
-        // Track Pan & Zoom actions
-        HandleInputs(canvasCenter, panelSize);
-
-        // Track Drawing actions
-        HandleDrawing(canvasCenter, panelSize);
-
-        // Compute current image boundaries on the screen
-        ImVec2 imgMin = ImVec2(canvasCenter.x + m_PanOffset.x - (m_Document.GetWidth() * m_Zoom) / 2.0f,
-                               canvasCenter.y + m_PanOffset.y - (m_Document.GetHeight() * m_Zoom) / 2.0f);
-        ImVec2 imgMax = ImVec2(imgMin.x + m_Document.GetWidth() * m_Zoom,
-                               imgMin.y + m_Document.GetHeight() * m_Zoom);
-
-        ImDrawList* drawList = ImGui::GetWindowDrawList();
-
-        // 1. Draw drop shadow behind the image (Photoshop style)
-        float shadowSize = std::max(3.0f, m_Zoom * 0.5f);
-        shadowSize = std::min(shadowSize, 8.0f); // Cap shadow to avoid huge offsets
-        ImVec2 shadowOffset = ImVec2(shadowSize, shadowSize);
-        drawList->AddRectFilled(
-            ImVec2(imgMin.x + shadowOffset.x, imgMin.y + shadowOffset.y),
-            ImVec2(imgMax.x + shadowOffset.x, imgMax.y + shadowOffset.y),
-            IM_COL32(0, 0, 0, 80)
-        );
-
-        // 2. Draw transparency checkerboard pattern (fixed screen-space size)
-        DrawCheckerboard(drawList, imgMin, imgMax);
-
-        // 3. Render the actual GPU FBO Texture containing image pixels
-        drawList->AddImage(reinterpret_cast<void*>(static_cast<intptr_t>(m_FboTexture.GetId())), imgMin, imgMax);
-
-        // 4. Draw pixel grid overlay if enabled and zoom >= 500%
-        if (m_ShowPixelGrid && m_Zoom >= 5.0f) {
-            DrawPixelGrid(drawList, imgMin, imgMax);
-        }
-
-        // 5. Draw image border outline
-        drawList->AddRect(imgMin, imgMax, IM_COL32(60, 60, 60, 200));
-
-        // 6. Draw custom brush circle preview if Brush or Eraser is hovered
-        bool isHovered = ImGui::IsWindowHovered();
-        bool isBrush = (m_ActiveTool == ActiveTool::Brush);
-        bool isEraser = (m_ActiveTool == ActiveTool::Eraser);
-        if (isHovered && (isBrush || isEraser) && !m_IsPanning && !m_IsScrubbyZooming) {
-            ImGui::SetMouseCursor(ImGuiMouseCursor_None); // Hide default mouse cursor
-            float screenRadius = (Toolbar::BrushSize * m_Zoom) / 2.0f;
-            ImVec2 mousePos = ImGui::GetIO().MousePos;
-            
-            // Draw dual-color circle to stay visible on any background
-            drawList->AddCircle(mousePos, screenRadius, IM_COL32(230, 230, 230, 255), 32, 1.0f);
-            drawList->AddCircle(mousePos, screenRadius + 0.5f, IM_COL32(20, 20, 20, 150), 32, 1.0f);
-        }
-    } else {
-        // Centered helper message when no image is loaded
-        const char* msg = "Drag an image here or use File > Open";
-        ImVec2 textSize = ImGui::CalcTextSize(msg);
-        ImVec2 textPos = ImVec2(canvasCenter.x - textSize.x / 2.0f, canvasCenter.y - textSize.y / 2.0f);
-
-        ImGui::SetCursorScreenPos(textPos);
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.400f, 0.400f, 0.400f, 1.0f));
-        ImGui::TextUnformatted(msg);
-        ImGui::PopStyleColor();
-    }
-
-    ImGui::End();
-    ImGui::PopStyleColor(2);
-    ImGui::PopStyleVar();
-}
-void CanvasView::HandleDrawing(ImVec2 canvasCenter, ImVec2 canvasSize) {
-    ImGuiIO& io = ImGui::GetIO();
-    bool isHovered = ImGui::IsWindowHovered();
-
-    bool isBrush = (m_ActiveTool == ActiveTool::Brush);
-    bool isEraser = (m_ActiveTool == ActiveTool::Eraser);
-    
-    // Only draw if Brush or Eraser tool is selected, and we aren't panning or scrubby zooming
-    if (m_Document.IsLoaded() && (isBrush || isEraser) && !m_IsPanning && !m_IsScrubbyZooming) {
-        bool leftMouseDown = ImGui::IsMouseDown(ImGuiMouseButton_Left);
-        
-        // Map mouse position to image coordinates
-        ImVec2 imgOrigin = ImVec2(canvasCenter.x + m_PanOffset.x - (m_Document.GetWidth() * m_Zoom) / 2.0f,
-                                  canvasCenter.y + m_PanOffset.y - (m_Document.GetHeight() * m_Zoom) / 2.0f);
-        
-        ImVec2 currentMouseImgCoords = ImVec2(
-            (io.MousePos.x - imgOrigin.x) / m_Zoom,
-            (io.MousePos.y - imgOrigin.y) / m_Zoom
-        );
-
-        if (leftMouseDown && isHovered) {
-            if (!m_BrushEngine.IsActive()) {
-                // Save history state BEFORE drawing starts
-                m_Document.GetHistory().RecordState(m_Document.GetLayerStack(), isBrush ? "Brush Tool" : "Eraser Tool");
-
-                core::BrushParams params;
-                params.size = Toolbar::BrushSize;
-                params.hardness = Toolbar::BrushHardness;
-                params.opacity = Toolbar::BrushOpacity;
-                params.color = Toolbar::ForegroundColor;
-                params.isEraser = isEraser;
-
-                m_BrushEngine.BeginStroke(m_Document.GetLayerStack().GetSelectedLayer(), params);
-            }
-            m_BrushEngine.ContinueStroke(currentMouseImgCoords);
-        } else {
-            if (m_BrushEngine.IsActive()) {
-                m_BrushEngine.EndStroke();
-            }
-        }
-    } else {
-        if (m_BrushEngine.IsActive()) {
-            m_BrushEngine.EndStroke();
-        }
-    }
+    draw->PopClipRect();
 }
 
 } // namespace gui

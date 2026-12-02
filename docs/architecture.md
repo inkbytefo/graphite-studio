@@ -1,49 +1,31 @@
-# Graphite Studio — Mimari Dokümantasyonu (Architecture)
+# Graphite Studio editör mimarisi
 
-Graphite Studio, modern yazılım tasarım kalıpları (SOLID, DRY) ve performans odaklı C++ pratikleri temel alınarak modüler bir yapıda tasarlanmıştır.
-
-## 🏢 Genel Sistem Mimarisi
-
-Uygulama, sorumlulukların net şekilde ayrıştırıldığı katmanlı bir mimariye (Layered Architecture) sahiptir:
+`core::Application` GLFW penceresini ve OpenGL/ImGui yaşam döngüsünü yönetir. `gui::Workspace` belge sekmelerini, menüleri, komut aramasını, panel yerleşimini ve dosya diyaloglarını yönetir. `gui::CanvasView` piksel koordinatlarını, kamera görünümünü ve tuval hareketlerini işler. Çekirdek kütüphane Dear ImGui, pencere ve platform girişinden bağımsız test edilebilir.
 
 ```mermaid
-graph TD
-    Main[main.cpp] -->|Başlatıcı| App[core::Application]
-    App -->|Pencere / Olay Yönetimi| GLFW[GLFW / OpenGL 4.6 Core]
-    App -->|Panelleri Çizer| UI[gui::Workspace]
-    UI -->|Görsel Panel| Canvas[gui::CanvasView]
-    UI -->|Katmanlar Paneli| LayersPanel[gui::LayersPanel]
-    UI -->|Geçmiş Paneli| HistoryPanel[gui::HistoryPanel]
-    
-    Canvas -->|Düzenleme Mantığı| Doc[core::Document]
-    Doc -->|Piksel & Durum Manipülasyonu| Commands[core::commands]
-    Doc -->|Çizim İşlemleri| Brush[core::BrushEngine]
-    Doc -->|Doku Birleştirme| Comp[core::Compositor]
+flowchart TD
+    W["Çalışma alanı"] --> C["Komutlar"]
+    W --> V["Tuval görünümü"]
+    C --> D["Belge"]
+    V --> B["Fırça ve seçim"]
+    B --> D
+    D --> H["Katman geçmişi"]
+    D --> G["OpenGL kompozit"]
+    G --> V
+    G --> E["Görüntü exportu"]
 ```
 
----
+- `Document` tuval ölçüsünü, katman yığınını, geçici seçimi, kayıt yolunu ve geçmiş revizyonunu tutar. Sekme değiştirildiğinde her belgenin zoom ve pan durumu saklanır.
+- `LayerStack` katmanları alttan üste sıralar. Kalıcı oturum kimliği panel yeniden sıralaması ve geçmişten geri dönüşte katmanı bulur. Seçili katman ve piksel/maske hedefi belgeye aittir.
+- `Raster` CPU piksellerini ve gerektiğinde oluşturulan OpenGL dokusunu tutar. GPU’ya değiştirilmiş alanı yükler. Geçmiş için 64 × 64 değişmez piksel bloklarını paylaşır.
+- `HistoryManager` değişmeyen rasterleri ve blokları tekrar kullanır. Her belge 50 durum ve 256 MiB blok depolama ile sınırlanır. Tek durumda katmanlar için de 256 MiB ham raster sınırı vardır. Devam eden fare sürüklemelerini fırça veya özellik işlemi bitince tek geçmiş kaydı temsil eder.
+- `Compositor` görünür katmanları maske, ofset, opaklık ve karışım durumuna göre iki OpenGL hedefi arasında işler. Belge revizyonu değişene kadar son kompoziti kullanır. Dışa aktarma en güncel revizyonu işler.
+- Menüler ve panel düğmeleri belgeyi yapısal olarak değiştiren komutları bir sonraki kareye kuyruklar. Böylece ImGui’nin çizeceği minyatür veya tuval dokusu aynı kare içinde yok edilmez.
 
-## 🔑 Çekirdek Bileşenler
+## Proje biçimi
 
-### 1. `core::Application`
-Uygulamanın ana döngüsünü (main loop), pencere yönetimini, GLFW/ImGui context başlatılmasını ve klavye kısayollarını koordine eder. Tekil sorumluluk prensibine (SRP) uyar; `main.cpp` sadece bu sınıfı başlatır.
+`.gsp` v1, `GRAPHITE` imzası ve 32 bit little-endian sürüm alanı ile başlar. Başlık tuval genişliğini, yüksekliğini, katman sayısını, seçili katman indeksini ve UTF-8 belge adını içerir. Her katman adı, tür, görünürlük, kilit, maske bayrağı, blend modu, opaklık, X/Y ofseti, parlaklık ve kontrast ile kaydedilir. Raster ve 8 bit maskeler ham ve satır sıralı tutulur. Sonradan devam eden fırça hareketleri, seçim ve geçmiş oturuma aittir.
 
-### 2. `core::Document`
-Geçerli belgenin durumunu (katmanlar, tuval boyutları, yüklenen dosya yolları vb.) ve geçmiş yöneticisini (`core::HistoryManager`) tutar. Kullanıcı arayüzü (`gui::CanvasView`) ile veri modelini birbirinden ayırır.
+Kaydetme geçici dosyayı hedefle aynı dizin ağacında tamamlar ve dosya kapatıldıktan sonra hedefi değiştirir. Başarılı kayıt, belge revizyonunu kaydedildi olarak işaretler. Okuyucu dosya sürümünü, boyut sınırlarını, sıra ve özellik alanlarını doğrular. Yüklenen belge başarılı doğrulamanın ardından çalışma alanına eklenir.
 
-### 3. Katman İşlem Komutları (`core::commands`)
-Komut tasarım deseni (Command Pattern) kullanılarak, katman ekleme, çoğaltma, silme ve birleştirme gibi işlemler izole edilmiştir. Bu sayede:
-- Tüm işlemler tek merkezden çağrılır ve tekrarlanan kodların (DRY) önüne geçilir.
-- Geçmiş yöneticisine (`HistoryManager`) otomatik olarak durum kayıtları gönderilir.
-
-### 4. `core::BrushEngine` & `core::BlendMath`
-- **`BrushEngine`**: Kullanıcının fare hareketlerini ve çizgi çizim interpolasyonunu yönetir. Fare hızından bağımsız olarak kesintisiz, pürüzsüz darbeler üretir.
-- **`BlendMath`**: Alfa kompozisyon ve Porter-Duff formüllerinin matematiksel hesaplamalarını tek bir yerde toplar. Hem CPU (LayerStack birleştirmeleri) hem de dolaylı olarak GPU hesaplama mantığına rehberlik eder.
-
----
-
-## 🎨 GPU ve İşleme Modülü
-
-Uygulamanın GPU işleme mimarisi tamamen OpenGL 4.6 DSA ve RAII prensiplerine dayanmaktadır.
-
-- Detaylı GPU mimari analizi için [docs/gpu_subsystem.md](file:///c:/Dev/ImageEditor/docs/gpu_subsystem.md) dosyasını inceleyin.
+[ArmorPaint 1.1 kaynak incelemesi](armorpaint-1.1-editor-analysis.md)

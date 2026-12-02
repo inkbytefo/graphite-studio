@@ -1,61 +1,33 @@
-# Graphite Studio — Başlangıç Rehberi (Getting Started)
+# Graphite Studio ile başlama
 
-Bu doküman, Graphite Studio projesini derlemek, çalıştırmak ve projeye katkıda bulunmak isteyen geliştiriciler için temel rehberdir.
+## Derleme
 
----
+C++20 derleyicisi, CMake 3.20+, Git, Python 3 ve Python ortamında Jinja2 gerekir. Grafik sürücüsü OpenGL 4.5 Core sağlamalıdır. Windows’ta Visual Studio C++ masaüstü araçları kullanılabilir. Linux’ta GLFW için masaüstü geliştirme başlıkları gerekir. Debian ve Ubuntu’da X11 derlemesi için `libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev` paketleriyle `-DGLFW_BUILD_WAYLAND=OFF` kullanın.
 
-## 🛠️ Derleme ve Çalıştırma
-
-### Gereksinimler
-
-- **İşletim Sistemi:** Windows 10/11, macOS veya popüler Linux dağıtımları.
-- **Modern C++ Derleyicisi:** C++20 standardını tam destekleyen bir derleyici:
-  - MSVC (Visual Studio 2022 / 2026 veya üzeri)
-  - GCC 11+
-  - Clang 12+
-- **CMake:** Sürüm 3.20 veya üzeri.
-- **Ekran Kartı & Sürücüler:** OpenGL 4.6 Core Profile destekleyen grafik donanımı.
-
----
-
-## 💻 Geliştirici Ortamı Kurulumu (Windows)
-
-### 1. Depoyu Klonlama ve Dizin Değiştirme
-```bash
-git clone https://github.com/user/GraphiteStudio.git
-cd GraphiteStudio
-```
-
-### 2. Proje Yapılandırması (Configure)
-CMake, sisteminizde kurulu olan derleyici araç setini otomatik tespit edecektir. Windows üzerinde Visual Studio 2026 Build Tools kullanmak için:
-```bash
-cmake -G "Visual Studio 18 2026" -A x64 -B build
-```
-
-### 3. Derleme (Build)
-Projeyi en yüksek optimizasyon seviyesinde derlemek için Release konfigürasyonunu seçin:
-```bash
+```sh
+python3 -m pip install Jinja2
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
-```
-Bu komut sonucunda çalıştırılabilir dosya `build/Release/GraphiteStudio.exe` dizininde oluşturulacaktır.
-
-### 4. Uygulamayı Çalıştırma
-```bash
-./build/Release/GraphiteStudio.exe
+ctest --test-dir build -C Release --output-on-failure
 ```
 
----
+Linux’ta `./build/GraphiteStudio` ile çalıştırın. Visual Studio jeneratörü kullanıldığında uygulama `build/Release/GraphiteStudio.exe` yoluna çıkar. Windows kaynak dosyaları UTF-8 olarak derlenir. GPU testi çalışan bir OpenGL 4.5 bağlamı gerektirir.
 
-## 🤝 Katkı Sağlama Rehberi (Contribution)
+## Düzenleme
 
-Graphite Studio'ya katkıda bulunurken lütfen aşağıdaki kodlama standartlarına uyunuz:
+| İşlem | Kısayol veya yüzey |
+| --- | --- |
+| Yeni belge / aç | Ctrl+N / Ctrl+O. Ayrıca pencereye dosya bırakılabilir |
+| Projeyi kaydet / farklı kaydet | Ctrl+S / Ctrl+Shift+S |
+| Kompoziti görüntü olarak aktar | Ctrl+Alt+S |
+| Komut araması | Ctrl+K |
+| Fırça / silgi / damlalık | B / E / I |
+| Dikdörtgen seçim / tümü / bırak | M / Ctrl+A / Ctrl+D |
+| Seçimden maske | Katmanlar panelindeki **+ Mask** veya seçim araç çubuğundaki **Make mask** |
+| Taşı / el / yakınlaştır | V / H / Z. Orta tuş veya Space ile geçici pan |
+| Sığdır / %100 | Ctrl+0 / Ctrl+1 |
+| Geri al / ileri al | Ctrl+Z / Ctrl+Shift+Z |
+| Tuvale odaklan | F11 |
+| Katman oluştur / çoğalt | Ctrl+Shift+N / Ctrl+J |
 
-1.  **Modern C++ Pratikleri:**
-    - Ham işaretçiler (`new`/`delete`) yerine akıllı işaretçiler (`std::unique_ptr`, `std::shared_ptr`) veya RAII kaynak yönetimi kullanın.
-    - Sorumlulukların Ayrılması İlkesine (SRP) uyun. Yeni bir işlev eklerken bunu doğrudan `CanvasView` veya `Application` içine yazmak yerine ilgili sınıflara bölün.
-    - Mümkünse Sıfır Kuralı (Rule of Zero) uygulayarak kaynak yönetimi sarmalayıcılarından yararlanın.
-2.  **OpenGL / Grafik Kodları:**
-    - Asla klasik binding API'lerini (`glBindTexture`, `glGenTextures`) kullanmayın.
-    - Tüm grafik güncellemelerini Direct State Access (DSA) fonksiyonları (`glCreateTextures`, `glTextureStorage2D`, `glBindTextureUnit`) ile yapın.
-3.  **Temizlik:**
-    - Kodlarınızı göndermeden önce mutlaka derleme testi yapın ve kullanılmayan değişkenleri/kütüphaneleri temizleyin.
+Katmanlar listesinde piksel veya maske minyatürüne tıklayarak fırça hedefini seçin. Siyah bir maske fırçası katmanı gizler, beyaz gösterir. **+ Tone** ile parlaklık/kontrast ekleyip değerleri Properties panelinden ayarlayın. **Workspace** menüsünden panel görünürlüğünü ve varsayılan yerleşimi yönetebilirsiniz.
