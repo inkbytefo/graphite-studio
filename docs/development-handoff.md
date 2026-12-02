@@ -27,7 +27,9 @@ python3 tests/AgentTests.py ./build/graphite-agent --gpu
 
 Ekran yoksa OpenGL bağlamı sağlayan bir sanal ekran kullan. OpenGL testinde `Skipped` sonucu başarı sayılmaz.
 
-## Sonraki görevlerin sırası
+## Faz A kabul ve sonraki işler
+
+Güncel doğrulamalar, platform sınırları ve açık işler [Faz A kabul kaydında](phase-a-validation.md). Eski A03 sonrası sıralama, geçmişteki planın dayanağı olarak aşağıdadır.
 
 | Öncelik | Görev | Not |
 | --- | --- | --- |

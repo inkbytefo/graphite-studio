@@ -12,9 +12,12 @@
 #include <vector>
 #include <stdexcept>
 #include <string_view>
+#include <thread>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #include <psapi.h>
 #else
@@ -132,7 +135,7 @@ int Run(Scenario spec) {
     core::BrushParams brush;
     brush.size = 48;
     brush.color = {0.92f, 0.32f, 0.19f, 0.75f};
-    std::vector<double> strokes, frames, previews;
+    std::vector<double> strokes, frames, previews, asyncSubmit, asyncReady;
     std::optional<GLint> minFree = before;
     for (int i = 0; i < spec.samples; ++i) {
         const float x = spec.width * .32f + i * 7, y = spec.height * .44f + i * 4;
@@ -146,15 +149,31 @@ int Run(Scenario spec) {
             Check(compositor.Render(doc->layers) != 0, "Brush composition failed.");
             glFinish();
         }));
+        core::CompositePreview reference;
         previews.push_back(Measure([&] {
-            const auto img = compositor.ReadPreview(doc->layers, 256);
-            Check(img.width == 256 && img.height > 0 && !img.pixels.empty(), "Preview readback failed.");
+            reference = compositor.ReadPreview(doc->layers, 256);
+            Check(reference.width == 256 && reference.height > 0 && !reference.pixels.empty(), "Preview readback failed.");
         }));
+        const auto beforeRead = std::chrono::steady_clock::now();
+        asyncSubmit.push_back(Measure([&] {
+            Check(compositor.BeginAsyncPreview(doc->layers, 256), "Could not start asynchronous preview.");
+        }));
+        const auto deadline = beforeRead + std::chrono::seconds(5);
+        std::optional<core::CompositePreview> ready;
+        do {
+            ready = compositor.PollAsyncPreview();
+            if (!ready && compositor.AsyncPreviewPending()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        } while (!ready && compositor.AsyncPreviewPending() && std::chrono::steady_clock::now() < deadline);
+        Check(ready && ready->width == reference.width && ready->height == reference.height &&
+            ready->pixels == reference.pixels, "Asynchronous preview disagrees with synchronous pixels.");
+        asyncReady.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - beforeRead).count());
         if (const auto available = AvailableVideoKiB(rendererName); available && minFree) minFree = std::min(*minFree, *available);
     }
     Report("brush_cpu", strokes);
     Report("brush_render_fenced", frames);
     Report("preview_256_readback", previews);
+    Report("preview_256_async_submit", asyncSubmit);
+    Report("preview_256_async_ready", asyncReady);
     const double rss = PeakMiB();
     if (rss >= 0) std::cout << "process_peak_rss_mib=" << rss << '\n';
     else std::cout << "process_peak_rss_mib=unavailable\n";

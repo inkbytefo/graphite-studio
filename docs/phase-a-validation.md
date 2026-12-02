@@ -1,0 +1,32 @@
+# Faz A kabul ve devir kaydı
+
+Geliştirme dalı: [work/phase-a-silent-orbit](https://github.com/inkbytefo/graphite-studio/tree/work/phase-a-silent-orbit). Bu kayıt, yazılım sınamasını platform ve fiziksel donanım kabulünden ayrı tutar. Ana dal birleştirilmedi.
+
+| İş | Doğrulanan | Açık kabul |
+| --- | --- | --- |
+| A01–A03 | Kırpma, raster dönüşümü, dolu grup yaşam döngüsü. Linux GUI ve GSP, OpenGL, JSONL/MCP. | Önceki teslim; ayrıntı [görev listesinde](editor-task-list.md). |
+| A04 | Güvenli Merge Down / Visible, grup rasterleştirme, kırpma sınırı ve kilit koruması. OpenGL piksel karşılaştırması, görsel ungroup önizleme/iptal. | Desteklenmeyen bileşimler açık gerekçeyle reddedilir. |
+| A05 | Birleşim/çıkarma/kesişim/ters çevirme, büyütme/daraltma, elips ve çokgen; yarı saydam seçim maskeye taşınır. Masaüstünde elips ve çokgen PNG alfa örneği. | — |
+| A06 | Hue/Saturation, RGB kanal eğrileri ve histogram, önayar, GSP v8 ve eski GSP. Masaüstü Desaturate / undo ve OpenGL piksel karşılaştırması. | — |
+| A07 | Fırça ucu, aralık, akış, yumuşatma, önayar, basınçla boyut/opaklık. Linux fare+undo, otomatik JSONL/MCP basınç tekrar oynatımı; Windows Ink ve XInput2 yolları derlendi. | Fiziksel kalemle Windows Ink / XInput2 doğrulaması. Wayland için yerel basınç yolu yok. |
+| A08 | Tekrarlanabilir 4K/8 katman ve 8K ölçümleri Linux Mesa üzerinde; Windows x64 çapraz derleme. | Temiz Windows GUI aç/kaydet/kurtar/export ile gerçek RTX 3060 gecikme, RAM ve VRAM ölçümü. [Prosedür](windows-rtx-benchmark.md). |
+| A09 | Sınırlı geçici OpenGL bellek, eşzamansız PBO okuma, değişmez GSP karo bantları ve çıktı yayınlama sınırından önce iptal. | GPU kompozitinin tam karolaması, A08 sonrası RTX karşılaştırması. |
+| A10 | Linux/Windows GitHub Actions tanımı, eylem lint'i, Linux Release + zorunlu OpenGL, bozuk proje ve kesilen kayıttan kurtarma testleri. | GitHub sunucusunda Linux/Windows işlerine ait çalıştırma sonucu. |
+| A11 | Kalıcı kısayol/ölçek ayarı, görünür odak, panel turu, klavyeyle oluşturma ve kaydetme. Linux 135% smoke. | Yerel UIA (Windows) ve AT-SPI (Linux) köprüsü; gerçek NVDA/Orca testi. [Prosedür](desktop-accessibility.md). |
+| A12 | [Sürüm 1 sözleşmesi](editor-command-contract.md), şema/hata kodu, koordinatlar, atomik işlem ve revizyon çatışması, canlı onay/ret ve önizleme. | — |
+
+Doğrulama sırasında Linux yazılım renderı, gerçek GPU ve Windows çalışma zamanı birbirinin yerine sayılmaz. Tüm açık kabul maddeleri karşılanmadan Faz A'nın tamamı kapatılmaz.
+
+## Birleşik doğrulama
+
+Linux Release ve zorunlu Mesa OpenGL: 6/6 CTest (erişilebilirlik ayarları, çekirdek, OpenGL, proje bütünlüğü, ajan protokolü, ajan sözleşmesi) ve ayrıca `AgentTests.py --gpu`. Birleşik masaüstünde 135% klavyeyle belge açma/oluşturma, yeniden eşlenen kısayol, panel turu ve Save diyalogu çalıştı.
+
+### A09 önizleme ölçümü
+
+Mesa 25.0.7 llvmpipe, hazır kompozitten 256 px okuma, senaryo başına yedi örnek. Eşzamanlı ve PBO görüntüleri her örnekte byte düzeyinde eşleşti. Sütunlar medyan ms; tek yazılım koşusudur, hızlanma garantisi ya da RTX sonucu değildir.
+
+| Belge | Eşzamanlı okuma | PBO gönderim | PBO hazır |
+| --- | --- | --- | --- |
+| 4K / 8 seyrek | 1,05 | 0,62 | 0,66 |
+| 4K / 8 dolu | 8,48 | 0,56 | 0,60 |
+| 8K / 2 dolu | 5,30 | 1,11 | 1,18 |
