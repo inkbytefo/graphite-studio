@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.21)
 project(GraphiteStudio LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -12,14 +12,6 @@ include(FetchContent)
 include(CTest)
 find_package(Threads REQUIRED)
 
-FetchContent_Declare(glad
-    GIT_REPOSITORY https://github.com/Dav1dde/glad.git
-    GIT_TAG v2.0.8
-    GIT_SHALLOW ON
-    SOURCE_SUBDIR cmake)
-FetchContent_MakeAvailable(glad)
-glad_add_library(glad_gl_core REPRODUCIBLE API gl:core=4.5)
-
 set(GLFW_BUILD_DOCS OFF CACHE BOOL "")
 set(GLFW_BUILD_TESTS OFF CACHE BOOL "")
 set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "")
@@ -29,6 +21,7 @@ FetchContent_Declare(glfw
     GIT_TAG 3.4
     GIT_SHALLOW ON)
 FetchContent_MakeAvailable(glfw)
+include(cmake/GraphiteGraphics.cmake)
 
 FetchContent_Declare(imgui_source
     GIT_REPOSITORY https://github.com/ocornut/imgui.git
@@ -41,8 +34,7 @@ add_library(graphite_imgui STATIC
     ${imgui_source_SOURCE_DIR}/imgui_draw.cpp
     ${imgui_source_SOURCE_DIR}/imgui_widgets.cpp
     ${imgui_source_SOURCE_DIR}/imgui_tables.cpp
-    ${imgui_source_SOURCE_DIR}/backends/imgui_impl_glfw.cpp
-    ${imgui_source_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp)
+    ${imgui_source_SOURCE_DIR}/backends/imgui_impl_glfw.cpp)
 target_include_directories(graphite_imgui PUBLIC
     ${imgui_source_SOURCE_DIR} ${imgui_source_SOURCE_DIR}/backends)
 target_link_libraries(graphite_imgui PUBLIC glfw)
@@ -57,15 +49,16 @@ add_library(graphite_core STATIC
     src/core/LayerTopology.cpp
     src/core/GroupOperations.cpp
     src/core/Compositor.cpp
+    src/core/CompositePass.cpp
+    src/core/GraphicsPreferences.cpp
     src/core/HistoryManager.cpp
     src/core/DocumentCommands.cpp
     src/core/Selection.cpp
     src/core/BrushEngine.cpp
     src/core/Document.cpp
-    src/core/GLWrappers.cpp
     src/platform/FileDialogs.cpp)
 target_include_directories(graphite_core PUBLIC include PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(graphite_core PUBLIC glad_gl_core PRIVATE Threads::Threads)
+target_link_libraries(graphite_core PUBLIC graphite_gfx PRIVATE Threads::Threads)
 if(WIN32)
     target_link_libraries(graphite_core PRIVATE comdlg32)
 endif()
@@ -83,11 +76,13 @@ add_executable(GraphiteStudio
     "${brand_header}"
     src/main.cpp
     src/core/Application.cpp
+    src/gfx/ImGuiRenderer.cpp
     src/gui/CanvasView.cpp
     src/gui/TabletInput.cpp
     src/gui/Theme.cpp
     src/gui/Accessibility.cpp
     src/gui/AccessibilityPanel.cpp
+    src/gui/GraphicsSettings.cpp
     src/gui/BrandAssets.cpp
     src/gui/StartupScreen.cpp
     src/gui/WelcomeScreen.cpp
@@ -156,7 +151,7 @@ if(GRAPHITE_BUILD_AGENT)
     endif()
 endif()
 
-option(GRAPHITE_REQUIRE_OPENGL_TESTS "Fail the test suite if OpenGL 4.5 cannot be initialized" OFF)
+option(GRAPHITE_REQUIRE_BGFX_TESTS "Fail the test suite if a required BGFX backend cannot be initialized" OFF)
 
 if(BUILD_TESTING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -173,9 +168,22 @@ if(BUILD_TESTING)
     add_executable(graphite_tests tests/EditorTests.cpp)
     target_link_libraries(graphite_tests PRIVATE graphite_core glfw)
     add_test(NAME editor-core COMMAND graphite_tests)
-    add_test(NAME editor-opengl COMMAND graphite_tests --gpu)
-    if(NOT GRAPHITE_REQUIRE_OPENGL_TESTS)
-        set_tests_properties(editor-opengl PROPERTIES SKIP_RETURN_CODE 77)
+    add_test(NAME graphics-bgfx-only COMMAND Python3::Interpreter
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/NoLegacyGraphics.py" "${CMAKE_CURRENT_SOURCE_DIR}")
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        foreach(backend IN ITEMS opengl vulkan)
+            add_test(NAME "editor-bgfx-${backend}" COMMAND graphite_tests --gpu)
+            set_tests_properties("editor-bgfx-${backend}" PROPERTIES ENVIRONMENT "GRAPHITE_BACKEND=${backend}" TIMEOUT 125)
+            if(NOT GRAPHITE_REQUIRE_BGFX_TESTS)
+                set_tests_properties("editor-bgfx-${backend}" PROPERTIES SKIP_RETURN_CODE 77)
+            endif()
+        endforeach()
+        add_test(NAME graphics-bgfx-cross-backend COMMAND Python3::Interpreter
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/BgfxCrossBackend.py" $<TARGET_FILE:graphite_tests>)
+        set_tests_properties(graphics-bgfx-cross-backend PROPERTIES TIMEOUT 90)
+        if(NOT GRAPHITE_REQUIRE_BGFX_TESTS)
+            set_tests_properties(graphics-bgfx-cross-backend PROPERTIES SKIP_RETURN_CODE 77)
+        endif()
     endif()
     add_executable(graphite_recovery_worker_tests tests/RecoveryWorkerTests.cpp)
     target_link_libraries(graphite_recovery_worker_tests PRIVATE graphite_core Threads::Threads)
@@ -198,10 +206,10 @@ if(BUILD_TESTING)
         add_test(NAME agent-output-jobs COMMAND Python3::Interpreter
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/OutputJobTests.py $<TARGET_FILE:graphite-agent>)
         set_tests_properties(agent-output-jobs PROPERTIES TIMEOUT 30)
-        if(GRAPHITE_REQUIRE_OPENGL_TESTS)
-            add_test(NAME agent-output-jobs-opengl COMMAND Python3::Interpreter
+        if(GRAPHITE_REQUIRE_BGFX_TESTS)
+            add_test(NAME agent-output-jobs-bgfx COMMAND Python3::Interpreter
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/OutputJobTests.py $<TARGET_FILE:graphite-agent> --gpu)
-            set_tests_properties(agent-output-jobs-opengl PROPERTIES TIMEOUT 30)
+            set_tests_properties(agent-output-jobs-bgfx PROPERTIES TIMEOUT 30)
         endif()
         add_test(NAME agent-contract COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/ContractTests.py $<TARGET_FILE:graphite-agent>)
@@ -215,9 +223,4 @@ if(GRAPHITE_BUILD_BENCHMARKS)
     if(WIN32)
         target_link_libraries(graphite-benchmark PRIVATE psapi)
     endif()
-endif()
-
-option(GRAPHITE_BUILD_BGFX_PARITY "Build the isolated Linux X11 BGFX 2D comparison" OFF)
-if(GRAPHITE_BUILD_BGFX_PARITY)
-    include(cmake/BgfxParity.cmake)
 endif()

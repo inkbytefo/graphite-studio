@@ -1,46 +1,23 @@
-# BGFX 2D geçişi: uygulama ve kabul planı
+# Graphite Studio BGFX 2D geçişi
 
-Dal: `work/bgfx-2d-rhi`. Başlangıç: Faz A kapanışı `ca1903d`. Ana dal veya Faz A dalının renderer davranışı değişmez. Silent Orbit tema ve sanat yönü ile GSP biçimi korunur. 3D boyama ve Faz B kapsam dışı.
+Kapsam yalnız `work/bgfx-2d-rhi`. Faz A, ana dal, tema, belge biçimi ve 3D editör değiştirilmez. `5ca6476` ilk eşlik deneyi olarak geçmişte kalır. Bu dalın ürününde eski OpenGL motoru geri dönüş yolu değildir: desteklenen OpenGL seçeneği de BGFX üzerinden çalışır.
 
-| Adım | Teslim ve kabul |
-| --- | --- |
-| P0 · Piksel deneyi | Mevcut Graphite OpenGL kompozitörünü ayrı süreçte BGFX OpenGL ve Vulkan ile karşılaştır. Asimetrik, tam ve yarı saydam, maskeli/ötelemeli iki katman. Etkin API istenen API olmalı; sessiz yedekleme ve atlama kabul edilmez. |
-| P1 · Ortak 2D bileşim | Grafik API’sinden bağımsız piksel yükleme ve çizim komutları; mevcut OpenGL referansı ve BGFX uygulaması aynı katman ağacını işler. Kırpma/dönüşüm, grubun maskesi, klip zinciri, tüm ton/karışım modları, kısmi karo, sınır örnekleme, stitch ve PNG karşılaştırması. |
-| P2 · Editör ve ajan | Tuval, küçük resimler, marka ve ImGui için tipli texture kimliği; belge/undo/GSP ve dışa aktarma değişmez. Tek cihaz sahibi, ayrı test edilen çıkış ve kayıp cihaz sırası. Mevcut OpenGL geri dönüş yolu kalır. |
-| P3 · Grafik ayarı | Otomatik ve makinede kullanılabilir API’ler. İstenen ve etkin API ayrı görünür; kaydedilmemiş belgeler korunarak yeniden başlatılır. Başlatma başarısızlığında son çalışan API ve kullanıcıya açık neden. Canlı grafik API değişimi yok. |
-| P4 · Platform kabulü | Linux: Vulkan/OpenGL; Windows: D3D12/Vulkan/OpenGL; macOS: Metal. D3D11 ancak ayrı doğrulama sonrası. Test edilmemiş API’yi kullanıcıya desteklenmiş olarak gösterme. Donanım, sistem, sürücü ve özellik sınırlarını kaydet. |
+[Mimari, kaynak sahipliği ve grafik ayarı](gpu_subsystem.md) · [Derleme ve kullanım](getting_started.md)
 
-Yeni platformlarda native duman ve piksel testi gereklidir; Linux llvmpipe/lavapipe bulguları fiziksel GPU veya başka işletim sistemi kabulü değildir. 2D için ihtiyaç duyulmayan 3D/compute API’leri eklenmez.
+## Kabul kapıları
 
-## P0’ı tekrar çalıştır
+- Temiz taşınabilir çekirdek ve GSP testleri.
+- Eski grafik kodunun veya GLAD/ImGui OpenGL backend’inin yeniden girmediğini doğrulayan kaynak kapısı.
+- Linux’ta iki BGFX arka ucunda aynı kompozitör paketi: yön ve alfa, fırça sonrası yükleme, kırpma, affine, gruplar, klip zinciri, ton, karolu/bütçeli çıktı, PNG ve staging readback.
+- Gerçek masaüstünde iki renderer ile açılış, belge ve grafik ayarı; bağımsız ajan iş akışı.
+- Native Windows/D3D12, macOS/Metal ve fiziksel cihaz kabulü ayrıca. GitHub hesap kilidi yüzünden ertelenen hosted CI, yerel test sonucu olarak raporlanmaz.
 
-Linux X11 ve OpenGL geliştirme başlıkları (Debian/Ubuntu: `libx11-dev libgl-dev libglx-dev`, [normal Graphite gereksinimlerine](ci-quality.md) ek), çalışma zamanı Xvfb, Mesa OpenGL ve Vulkan sürücüleri gerekir. Yazılımsal Vulkan için `mesa-vulkan-drivers` kullan. Varsayılan derlemede BGFX indirilmez veya bağlanmaz.
+`GRAPHITE_BGFX_HOST_SHADERC` yalnız aynı sabitlenmiş kaynaklardan önceden derlenmiş araçla tekrar derlemeyi hızlandırır. Varsayılan derleme BGFX ve shaderc’yi kaynaktan alır. Hazır upstream Linux kütüphanesi bu bulut ortamında başlatma sırasında çöktüğü için kullanılmaz.
 
-```sh
-cmake -S . -B build/bgfx -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DGLFW_BUILD_WAYLAND=OFF -DBUILD_TESTING=ON -DGRAPHITE_BUILD_BGFX_PARITY=ON
-cmake --build build/bgfx --target graphite-bgfx-parity --parallel
-xvfb-run -a -s '-screen 0 1024x768x24 +extension GLX' \
-  ctest --test-dir build/bgfx -R '^parity-bgfx-' --output-on-failure --no-tests=error
-```
+## Doğrulama kaydı
 
-BGFX kaynak zinciri CMake commit’iyle sabittir ve gölgelendiricileri host `shaderc` ile derler. Aynı sabitlenmiş kaynaklardan zaten derlenmiş bir host derleyicisi varsa `-DGRAPHITE_BGFX_HOST_SHADERC=/absolute/path/to/shaderc` ile tekrar kullanılabilir. Hazır Linux SDK kütüphanesi bu makinede başlatma sırasında çöktüğü için kullanılmaz. Hedef çıktı RGBA8, straight alpha, ilk satır üstte, renk dönüşümsüz, kanal başına tam eşliktir. Deney yalnızca test çalıştırılabilir dosyasına aittir; editörde henüz BGFX veya yeni ayar yoktur.
-
-## P0 kabul kaydı
-
-2 Aralık 2026: Debian 13, X11/Xvfb ve Mesa 25.0.7 (OpenGL llvmpipe, Vulkan lavapipe). Paketlenmiş runtime iki API'de de başlamadı; aynı pinlerden Linux'ta derlenen runtime ile aşağıdaki 7 × 5 piksel vakaları geçti. Etkin backend doğrulandı; tolerans veya atlama yok.
-
-| Vaka | BGFX OpenGL / Graphite OpenGL | BGFX Vulkan / Graphite OpenGL |
-| --- | --- | --- |
-| Tam opak, asimetrik yön ve kanal dizilimi | 35/35 | 35/35 |
-| Saydam/yarı saydam katmanlar, normal karışım | 35/35 | 35/35 |
-| Maske, opaklık, eksi Y ötelemesi, Multiply | 35/35 | 35/35 |
-
-Bu sonuç editörün BGFX’e taşındığı anlamına gelmez. Gruplar, klip zincirleri, ton ayarları, karo sınırları, PNG ve GUI/ajan entegrasyonu henüz bu deneye dahil değildir.
-
-## Sonraki kontrol noktası (P1)
-
-1. Raster piksel verisini ve kirli dikdörtgeni grafik nesnesinden ayır; OpenGL yükleyicisinin kısmi güncelleme davranışını referans testle koru.
-2. Var olan katman sıralama, klip zinciri ve tile hesaplarını iki ayrı renderer'a kopyalama. Bir ortak çizim planı çıkar, önce mevcut OpenGL üzerinde davranış değişmediğini test et.
-3. BGFX’e önce raster ve maskeli katman geçişlerini, sonra grup izolasyonunu ve ton geçişlerini bağla. BGFX OpenGL ve Vulkan karşılaştırmasına 512 piksel karo sınırını geçen asimetrik PNG senaryosu ekle.
-4. P1 kabulü tamamlanana kadar backend seçimini editör ayarlarına açma.
+- **Linux Debian 13 / X11, Mesa 25.0.7:** Release CTest 13/13, atlama yok. Doğrudan eski GL çağrılarını ve OpenGL ImGui backend’ini denetleyen kaynak kapısı da geçti.
+- **BGFX OpenGL ve Vulkan:** Maske, affine, iç içe gruplar, modlar, klip zinciri ve ton içeren 67 × 45 sahnenin 3.015 RGBA8 pikseli iki backend’de tam eşleşti. Her iki backend’de ayrı belge, tile, PNG, readback ve canlı ajan testleri geçti.
+- **Uygulama:** İki backend ile pencere ve New Document ekranı açıldı. Workspace → Graphics settings’te OpenGL’den Vulkan’a tercih kaydedildi; sonraki açılışta etkin backend Vulkan oldu. Desteklenmeyen kayıtlı tercih BGFX Auto ile açıldı. Vulkan üzerinde gerçek AT-SPI ağacı, odak, aktivasyon ve belge aktivitesi geçti.
+- **Bağımsız ajan:** İki backend ile JSONL/MCP GPU sözleşmesi, asenkron görüntü işi ve iptal testleri geçti.
+- **Platform sınırı:** D3D12/DXIL ve Metal shader derlemesi geçti. Windows ve macOS uygulamaları native işletim sistemlerinde çalıştırılmadı; fiziksel GPU/performans sonucu ve hosted CI başarısı iddia edilmez.

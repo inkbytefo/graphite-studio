@@ -133,40 +133,17 @@ bool Raster::HasCoverage() const {
     return false;
 }
 
-GLuint Raster::Texture() const {
-    if (!m_Texture.GetId()) {
-        m_Texture.Create(GL_TEXTURE_2D);
-        m_Texture.AllocateStorage2D(1, m_Channels == 1 ? GL_R8 : GL_RGBA8, m_Width, m_Height);
-        m_Texture.SetParameteri(GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        m_Texture.SetParameteri(GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        m_Texture.SetParameteri(GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        m_Texture.SetParameteri(GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        if (m_Channels == 1) {
-            m_Texture.SetParameteri(GL_TEXTURE_SWIZZLE_G, GL_RED);
-            m_Texture.SetParameteri(GL_TEXTURE_SWIZZLE_B, GL_RED);
-        }
-    }
+gfx::TextureView Raster::Texture() const {
+    if (!m_Texture.View() && !m_Texture.Create(m_Width, m_Height,
+            m_Channels == 1 ? gfx::PixelFormat::Gray : gfx::PixelFormat::Rgba)) return {};
     if (!m_UploadDirty.Empty()) {
-        Upload(m_UploadDirty);
+        const auto bounds = m_UploadDirty;
+        const auto offset = (std::size_t(bounds.y) * m_Width + bounds.x) * m_Channels;
+        if (!m_Texture.Upload(bounds.x, bounds.y, bounds.w, bounds.h, m_Pixels.data() + offset,
+                             std::size_t(m_Width) * m_Channels)) return {};
         m_UploadDirty = {};
     }
-    return m_Texture.GetId();
-}
-
-void Raster::Upload(Rect bounds) const {
-    GLint alignment, rowLength, buffer;
-    glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
-    glGetIntegerv(GL_UNPACK_ROW_LENGTH, &rowLength);
-    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &buffer);
-    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, m_Width);
-    m_Texture.UploadSubImage2D(0, bounds.x, bounds.y, bounds.w, bounds.h,
-        m_Channels == 1 ? GL_RED : GL_RGBA, GL_UNSIGNED_BYTE,
-        m_Pixels.data() + (static_cast<std::size_t>(bounds.y) * m_Width + bounds.x) * m_Channels);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, rowLength);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
-    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, buffer);
+    return m_Texture.View();
 }
 
 RasterSnapshot Raster::Capture() const {

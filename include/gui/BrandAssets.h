@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/GLWrappers.h"
+#include "gfx/Texture.h"
 #include "core/Image.h"
 #include "imgui.h"
 
@@ -26,7 +26,7 @@ public:
     void RenderLibrary(bool& open) const;
 
 private:
-    core::GLTexture m_Atlas, m_Wordmark, m_AppMark, m_Study;
+    gfx::Texture m_Atlas, m_Wordmark, m_AppMark, m_Study;
     float m_StudyRatio = 1.0f;
 };
 

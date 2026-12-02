@@ -5,11 +5,12 @@
 #include "gui/BrandAssets.h"
 #include "gui/StartupScreen.h"
 #include "gui/Workspace.h"
-#include <glad/gl.h>
+#include "gfx/Device.h"
+#include "gfx/ImGuiRenderer.h"
+#include "gfx/Preferences.h"
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 #include "imgui_impl_glfw.h"
-#include "imgui_impl_opengl3.h"
 #include <cstdlib>
 #include <iostream>
 
@@ -43,26 +44,27 @@ Application::Application() = default;
 
 Application::~Application() {
     gui::ShutdownNativeAccessibility();
-    if (m_Window) glfwMakeContextCurrent(m_Window);
     m_Workspace.reset();
     m_Brand.reset();
-    if (m_Renderer) ImGui_ImplOpenGL3_Shutdown();
+    m_Renderer.reset();
     if (m_Platform) ImGui_ImplGlfw_Shutdown();
     if (m_ImGui) ImGui::DestroyContext();
+    m_Device.reset();
     if (m_Window) glfwDestroyWindow(m_Window);
     if (m_Glfw) glfwTerminate();
 }
 
 bool Application::Init() {
     glfwSetErrorCallback([](int, const char* error) { std::cerr << error << '\n'; });
+#if defined(__linux__)
+    glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_X11);
+#endif
     if (!(m_Glfw = glfwInit())) return false;
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 5);
-    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     m_Window = glfwCreateWindow(1440, 900, "Graphite Studio", nullptr, nullptr);
     if (!m_Window) {
-        std::cerr << "Graphite Studio requires an OpenGL 4.5 core context.\n";
+        std::cerr << "Graphite Studio could not create a native window.\n";
         return false;
     }
     const auto platform = glfwGetPlatform();
@@ -74,9 +76,27 @@ bool Application::Init() {
         }
     }
     glfwSetWindowSizeLimits(m_Window, 850, 550, GLFW_DONT_CARE, GLFW_DONT_CARE);
-    glfwMakeContextCurrent(m_Window);
-    glfwSwapInterval(1);
-    if (!gladLoadGL(glfwGetProcAddress) || !GLAD_GL_VERSION_4_5) return false;
+    const auto dir = SettingsDirectory();
+    const auto graphicsFile = dir.empty() ? std::filesystem::path{} : dir / "graphics-v1.txt";
+    const auto preferred = gfx::ReadPreference(graphicsFile);
+    const bool overridden = std::getenv("GRAPHITE_BACKEND") != nullptr;
+    bool recovered = false;
+    m_Device = std::make_unique<gfx::Device>();
+    try {
+        const auto requested = overridden ? gfx::RequestedBackend() : preferred;
+        if (!m_Device->Open(m_Window, requested)) {
+            recovered = !overridden && requested != gfx::Backend::Auto && m_Device->Open(m_Window, gfx::Backend::Auto);
+            if (!recovered) {
+                std::cerr << "Could not initialize the requested BGFX backend.\n";
+                return false;
+            }
+        }
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return false;
+    }
+    std::cout << "BGFX backend: " << gfx::ActiveBackend() << '\n';
+    glfwGetFramebufferSize(m_Window, &m_Width, &m_Height);
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -86,7 +106,6 @@ bool Application::Init() {
     io.ConfigDockingWithShift = false;
     io.ConfigDpiScaleFonts = true;
     io.IniFilename = nullptr;
-    const auto dir = SettingsDirectory();
     if (!dir.empty()) {
         std::error_code error;
         std::filesystem::create_directories(dir, error);
@@ -97,8 +116,9 @@ bool Application::Init() {
     }
     gui::ApplyGraphiteTheme();
     gui::InitFonts(io);
-    if (!(m_Platform = ImGui_ImplGlfw_InitForOpenGL(m_Window, true))) return false;
-    if (!(m_Renderer = ImGui_ImplOpenGL3_Init("#version 450"))) return false;
+    if (!(m_Platform = ImGui_ImplGlfw_InitForOther(m_Window, true))) return false;
+    m_Renderer = std::make_unique<gfx::ImGuiRenderer>();
+    if (!m_Renderer->Init()) return false;
 
     m_Brand = std::make_unique<gui::BrandAssets>();
     if (!m_Brand->Init()) {
@@ -114,6 +134,7 @@ bool Application::Init() {
 
     m_Workspace = std::make_unique<gui::Workspace>(*m_Brand);
     if (!m_Workspace->Init(m_Window)) return false;
+    m_Workspace->SetGraphicsPreferences(graphicsFile, preferred, recovered, overridden);
     if (!dir.empty()) {
         m_Workspace->EnableRecovery(dir / "recovery");
         m_Workspace->LoadRecentProjects(dir / "recent-projects");
@@ -144,7 +165,6 @@ bool Application::EnableAgent(const std::filesystem::path& path) {
 }
 
 void Application::BeginFrame() {
-    ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
     if (!gui::NativeAccessibilityAvailable()) return;
@@ -160,11 +180,14 @@ void Application::PresentFrame() {
     ImGui::Render();
     int width = 0, height = 0;
     glfwGetFramebufferSize(m_Window, &width, &height);
-    glViewport(0, 0, width, height);
-    glClearColor(0.08f, 0.079f, 0.074f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
-    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-    glfwSwapBuffers(m_Window);
+    if (width > 0 && height > 0) {
+        if (width != m_Width || height != m_Height) {
+            gfx::Resize(width, height);
+            m_Width = width; m_Height = height;
+        }
+        m_Renderer->Draw(*ImGui::GetDrawData(), width, height);
+    }
+    gfx::Frame();
 }
 
 void Application::DrawStartup(double elapsed) {

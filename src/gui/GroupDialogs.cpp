@@ -6,15 +6,12 @@
 namespace gui {
 namespace {
 
-void Upload(core::GLTexture& texture, const core::CompositePreview& frame) {
-    texture.Create();
-    texture.AllocateStorage2D(1, GL_RGBA8, frame.width, frame.height);
-    texture.SetParameteri(GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    texture.SetParameteri(GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    texture.UploadSubImage2D(0, 0, 0, frame.width, frame.height, GL_RGBA, GL_UNSIGNED_BYTE, frame.pixels.data());
+bool Upload(gfx::Texture& texture, const core::CompositePreview& frame) {
+    return texture.Create(frame.width, frame.height, gfx::PixelFormat::Rgba, gfx::Sampling::Linear) &&
+        texture.Upload(0, 0, frame.width, frame.height, frame.pixels.data(), std::size_t(frame.width) * 4);
 }
 
-void DrawPreview(const char* label, const core::GLTexture& texture, int width, int height, float areaWidth) {
+void DrawPreview(const char* label, const gfx::Texture& texture, int width, int height, float areaWidth) {
     ImGui::BeginGroup();
     ImGui::TextUnformatted(label);
     constexpr float AreaHeight = 180.0f;
@@ -24,7 +21,7 @@ void DrawPreview(const char* label, const core::GLTexture& texture, int width, i
     const ImVec2 b{a.x + width * scale, a.y + height * scale};
     auto* draw = ImGui::GetWindowDrawList();
     draw->AddRectFilled(a, b, ImGui::GetColorU32(theme::Editor::Canvas));
-    draw->AddImage(static_cast<ImTextureID>(texture.GetId()), a, b);
+    draw->AddImage(static_cast<ImTextureID>(texture.UiId()), a, b);
     ImGui::Dummy({areaWidth, AreaHeight});
     ImGui::EndGroup();
 }
@@ -45,8 +42,10 @@ void Workspace::BeginUngroup(const core::Document& doc, std::uint64_t group) {
     draft.revision = doc.layers.Revision();
     draft.width = before.width;
     draft.height = before.height;
-    Upload(draft.before, before);
-    Upload(draft.after, after);
+    if (!Upload(draft.before, before) || !Upload(draft.after, after)) {
+        Report("BGFX could not upload the ungroup preview.", true);
+        return;
+    }
     m_UngroupPreview = std::move(draft);
     m_ShowUngroup = true;
 }

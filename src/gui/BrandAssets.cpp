@@ -22,14 +22,9 @@ core::Image Decode(const auto& bytes) {
     return image;
 }
 
-void Upload(core::GLTexture& texture, const core::Image& image) {
-    texture.Create();
-    texture.AllocateStorage2D(1, GL_RGBA8, image.GetWidth(), image.GetHeight());
-    texture.SetParameteri(GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    texture.SetParameteri(GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    texture.SetParameteri(GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    texture.SetParameteri(GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    texture.UploadSubImage2D(0, 0, 0, image.GetWidth(), image.GetHeight(), GL_RGBA, GL_UNSIGNED_BYTE, image.GetPixels());
+bool Upload(gfx::Texture& texture, const core::Image& image) {
+    return texture.Create(image.GetWidth(), image.GetHeight(), gfx::PixelFormat::Rgba, gfx::Sampling::Linear) &&
+        texture.Upload(0, 0, image.GetWidth(), image.GetHeight(), image.GetPixels(), std::size_t(image.GetWidth()) * 4);
 }
 
 bool IsPlanned(Icon icon) {
@@ -50,10 +45,8 @@ bool BrandAssets::Init() {
     const auto study = Decode(brand_data::StartupStudy);
     if (!atlas.IsLoaded() || atlas.GetWidth() != Columns * Cell || atlas.GetHeight() != Rows * Cell ||
         !wordmark.IsLoaded() || !mark.IsLoaded() || !study.IsLoaded()) return false;
-    Upload(m_Atlas, atlas);
-    Upload(m_Wordmark, wordmark);
-    Upload(m_AppMark, mark);
-    Upload(m_Study, study);
+    if (!Upload(m_Atlas, atlas) || !Upload(m_Wordmark, wordmark) || !Upload(m_AppMark, mark) ||
+        !Upload(m_Study, study)) return false;
     m_StudyRatio = float(study.GetWidth()) / study.GetHeight();
     return true;
 }
@@ -64,7 +57,7 @@ void BrandAssets::DrawIcon(Icon icon, ImVec2 center, float size, ImU32 tint) con
     const int index = static_cast<int>(icon);
     const float x = float(index % Columns), y = float(index / Columns);
     const float half = size * .5f;
-    ImGui::GetWindowDrawList()->AddImage(static_cast<ImTextureID>(m_Atlas.GetId()),
+    ImGui::GetWindowDrawList()->AddImage(static_cast<ImTextureID>(m_Atlas.UiId()),
         {center.x - half, center.y - half}, {center.x + half, center.y + half},
         {x / Columns, y / Rows}, {(x + 1) / Columns, (y + 1) / Rows}, tint);
 }
@@ -77,7 +70,7 @@ void BrandAssets::DrawItemIcon(Icon icon, float size, ImU32 tint) const {
 
 void BrandAssets::DrawWordmark() const {
     const float height = ImGui::GetFontSize() + ImGui::GetStyle().FramePadding.y * 2.0f;
-    ImGui::Image(static_cast<ImTextureID>(m_Wordmark.GetId()), {height * 204.0f / 32.0f, height});
+    ImGui::Image(static_cast<ImTextureID>(m_Wordmark.UiId()), {height * 204.0f / 32.0f, height});
 }
 
 void BrandAssets::RenderLibrary(bool& open) const {
@@ -85,7 +78,7 @@ void BrandAssets::RenderLibrary(bool& open) const {
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, {.5f, .5f});
     ImGui::SetNextWindowSize({564, 428}, ImGuiCond_FirstUseEver);
     if (ImGui::Begin("Icon library", &open, ImGuiWindowFlags_NoDocking)) {
-        ImGui::Image(static_cast<ImTextureID>(m_AppMark.GetId()), {38, 38});
+        ImGui::Image(static_cast<ImTextureID>(m_AppMark.UiId()), {38, 38});
         ImGui::SameLine();
         DrawWordmark();
         ImGui::Spacing();
@@ -110,7 +103,7 @@ void BrandAssets::RenderLibrary(bool& open) const {
 }
 
 void BrandAssets::DrawMark(ImDrawList& draw, ImVec2 start, ImVec2 end) const {
-    draw.AddImage(static_cast<ImTextureID>(m_AppMark.GetId()), start, end);
+    draw.AddImage(static_cast<ImTextureID>(m_AppMark.UiId()), start, end);
 }
 
 void BrandAssets::DrawStudy(ImDrawList& draw, ImVec2 start, ImVec2 end) const {
@@ -118,7 +111,7 @@ void BrandAssets::DrawStudy(ImDrawList& draw, ImVec2 start, ImVec2 end) const {
     const float ratio = (end.x - start.x) / (end.y - start.y);
     const float insetX = (1.0f - std::min(1.0f, ratio / m_StudyRatio)) * .5f;
     const float insetY = (1.0f - std::min(1.0f, m_StudyRatio / ratio)) * .5f;
-    draw.AddImage(static_cast<ImTextureID>(m_Study.GetId()), start, end, {insetX, insetY},
+    draw.AddImage(static_cast<ImTextureID>(m_Study.UiId()), start, end, {insetX, insetY},
         {1.0f - insetX, 1.0f - insetY});
 }
 

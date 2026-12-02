@@ -25,13 +25,11 @@ Stamp Capture(const core::Document* doc, std::uint64_t tab) {
         doc->selection, doc->selectionPixels, doc->layers.EditingMask()};
 }
 
-GLuint Upload(const core::Image& image, core::GLTexture& texture) {
-    texture.Create(GL_TEXTURE_2D);
-    texture.AllocateStorage2D(1, GL_RGBA8, image.GetWidth(), image.GetHeight());
-    texture.SetParameteri(GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    texture.SetParameteri(GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    texture.UploadSubImage2D(0, 0, 0, image.GetWidth(), image.GetHeight(), GL_RGBA, GL_UNSIGNED_BYTE, image.GetPixels());
-    return texture.GetId();
+std::uint64_t Upload(const core::Image& image, gfx::Texture& texture) {
+    if (!texture.Create(image.GetWidth(), image.GetHeight(), gfx::PixelFormat::Rgba, gfx::Sampling::Linear) ||
+        !texture.Upload(0, 0, image.GetWidth(), image.GetHeight(), image.GetPixels(), std::size_t(image.GetWidth()) * 4))
+        throw std::runtime_error("BGFX could not upload the review preview");
+    return texture.UiId();
 }
 
 } // namespace
@@ -45,7 +43,7 @@ struct LiveSession::State {
         std::uint64_t id, tab, revision;
         Json arguments;
         Review view;
-        std::array<core::GLTexture, 2> textures;
+        std::array<gfx::Texture, 2> textures;
     };
     std::optional<Proposal> proposal;
     std::optional<bool> decision;

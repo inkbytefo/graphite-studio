@@ -1,5 +1,7 @@
 # Graphite Studio geliştirme devri
 
+BGFX dalında güncel devir: [BGFX grafik geçişi ve kabul kapıları](bgfx-2d-migration.md). Aşağıdaki Faz A kaydı tarihsel bağlamdır; BGFX değişiklikleri yalnız `work/bgfx-2d-rhi` dalına gönderilir.
+
 ## Çalışma dalı ve yayın kuralı
 
 - Faz A geliştirme dalı: [`work/phase-a-silent-orbit`](https://github.com/inkbytefo/graphite-studio/tree/work/phase-a-silent-orbit). Taban: `feature/layer-organization`, `f8a1277`.

@@ -4,41 +4,34 @@
 #include <stdexcept>
 
 namespace agent {
-namespace {
-GLFWwindow* OpenContext(bool headless) {
-    glfwInitHint(GLFW_PLATFORM, headless ? GLFW_PLATFORM_NULL : GLFW_ANY_PLATFORM);
-    if (!glfwInit()) return nullptr;
-    glfwDefaultWindowHints();
-    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 5);
-    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-    if (headless) glfwWindowHint(GLFW_CONTEXT_CREATION_API, GLFW_OSMESA_CONTEXT_API);
-    auto* window = glfwCreateWindow(32, 32, "Graphite render context", nullptr, nullptr);
-    if (!window) glfwTerminate();
-    return window;
-}
-}
-
 Graphics::~Graphics() {
     m_Compositor.reset();
+    m_Device.Shutdown();
     if (m_Window) glfwDestroyWindow(m_Window);
     if (m_Initialized) glfwTerminate();
 }
 
 core::Compositor& Graphics::Get() {
     if (m_Compositor) return *m_Compositor;
-    if (!m_Window) {
-        m_Window = OpenContext(true);
-        if (!m_Window) m_Window = OpenContext(false);
-        if (!m_Window) throw std::runtime_error("Rendering requires OpenGL 4.5. Use a desktop session or install Mesa OSMesa.");
-        m_Initialized = true;
-        glfwMakeContextCurrent(m_Window);
+    if (!gfx::Ready()) {
+        const auto request = gfx::RequestedBackend();
+        if (!m_Device.Open(nullptr, request)) {
+#if defined(__linux__)
+            glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_X11);
+#endif
+            m_Initialized = glfwInit();
+            if (m_Initialized) {
+                glfwDefaultWindowHints();
+                glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+                glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+                m_Window = glfwCreateWindow(32, 32, "Graphite BGFX agent", nullptr, nullptr);
+            }
+            if (!m_Window || !m_Device.Open(m_Window, request))
+                throw std::runtime_error("Could not initialize a BGFX device for the agent.");
+        }
     }
-    if (!gladLoadGL(glfwGetProcAddress) || !GLAD_GL_VERSION_4_5)
-        throw std::runtime_error("Could not load OpenGL 4.5.");
     auto compositor = std::make_unique<core::Compositor>();
-    if (!compositor->Init()) throw std::runtime_error("Could not initialize the compositor.");
+    if (!compositor->Init()) throw std::runtime_error("Could not initialize the BGFX compositor.");
     m_Compositor = std::move(compositor);
     return *m_Compositor;
 }

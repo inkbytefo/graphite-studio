@@ -1,5 +1,6 @@
 #include "core/BrushEngine.h"
 #include "core/Compositor.h"
+#include "gfx/Device.h"
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 #include <algorithm>
@@ -52,24 +53,17 @@ double PeakMiB() {
 }
 struct Context {
     GLFWwindow* window = nullptr;
-    ~Context() { if (window) glfwDestroyWindow(window); glfwTerminate(); }
+    gfx::Device device;
+    ~Context() { device.Shutdown(); if (window) glfwDestroyWindow(window); glfwTerminate(); }
     bool Open() {
-        for (bool nullPlatform : {false, true}) {
-            glfwInitHint(GLFW_PLATFORM, nullPlatform ? GLFW_PLATFORM_NULL : GLFW_ANY_PLATFORM);
-            if (!glfwInit()) continue;
-            glfwDefaultWindowHints();
-            glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-            glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
-            glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 5);
-            glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-            if (nullPlatform) glfwWindowHint(GLFW_CONTEXT_CREATION_API, GLFW_OSMESA_CONTEXT_API);
-            window = glfwCreateWindow(32, 32, "Graphite benchmark context", nullptr, nullptr);
-            if (window) break;
-            glfwTerminate();
-        }
-        if (!window) return false;
-        glfwMakeContextCurrent(window);
-        return gladLoadGL(glfwGetProcAddress) && GLAD_GL_VERSION_4_5;
+#if defined(__linux__)
+        glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_X11);
+#endif
+        if (!glfwInit()) return false;
+        glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+        glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+        window = glfwCreateWindow(32, 32, "Graphite BGFX benchmark", nullptr, nullptr);
+        return window && device.Open(window, gfx::RequestedBackend());
     }
 };
 std::unique_ptr<core::Document> Fixture(Scenario spec) {
@@ -105,38 +99,33 @@ void Report(std::string_view name, std::vector<double> samples) {
     std::cout << name << "_median_ms=" << samples[samples.size() / 2] << '\n'
               << name << "_p95_ms=" << samples[p95] << '\n';
 }
-std::optional<GLint> AvailableVideoKiB(std::string_view renderer) {
-    // Device-wide free dedicated memory; this is not the process's VRAM allocation.
-    if (!GLAD_GL_NVX_gpu_memory_info || renderer.find("llvmpipe") != renderer.npos ||
-        renderer.find("softpipe") != renderer.npos || renderer.find("Software") != renderer.npos) return {};
-    GLint memory = 0;
-    glGetIntegerv(GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX, &memory);
-    return memory;
+std::optional<std::int64_t> AvailableVideoKiB(std::string_view) {
+    const auto* stats = bgfx::getStats();
+    if (stats->gpuMemoryMax <= 0 || stats->gpuMemoryUsed < 0 || stats->gpuMemoryUsed > stats->gpuMemoryMax) return {};
+    return (stats->gpuMemoryMax - stats->gpuMemoryUsed) / 1024;
 }
 int Run(Scenario spec) {
     Context context;
-    if (!context.Open()) { std::cerr << "OpenGL 4.5 Core is required.\n"; return 1; }
-    const auto* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
-    const auto* renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+    if (!context.Open()) { std::cerr << "Could not initialize a BGFX device.\n"; return 1; }
+    const auto renderer = gfx::ActiveBackend();
     std::cout << "scenario=" << spec.name << '\n' << "resolution=" << spec.width << 'x' << spec.height
               << '\n' << "layers=" << spec.layers << '\n' << "samples=" << spec.samples
-              << '\n' << "gl_version=" << (version ? version : "unknown")
-              << '\n' << "renderer=" << (renderer ? renderer : "unknown") << '\n';
+              << '\n' << "renderer=" << renderer << '\n';
     auto doc = Fixture(spec);
     core::Compositor compositor;
     Check(compositor.Init(), "Could not initialize compositor.");
-    const std::string_view rendererName = renderer ? renderer : "";
+    const auto rendererName = renderer;
     const auto before = AvailableVideoKiB(rendererName);
     const auto initial = Measure([&] {
-        Check(compositor.Render(doc->layers) != 0, "Initial composition failed.");
-        glFinish();
+        Check(bool(compositor.Render(doc->layers)), "Initial composition failed.");
+        gfx::Frame();
     });
     std::cout << "first_render_ms=" << initial << '\n';
     core::BrushParams brush;
     brush.size = 48;
     brush.color = {0.92f, 0.32f, 0.19f, 0.75f};
     std::vector<double> strokes, frames, previews, asyncSubmit, asyncReady;
-    std::optional<GLint> minFree = before;
+    std::optional<std::int64_t> minFree = before;
     for (int i = 0; i < spec.samples; ++i) {
         const float x = spec.width * .32f + i * 7, y = spec.height * .44f + i * 4;
         core::BrushEngine painter;
@@ -146,8 +135,8 @@ int Run(Scenario spec) {
             painter.End();
         }));
         frames.push_back(Measure([&] {
-            Check(compositor.Render(doc->layers) != 0, "Brush composition failed.");
-            glFinish();
+            Check(bool(compositor.Render(doc->layers)), "Brush composition failed.");
+            gfx::Frame();
         }));
         core::CompositePreview reference;
         previews.push_back(Measure([&] {

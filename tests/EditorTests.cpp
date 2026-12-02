@@ -10,6 +10,8 @@
 #include <future>
 #include <thread>
 #endif
+#include "gfx/Device.h"
+#include "gfx/Preferences.h"
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 #include <chrono>
@@ -756,6 +758,21 @@ void TestGroupMergeGuardsGpu() {
         compositor.ReadPixels(stack) == expected, "Rasterization retains the external clipping base and exact appearance");
 }
 
+void TestGraphicsPreference() {
+    Temp temp;
+    const auto path = temp.path / "graphics-v1.txt";
+    std::string error;
+    Check(gfx::ReadPreference(path) == gfx::Backend::Auto, "Missing graphics settings use Auto");
+    Check(gfx::StorePreference(path, gfx::Backend::Vulkan, error) &&
+        gfx::ReadPreference(path) == gfx::Backend::Vulkan, "Persist an explicit renderer for next launch");
+    Check(gfx::StorePreference(path, gfx::Backend::OpenGL, error) &&
+        gfx::ReadPreference(path) == gfx::Backend::OpenGL, "Atomic replacement of renderer settings");
+    Check(!gfx::ParseBackend("not-a-backend"), "Reject unknown renderer names");
+    Check(!gfx::StorePreference(temp.path / "missing" / "graphics-v1.txt", gfx::Backend::Auto, error)
+        && !error.empty() && gfx::ReadPreference(path) == gfx::Backend::OpenGL,
+        "Failed write leaves the previous preference intact");
+}
+
 void TestCompositor() {
     Temp temp;
     auto doc = Document::Create("Orientation", 3, 2, {0, 0, 0, 0});
@@ -795,7 +812,6 @@ void TestCompositor() {
     Check(commands::AddMask(*doc), "Add adjustment mask");
     result = compositor.ReadPixels(stack);
     Check(result[0] > 167 && result[12] == 5 && result[7] <= 128, "Leaking mask or adjustment altered alpha");
-    Check(glGetError() == GL_NO_ERROR, "Compositor GL state error");
     Check(compositor.Merge(*doc, true), "Merge visible");
     Check(stack.Count() == 2 && stack.Find(hidden) && !stack.Find(hidden)->props.visible, "Merge lost hidden layer");
     Check(result == compositor.ReadPixels(stack), "Merge visible changed composite");
@@ -1049,7 +1065,7 @@ void TestLiveAgent() {
 }
 #endif
 
-void TestTiledCompositor() {
+void TestTiledCompositor(const std::filesystem::path& signature = {}) {
     constexpr int width = 67, height = 45, edge = 16;
     auto doc = Document::Create("Tile parity", width, height, {27, 36, 62, 182});
     auto& stack = doc->layers;
@@ -1101,6 +1117,14 @@ void TestTiledCompositor() {
     Compositor tiled(Compositor::DefaultScratchLimit, edge);
     Check(reference.Init() && tiled.Init(), "Initialize one-tile reference and tiled compositor");
     const auto expected = reference.ReadPixels(stack);
+    if (!signature.empty()) {
+        Check(!expected.empty(), "Render cross-backend fixture");
+        std::ofstream out(signature, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(expected.data()), static_cast<std::streamsize>(expected.size()));
+        out.close();
+        Check(bool(out), "Write cross-backend fixture pixels");
+        return;
+    }
     Check(!expected.empty() && tiled.ReadPixels(stack) == expected, "Nested masks/clipping/offset/affine parity across edge tiles");
 
     constexpr auto fullBytes = std::size_t(width) * height * 4;
@@ -1111,10 +1135,8 @@ void TestTiledCompositor() {
     const LayerTransformPreview draft{baseId, 23, -11, {.8f, -1.21f, -33.0f, 30.0f, 16.0f}};
     const auto readDraft = [&](Compositor& compositor) {
         const auto texture = compositor.Render(stack, &draft);
-        Check(texture != 0, "Render non-destructive tiled affine preview");
-        Bytes pixels(fullBytes);
-        glGetTextureImage(texture, 0, GL_RGBA, GL_UNSIGNED_BYTE, static_cast<GLsizei>(pixels.size()), pixels.data());
-        return pixels;
+        Check(bool(texture), "Render non-destructive tiled affine preview");
+        return compositor.ReadRendered(texture, width, height);
     };
     const auto expectedDraft = readDraft(reference);
     Check(expectedDraft != expected && readDraft(tiled) == expectedDraft, "Pending affine preview remains seam-free");
@@ -1128,7 +1150,7 @@ void TestTiledCompositor() {
     Check(tiledSmall.width == referenceSmall.width && tiledSmall.height == referenceSmall.height &&
         tiledSmall.pixels == referenceSmall.pixels, "Linear downscale is byte-identical from stitched output");
     Check(tiled.BeginAsyncPreview(stack, 100), "Queue cropped stitched readback");
-    glFinish();
+    gfx::Frame();
     const auto pbo = tiled.PollAsyncPreview();
     Check(pbo && pbo->pixels == cropped.pixels, "Stitched output supports asynchronous readback");
 
@@ -1180,7 +1202,7 @@ void TestCompositorScratchBudget() {
     Check(grouped->history.CurrentRevision() == revision && grouped->layers.Capture().layers == range.layers,
         "Budget failure must not mutate layer data or history");
     auto flat = Document::Create("Budget flat", 8, 8, color);
-    Check(bounded.Render(flat->layers) != 0 && bounded.Error().empty(), "Obsolete scratch must be reclaimed");
+    Check(bool(bounded.Render(flat->layers)) && bounded.Error().empty(), "Obsolete scratch must be reclaimed");
     Check(bounded.ScratchBytes() == 8 * 8 * 8, "Count root ping-pong allocation");
     const auto preview = bounded.ReadPreview(flat->layers, 4);
     Check(preview.width == 4 && preview.pixels[0] == color[0] &&
@@ -1197,16 +1219,16 @@ void TestAsyncCompositePreview() {
     Check(compositor.BeginAsyncPreview(doc->layers, 4) && compositor.AsyncPreviewPending(),
         "Queue cropped scale readback");
     const auto queued = std::chrono::steady_clock::now();
-    Check(!compositor.BeginAsyncPreview(doc->layers, 4), "One PBO preview in flight");
-    glFinish();
+    Check(!compositor.BeginAsyncPreview(doc->layers, 4), "One BGFX preview in flight");
+    gfx::Frame();
     auto result = compositor.PollAsyncPreview();
     const auto finished = std::chrono::steady_clock::now();
     Check(result && result->width == synchronous.width && result->height == synchronous.height &&
         result->pixels == synchronous.pixels, "Async previews match synchronous cropped scaling");
-    Check(!compositor.AsyncPreviewPending(), "PBO released after readback");
+    Check(!compositor.AsyncPreviewPending(), "Staging texture released after readback");
     Check(compositor.BeginAsyncPreview(doc->layers, 12), "Queue natural-size readback");
     compositor.CancelAsyncPreview();
-    glFinish();
+    gfx::Frame();
     Check(!compositor.PollAsyncPreview() && !compositor.AsyncPreviewPending(), "Discard pending data safely");
     std::cout << "Async preview queue "
         << std::chrono::duration_cast<std::chrono::microseconds>(queued - start).count() << " us, total "
@@ -1216,15 +1238,15 @@ void TestAsyncCompositePreview() {
 void MeasureCompositeTiles() {
     constexpr std::array<unsigned char, 4> color{28, 106, 193, 255};
     constexpr std::array sizes{std::pair{3840, 2160}, std::pair{7680, 4320}};
-    std::cout << "Renderer: " << reinterpret_cast<const char*>(glGetString(GL_RENDERER)) << '\n';
+    std::cout << "Renderer: " << gfx::ActiveBackend() << '\n';
     for (const auto [width, height] : sizes) {
         auto doc = Document::Create("Tile scaling probe", width, height, color);
         Check(doc && commands::GroupSelection(*doc) && commands::GroupSelection(*doc), "Create UHD tile fixture");
         Compositor tiled;
         Check(tiled.Init(), "Create UHD tile compositor");
         const auto start = std::chrono::steady_clock::now();
-        Check(tiled.Render(doc->layers), "Render UHD fixture");
-        glFinish();
+        Check(bool(tiled.Render(doc->layers)), "Render UHD fixture");
+        gfx::Frame();
         const auto done = std::chrono::steady_clock::now();
         Check(tiled.Sample(doc->layers, width - 1, height - 1) == color, "UHD last pixel");
         std::cout << width << 'x' << height << " scratch_bytes=" << tiled.ScratchBytes()
@@ -1233,31 +1255,28 @@ void MeasureCompositeTiles() {
     }
 }
 
-int GpuTests(bool measureTiles = false) {
-    if (!glfwInit()) {
-        glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_NULL);
-        if (!glfwInit()) return 77;
-    }
+int GpuTests(bool measureTiles = false, const std::filesystem::path& signature = {}) {
+#if defined(__linux__)
+    glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_X11);
+#endif
+    if (!glfwInit()) return 77;
     glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 5);
-    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-    if (glfwGetPlatform() == GLFW_PLATFORM_NULL)
-        glfwWindowHint(GLFW_CONTEXT_CREATION_API, GLFW_OSMESA_CONTEXT_API);
-    auto* window = glfwCreateWindow(32, 32, "Graphite GPU tests", nullptr, nullptr);
-    if (!window) {
-        const char* error = nullptr;
-        glfwGetError(&error);
-        std::cerr << "OpenGL context unavailable: " << (error ? error : "unknown") << '\n';
-        glfwTerminate();
-        return 77;
-    }
-    glfwMakeContextCurrent(window);
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+    auto* window = glfwCreateWindow(32, 32, "Graphite BGFX tests", nullptr, nullptr);
     struct GLFWCleanup {
         GLFWwindow* window;
-        ~GLFWCleanup() { glfwDestroyWindow(window); glfwTerminate(); }
+        ~GLFWCleanup() { if (window) glfwDestroyWindow(window); glfwTerminate(); }
     } cleanup{window};
-    Check(gladLoadGL(glfwGetProcAddress) != 0, "Load OpenGL");
+    gfx::Device device;
+    if (!window || !device.Open(window, gfx::RequestedBackend())) {
+        std::cerr << "Could not open requested BGFX test device.\n";
+        return 77;
+    }
+    std::cout << "BGFX backend: " << gfx::ActiveBackend() << '\n';
+    if (!signature.empty()) {
+        TestTiledCompositor(signature);
+        return 0;
+    }
     if (measureTiles) {
         MeasureCompositeTiles();
         return 0;
@@ -1284,8 +1303,10 @@ int GpuTests(bool measureTiles = false) {
 
 int main(int argc, char** argv) {
     try {
+        if (argc == 3 && std::string_view(argv[1]) == "--gpu-parity") return GpuTests(false, argv[2]);
         if (argc > 1 && std::string_view(argv[1]) == "--gpu") return GpuTests();
         if (argc > 1 && std::string_view(argv[1]) == "--tile-metrics") return GpuTests(true);
+        TestGraphicsPreference();
         TestCanvasCrop();
         TestSelectionComposition();
         TestSnapshotTransfer();

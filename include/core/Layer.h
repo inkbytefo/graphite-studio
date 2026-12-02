@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/GLWrappers.h"
+#include "gfx/Texture.h"
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -34,17 +34,16 @@ public:
     int Channels() const { return m_Channels; }
     void Changed(Rect bounds);
     bool HasCoverage() const;
-    GLuint Texture() const;
+    gfx::TextureView Texture() const;
     RasterSnapshot Capture() const;
     void Restore(const RasterSnapshot& snapshot);
 
 private:
     Rect TileBounds(int index) const;
-    void Upload(Rect bounds) const;
 
     int m_Width, m_Height, m_Channels, m_Columns, m_Rows;
     Bytes m_Pixels;
-    mutable GLTexture m_Texture;
+    mutable gfx::Texture m_Texture;
     mutable Rect m_UploadDirty;
     mutable std::vector<bool> m_HistoryDirty;
     mutable std::vector<std::int8_t> m_TileCoverage;

@@ -2,7 +2,7 @@
 
 ## Derleme
 
-C++20 derleyicisi, CMake 3.20+, Git, Python 3 ve Python ortamında Jinja2 gerekir. Grafik sürücüsü OpenGL 4.5 Core sağlamalıdır. Windows’ta Visual Studio C++ masaüstü araçları kullanılabilir. Linux’ta GLFW için masaüstü geliştirme başlıkları gerekir. Debian ve Ubuntu’da X11 derlemesi için `libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev` paketleriyle `-DGLFW_BUILD_WAYLAND=OFF` kullanın.
+C++20 derleyicisi, CMake 3.21+, Git ve testler için Python 3 gerekir. Grafik motoru BGFX’tir. Windows’ta Visual Studio C++ masaüstü araçları kullanılabilir. Linux’ta GLFW için masaüstü geliştirme başlıkları gerekir. Debian ve Ubuntu’da X11 derlemesi için `libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev libglx-dev` paketleriyle `-DGLFW_BUILD_WAYLAND=OFF` kullanın.
 
 ```sh
 python3 -m pip install Jinja2
@@ -11,7 +11,7 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-Linux’ta `./build/GraphiteStudio` ile çalıştırın. Visual Studio jeneratörü kullanıldığında uygulama `build/Release/GraphiteStudio.exe` yoluna çıkar. Windows kaynak dosyaları UTF-8 olarak derlenir. GPU testi çalışan bir OpenGL 4.5 bağlamı gerektirir.
+Linux’ta `./build/GraphiteStudio` ile çalıştırın. Visual Studio jeneratörü kullanıldığında uygulama `build/Release/GraphiteStudio.exe` yoluna çıkar. Windows kaynak dosyaları UTF-8 olarak derlenir. Linux GPU testleri BGFX OpenGL ve Vulkan’ı ayrı çalıştırır.
 
 Açılış ekranından yumuşak bir geçişle editöre geçilir. Esc açılışı atlar. Bir dosya ile başlatırsanız belge doğrudan açılır. Boş açılışta yeni belge oluşturabilir, dosya açabilir veya son üç belgeden birini önizlemesiyle seçebilirsiniz.
 
@@ -87,7 +87,7 @@ Seçim araç şeridinde **Marquee → Rectangle / Ellipse** ve **Lasso → Freeh
 
 ### Linux CI ile aynı doğrulama
 
-GitHub'daki **Linux · Release · Mesa OpenGL 4.5** işinin derleme ve test kapıları yerelde de aynıdır. Yukarıdaki derleme bağımlılıklarına `ninja-build`, `libgl1-mesa-dri`, `mesa-utils`, `xvfb` ve `xauth` ekleyin. CTest JUnit raporu için CI çalıştırıcısında CMake 3.21 veya üstü gerekir (uygulamanın CMake 3.20 derleme desteği değişmez).
+GitHub'daki **Linux · Release · BGFX OpenGL and Vulkan** işinin derleme ve test kapıları yerelde de aynıdır. Yukarıdaki derleme bağımlılıklarına `ninja-build`, `libgl1-mesa-dri`, `mesa-vulkan-drivers`, `mesa-utils`, `xvfb` ve `xauth` ekleyin. CTest JUnit raporu için CI çalıştırıcısında CMake 3.21 veya üstü gerekir.
 
 ```sh
 python -m pip install --requirement ci/requirements.txt
@@ -95,4 +95,4 @@ bash ci/linux.sh build
 bash ci/linux.sh test
 ```
 
-Test komutu bir ekran yoksa Xvfb açar; mevcut bir X11 ekranı varsa onu kullanır. Mesa llvmpipe kullanılır. Çekirdek, belge bütünlüğü, OpenGL, erişilebilirlik ayarları ve iki ajan protokol testi açıkça beklenir. Eksik veya atlanan test başarı sayılmaz.
+Test komutu bir ekran yoksa Xvfb açar; mevcut bir X11 ekranı varsa onu kullanır. Mesa llvmpipe ve lavapipe kullanılabilir. Çekirdek, belge bütünlüğü, BGFX OpenGL/Vulkan, erişilebilirlik ayarları ve iki ajan protokol testi açıkça beklenir. Eksik veya atlanan test başarı sayılmaz.

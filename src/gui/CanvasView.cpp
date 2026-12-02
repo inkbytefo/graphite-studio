@@ -430,7 +430,7 @@ void CanvasView::DrawImage(ImDrawList* draw) {
     draw->AddRectFilled({top.x - 1, top.y - 1}, {bottom.x + 4, bottom.y + 5}, IM_COL32(0, 0, 0, 100));
     Checkerboard(draw, top, bottom);
     if (const auto texture = m_Compositor.Render(stack, m_Transform ? &*m_Transform : nullptr))
-        draw->AddImage(static_cast<ImTextureID>(texture), top, bottom,
+        draw->AddImage(static_cast<ImTextureID>(texture.UiId()), top, bottom,
             {float(x) / stack.Width(), float(y) / stack.Height()},
             {float(x + w) / stack.Width(), float(y + h) / stack.Height()});
     else {

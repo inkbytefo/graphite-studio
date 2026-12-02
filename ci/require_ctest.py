@@ -6,13 +6,16 @@ REQUIRED = {
     "editor-accessibility-settings",
     "editor-x11-tablet-adapter",
     "editor-core",
-    "editor-opengl",
+    "editor-bgfx-opengl",
+    "editor-bgfx-vulkan",
+    "graphics-bgfx-only",
+    "graphics-bgfx-cross-backend",
     "project-integrity",
     "recovery-worker",
     "agent-protocol",
     "agent-contract",
     "agent-output-jobs",
-    "agent-output-jobs-opengl",
+    "agent-output-jobs-bgfx",
 }
 
 

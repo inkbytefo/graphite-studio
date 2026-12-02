@@ -4,6 +4,7 @@
 #include <memory>
 
 struct GLFWwindow;
+namespace gfx { class Device; class ImGuiRenderer; }
 namespace gui { class BrandAssets; class Workspace; }
 
 namespace core {
@@ -25,9 +26,12 @@ private:
     GLFWwindow* m_Window = nullptr;
     std::unique_ptr<gui::Workspace> m_Workspace;
     std::unique_ptr<gui::BrandAssets> m_Brand;
+    std::unique_ptr<gfx::Device> m_Device;
+    std::unique_ptr<gfx::ImGuiRenderer> m_Renderer;
+    int m_Width = 0, m_Height = 0;
     double m_StartupBegan = 0;
     std::string m_IniPath;
-    bool m_Glfw = false, m_ImGui = false, m_Platform = false, m_Renderer = false;
+    bool m_Glfw = false, m_ImGui = false, m_Platform = false;
 };
 
 } // namespace core

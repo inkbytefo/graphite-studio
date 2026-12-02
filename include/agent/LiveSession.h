@@ -7,7 +7,7 @@ namespace agent {
 class LiveSession {
 public:
     struct ReviewImage {
-        GLuint texture = 0;
+        std::uint64_t texture = 0;
         int width = 0, height = 0;
     };
     struct Review {

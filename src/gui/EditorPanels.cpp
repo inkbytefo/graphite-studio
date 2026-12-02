@@ -33,7 +33,7 @@ void Thumb(const core::Raster* raster, bool selected, const char* id, const char
         draw->AddRectFilled(p, midpoint, IM_COL32(161, 153, 140, 255));
         draw->AddRectFilled(midpoint, q, IM_COL32(161, 153, 140, 255));
         if (raster->Channels() != 4 || raster->HasCoverage())
-            draw->AddImage(static_cast<ImTextureID>(raster->Texture()), p, q);
+            draw->AddImage(static_cast<ImTextureID>(raster->Texture().UiId()), p, q);
     } else {
         draw->AddCircle({(p.x + q.x) * 0.5f, (p.y + q.y) * 0.5f}, 7, ImGui::GetColorU32(Gold), 24, 1.5f);
         draw->AddLine({(p.x + q.x) * 0.5f, p.y + 4}, {(p.x + q.x) * 0.5f, q.y - 4}, ImGui::GetColorU32(Gold));

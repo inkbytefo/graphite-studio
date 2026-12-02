@@ -1,6 +1,6 @@
 # Graphite Studio editör mimarisi
 
-`core::Application` GLFW penceresini ve OpenGL/ImGui yaşam döngüsünü yönetir. `gui::Workspace` belge sekmelerini, menüleri, komut aramasını, panel yerleşimini ve dosya diyaloglarını yönetir. `gui::CanvasView` piksel koordinatlarını, kamera görünümünü ve tuval hareketlerini işler. Çekirdek kütüphane Dear ImGui, pencere ve platform girişinden bağımsız test edilebilir.
+`core::Application` GLFW penceresini ve BGFX/ImGui yaşam döngüsünü yönetir. `gui::Workspace` belge sekmelerini, menüleri, komut aramasını, panel yerleşimini ve dosya diyaloglarını yönetir. `gui::CanvasView` piksel koordinatlarını, kamera görünümünü ve tuval hareketlerini işler. Çekirdek belge ve düzenleme testleri BGFX cihazı kurmadan çalışır; masaüstü ve ajan aynı kompozitör ve GPU kaynak sahipliğini kullanır.
 
 ```mermaid
 flowchart TD
@@ -10,16 +10,16 @@ flowchart TD
     V --> B["Fırça ve seçim"]
     B --> D
     D --> H["Katman geçmişi"]
-    D --> G["OpenGL kompozit"]
+    D --> G["BGFX kompozit"]
     G --> V
     G --> E["Görüntü exportu"]
 ```
 
 - `Document` tuval ölçüsünü, katman yığınını, geçici seçimi, kayıt yolunu ve geçmiş revizyonunu tutar. Sekme değiştirildiğinde her belgenin zoom ve pan durumu saklanır.
 - `LayerStack` katmanları alttan üste sıralar. Kalıcı oturum kimliği panel yeniden sıralaması ve geçmişten geri dönüşte katmanı bulur. Seçili katman ve piksel/maske hedefi belgeye aittir.
-- `Raster` CPU piksellerini ve gerektiğinde oluşturulan OpenGL dokusunu tutar. GPU’ya değiştirilmiş alanı yükler. Geçmiş için 64 × 64 değişmez piksel bloklarını paylaşır.
+- `Raster` CPU piksellerini ve gerektiğinde oluşturulan BGFX kaynak dokusunu tutar. GPU’ya değiştirilmiş alanı yükler. Geçmiş için 64 × 64 değişmez piksel bloklarını paylaşır.
 - `HistoryManager` değişmeyen rasterleri ve blokları tekrar kullanır. Her belge 50 durum ve 256 MiB blok depolama ile sınırlanır. Tek durumda katmanlar için de 256 MiB ham raster sınırı vardır. Devam eden fare sürüklemelerini fırça veya özellik işlemi bitince tek geçmiş kaydı temsil eder.
-- `Compositor` görünür katmanları maske, ofset, opaklık ve karışım durumuna göre iki OpenGL hedefi arasında işler. Belge revizyonu değişene kadar son kompoziti kullanır. Dışa aktarma en güncel revizyonu işler.
+- `Compositor` görünür katmanları maske, ofset, opaklık ve karışım durumuna göre iki BGFX render hedefi arasında işler. Belge revizyonu değişene kadar son kompoziti kullanır. Dışa aktarma en güncel revizyonu işler.
 - Menüler ve panel düğmeleri belgeyi yapısal olarak değiştiren komutları bir sonraki kareye kuyruklar. Böylece ImGui’nin çizeceği minyatür veya tuval dokusu aynı kare içinde yok edilmez.
 
 ## Proje biçimi

@@ -1,4 +1,4 @@
-"""Standalone JSONL/MCP job lifecycle checks; run --gpu with OpenGL 4.5."""
+"""Standalone JSONL/MCP job lifecycle checks; run --gpu with BGFX."""
 
 import argparse
 import json

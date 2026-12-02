@@ -507,6 +507,10 @@ void Workspace::RenderMenu(GLFWwindow* window) {
             ImGui::MenuItem("History", nullptr, &m_Docks.history);
             ImGui::MenuItem("Color", nullptr, &m_Docks.color);
             ImGui::Separator();
+            if (AccessibleMenuItem("Graphics settings…", nullptr, false, true)) {
+                m_DraftGraphics = m_PreferredGraphics;
+                m_ShowGraphics = true;
+            }
             ImGui::MenuItem("Icon library", nullptr, &m_ShowIconLibrary);
             RenderPanelFocusMenu();
             if (ImGui::BeginMenu("Window")) {
@@ -642,6 +646,7 @@ void Workspace::Render(GLFWwindow* window) {
 #endif
     RenderDialogs();
     RenderAccessibility();
+    RenderGraphicsSettings();
     m_Brand.RenderLibrary(m_ShowIconLibrary);
 }
 

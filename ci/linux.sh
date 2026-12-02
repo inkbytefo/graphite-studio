@@ -17,7 +17,7 @@ case "$phase" in
         python_path="$(command -v python)"
         cmake -S "$root" -B "$build_dir" -G Ninja "$@" \
             -DCMAKE_BUILD_TYPE=Release -DGLFW_BUILD_WAYLAND=OFF \
-            -DBUILD_TESTING=ON -DGRAPHITE_BUILD_AGENT=ON -DGRAPHITE_REQUIRE_OPENGL_TESTS=ON \
+            -DBUILD_TESTING=ON -DGRAPHITE_BUILD_AGENT=ON -DGRAPHITE_REQUIRE_BGFX_TESTS=ON \
             "-DPython_EXECUTABLE=$python_path" "-DPython3_EXECUTABLE=$python_path"
         cmake --build "$build_dir" --parallel 2
         ;;

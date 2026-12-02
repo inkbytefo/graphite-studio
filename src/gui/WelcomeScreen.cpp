@@ -41,7 +41,7 @@ bool RecentCard(const RecentProject& project, ImVec2 size) {
         const ImVec2 extent{project.width * scale, project.height * scale};
         const ImVec2 start{(imageStart.x + imageEnd.x - extent.x) * .5f,
                            (imageStart.y + imageEnd.y - extent.y) * .5f};
-        draw->AddImage(static_cast<ImTextureID>(project.thumbnail->Texture()), start,
+        draw->AddImage(static_cast<ImTextureID>(project.thumbnail->Texture().UiId()), start,
             {start.x + extent.x, start.y + extent.y});
     } else {
         draw->AddText({a.x + 13, a.y + 12}, tokens::SecondaryText, "Preview unavailable");

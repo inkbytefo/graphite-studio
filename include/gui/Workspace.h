@@ -5,6 +5,7 @@
 #include "gui/CanvasView.h"
 #include "gui/TabletInput.h"
 #include "gui/Accessibility.h"
+#include "gfx/Preferences.h"
 #include "gui/DocumentPresets.h"
 #include "gui/RecentProjects.h"
 #ifdef GRAPHITE_LIVE_AGENT
@@ -30,6 +31,7 @@ public:
     bool Init(GLFWwindow* window) { m_Tablet.Init(window); return m_Canvas.Init(); }
     void LoadRecentProjects(std::filesystem::path file) { m_Recent.Load(std::move(file)); }
     void BeginPointerFrame() { m_Tablet.BeginFrame(); }
+    void SetGraphicsPreferences(std::filesystem::path path, gfx::Backend preferred, bool recovered, bool overridden);
     void LoadAccessibility(std::filesystem::path file);
     void Tick();
     void Render(GLFWwindow* window);
@@ -106,6 +108,7 @@ private:
     void Execute(Action action);
     void RenderShortcuts();
     void RenderAccessibility();
+    void RenderGraphicsSettings();
     void RenderPanelFocusMenu();
     void CyclePanelFocus();
     void ApplyAccessibility();
@@ -161,6 +164,11 @@ private:
 
     TabletInput m_Tablet;
     CanvasView m_Canvas;
+    std::filesystem::path m_GraphicsFile;
+    gfx::Backend m_PreferredGraphics = gfx::Backend::Auto;
+    gfx::Backend m_DraftGraphics = gfx::Backend::Auto;
+    bool m_GraphicsRecovered = false, m_GraphicsOverridden = false, m_ShowGraphics = false;
+    std::string m_GraphicsError;
     AccessibilitySettings m_Accessibility, m_AccessibilityDraft;
     std::optional<ImGuiStyle> m_UnscaledStyle;
     std::filesystem::path m_AccessibilityFile;
@@ -240,7 +248,7 @@ private:
     std::optional<std::pair<std::uint64_t, int>> m_PrintJob;
     struct UngroupPreview {
         std::uint64_t tab = 0, group = 0, revision = 0;
-        core::GLTexture before, after;
+        gfx::Texture before, after;
         int width = 0, height = 0;
     };
     struct UngroupJob {
