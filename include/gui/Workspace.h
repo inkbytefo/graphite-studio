@@ -3,6 +3,7 @@
 
 #include "gui/CanvasView.h"
 #include "gui/TabletInput.h"
+#include "gui/Accessibility.h"
 #include "gui/DocumentPresets.h"
 #include "gui/RecentProjects.h"
 #ifdef GRAPHITE_LIVE_AGENT
@@ -12,6 +13,7 @@
 #include <optional>
 #include <span>
 #include <utility>
+#include <vector>
 
 struct GLFWwindow;
 
@@ -25,6 +27,7 @@ public:
     bool Init(GLFWwindow* window) { m_Tablet.Init(window); return m_Canvas.Init(); }
     void LoadRecentProjects(std::filesystem::path file) { m_Recent.Load(std::move(file)); }
     void BeginPointerFrame() { m_Tablet.BeginFrame(); }
+    void LoadAccessibility(std::filesystem::path file);
     void Tick();
     void Render(GLFWwindow* window);
     void QueueOpen(const std::filesystem::path& path);
@@ -41,7 +44,7 @@ private:
         Undo, Redo, Crop, ResetCrop, SelectAll, Deselect, ColorRange, Feather, InvertSelection, ExpandSelection, ContractSelection, ClearPixels,
         RasterLayer, Adjustment, Levels, Curves, HueSaturation, BlackWhite, TransformLayer, Duplicate, Delete, MergeDown, MergeVisible, Up, Down,
         AddMask, InvertMask, RemoveMask, NewGroup, GroupLayers, Ungroup, RasterizeGroup, Clip, Unclip, MoveOut,
-        Fit, Actual, ZoomIn, ZoomOut, PixelGrid, Focus, ResetLayout, Palette
+        Fit, Actual, ZoomIn, ZoomOut, PixelGrid, Focus, ResetLayout, Palette, Accessibility
     };
     enum class Group { File, Edit, Select, Layer, View, Workspace };
     enum class PathMode { Open, Save, Export };
@@ -81,6 +84,17 @@ private:
     bool Enabled(Action action) const;
     void Execute(Action action);
     void RenderShortcuts();
+    void RenderAccessibility();
+    void RenderPanelFocusMenu();
+    void CyclePanelFocus();
+    void ApplyAccessibility();
+    bool SaveAccessibility(const AccessibilitySettings& settings);
+    std::vector<AccessibilityBinding> AccessibilityBindings() const;
+    ImGuiKeyChord EffectiveChord(const Command& command) const;
+    std::string ShortcutLabel(const Command& command) const;
+    std::string ActionShortcutLabel(Action action) const;
+    ImGuiKeyChord EffectiveToolChord(std::string_view name, ImGuiKeyChord fallback) const;
+    std::string ToolShortcutLabel(std::string_view name, ImGuiKeyChord fallback) const;
     void RenderMenu(GLFWwindow* window);
     void RenderOptions();
     void RenderCanvas(ImVec2 size);
@@ -121,6 +135,15 @@ private:
 
     TabletInput m_Tablet;
     CanvasView m_Canvas;
+    AccessibilitySettings m_Accessibility, m_AccessibilityDraft;
+    std::optional<ImGuiStyle> m_UnscaledStyle;
+    std::filesystem::path m_AccessibilityFile;
+    std::array<char, 96> m_AccessibilityChordText{};
+    std::string m_AccessibilityError, m_AccessibilitySelected;
+    bool m_ShowAccessibility = false;
+    int m_AppliedAccessibilityScale = 0;
+    std::size_t m_PanelFocusIndex = 0;
+    std::optional<std::size_t> m_PendingPanelFocus;
     struct RecoveryFile {
         std::filesystem::path path;
         std::filesystem::file_time_type date;

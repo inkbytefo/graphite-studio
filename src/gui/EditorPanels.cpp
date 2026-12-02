@@ -20,7 +20,7 @@ void EmptyPanel() {
 void Thumb(const core::Raster* raster, bool selected, const char* id, const char* tooltip, bool& clicked) {
     const auto* style = &ImGui::GetStyle();
     const ImVec2 size{36, 29};
-    clicked = ImGui::Button(id, size);
+    clicked = NamedIconButton(id, size);
     ImGui::SetItemTooltip("%s", tooltip);
     const auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
     if (!ImGui::IsItemVisible()) return;
@@ -79,6 +79,13 @@ void Workspace::RenderLayers() {
     }
     auto& stack = doc->layers;
     ImGui::BeginDisabled(m_Canvas.Busy());
+    const auto& style = ImGui::GetStyle();
+    const auto buttonWidth = [&](const char* label) { return ImGui::CalcTextSize(label).x + 2 * style.FramePadding.x; };
+    const auto sameLineIfFits = [&](const char* next) {
+        const float contentRight = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+        if (ImGui::GetItemRectMax().x + style.ItemSpacing.x + buttonWidth(next) <= contentRight)
+            ImGui::SameLine();
+    };
     const auto actionButton = [&](const char* text, Action action, const char* detail) {
         ImGui::BeginDisabled(!Enabled(action));
         if (ImGui::Button(text)) Queue(action);
@@ -87,14 +94,16 @@ void Workspace::RenderLayers() {
             auto error = core::LayerTreeError::None;
             if (layer && action == Action::Delete) error = stack.ValidateDelete(layer->id);
             if (layer && action == Action::Duplicate) error = stack.ValidateDuplicate(layer->id);
-            ImGui::SetTooltip("%s", error == core::LayerTreeError::None ? detail : core::LayerTreeMessage(error));
+            if (error != core::LayerTreeError::None) ImGui::SetTooltip("%s", core::LayerTreeMessage(error));
+            else if (const auto key = ActionShortcutLabel(action); !key.empty()) ImGui::SetTooltip("%s (%s)", detail, key.c_str());
+            else ImGui::SetTooltip("%s", detail);
         }
         ImGui::EndDisabled();
     };
-    actionButton("+ Layer", Action::RasterLayer, "New raster layer (Ctrl+Shift+N)");
-    ImGui::SameLine();
+    actionButton("+ Layer", Action::RasterLayer, "New raster layer");
+    sameLineIfFits("+ Mask");
     actionButton("+ Mask", Action::AddMask, "Add editable layer mask");
-    ImGui::SameLine();
+    sameLineIfFits("+ Tone");
     if (ImGui::Button("+ Tone")) ImGui::OpenPopup("##Adjustments");
     if (ImGui::BeginPopup("##Adjustments")) {
         if (ImGui::MenuItem("Brightness / Contrast", nullptr, false, Enabled(Action::Adjustment))) Queue(Action::Adjustment);
@@ -105,11 +114,23 @@ void Workspace::RenderLayers() {
         ImGui::EndPopup();
     }
 
-    ImGui::SameLine();
+    sameLineIfFits("+ Group");
     actionButton("+ Group", Action::NewGroup, "Create a layer group");
     if (stack.MultiSelected().size() > 1) ImGui::TextDisabled("%zu layers selected", stack.MultiSelected().size());
     ImGui::Separator();
-    const float height = std::max(38.0f, ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() - 7);
+    int footerRows = 1;
+    float rowWidth = 0;
+    const float availableWidth = ImGui::GetContentRegionAvail().x;
+    for (const auto* label : {"Up", "Down", "Duplicate", "Delete"}) {
+        const auto width = buttonWidth(label);
+        if (rowWidth > 0 && rowWidth + style.ItemSpacing.x + width > availableWidth) {
+            ++footerRows;
+            rowWidth = 0;
+        }
+        rowWidth += (rowWidth > 0 ? style.ItemSpacing.x : 0) + width;
+    }
+    const float height = std::max(38.0f, ImGui::GetContentRegionAvail().y -
+        footerRows * ImGui::GetFrameHeightWithSpacing() - 7);
     ImGui::BeginChild("##LayerRows", {0, height});
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {5, 6});
     std::vector<int> rows;
@@ -138,7 +159,7 @@ void Workspace::RenderLayers() {
             ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetCursorScreenPos(),
                 {ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x, ImGui::GetCursorScreenPos().y + 30},
                 ImGui::GetColorU32(ImGuiCol_Header), 3);
-        if (ImGui::Button("##Visibility", {23, 29})) {
+        if (NamedIconButton(layer.props.visible ? "Hide layer###Visibility" : "Show layer###Visibility", {23, 29})) {
             FinishProperty();
             auto props = layer.props;
             props.visible = !props.visible;
@@ -157,7 +178,7 @@ void Workspace::RenderLayers() {
             }
             ImGui::SetItemTooltip("%s", collapsed ? "Expand group" : "Collapse group");
         } else {
-            Thumb(layer.image.get(), primary && !stack.EditingMask(), "##Pixels",
+            Thumb(layer.image.get(), primary && !stack.EditingMask(), layer.image ? "Edit layer pixels###Pixels" : "Edit adjustment###Pixels",
                 layer.image ? "Edit layer pixels" : "Edit adjustment", thumb);
             if (thumb) {
                 FinishProperty();
@@ -166,14 +187,14 @@ void Workspace::RenderLayers() {
         }
         ImGui::SameLine();
         if (layer.mask) {
-            Thumb(layer.mask.get(), primary && stack.EditingMask(), "##Mask", "Edit layer mask", thumb);
+            Thumb(layer.mask.get(), primary && stack.EditingMask(), "Edit layer mask###Mask", "Edit layer mask", thumb);
             if (thumb) {
                 FinishProperty();
                 stack.Select(layer.id, true);
             }
             ImGui::SameLine();
         }
-        if (ImGui::Button("##Lock", {21, 29})) {
+        if (NamedIconButton(layer.props.locked ? "Unlock layer###Lock" : "Lock layer###Lock", {21, 29})) {
             FinishProperty();
             auto props = layer.props;
             props.locked = !props.locked;
@@ -183,8 +204,13 @@ void Workspace::RenderLayers() {
             ImGui::GetColorU32(layer.props.locked ? Gold : Muted));
         ImGui::SetItemTooltip("%s", layer.props.locked ? "Unlock layer" : "Lock layer");
         ImGui::SameLine();
-        const auto item = "##Row";
-        if (ImGui::Selectable(item, selected, ImGuiSelectableFlags_AllowDoubleClick, {0, 29})) {
+        auto item = layer.props.name;
+        std::ranges::replace(item, '#', ' ');
+        item += "###Row";
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0, 0, 0, 0));
+        const bool selectedRow = ImGui::Selectable(item.c_str(), selected, ImGuiSelectableFlags_AllowDoubleClick, {0, 29});
+        ImGui::PopStyleColor();
+        if (selectedRow) {
             FinishProperty();
             const auto& io = ImGui::GetIO();
             if (io.KeyShift && stack.Selected()) {
@@ -282,7 +308,9 @@ void Workspace::RenderLayers() {
                     command.action != Action::MergeDown && command.action != Action::GroupLayers &&
                     command.action != Action::Ungroup && command.action != Action::RasterizeGroup && command.action != Action::Clip &&
                     command.action != Action::Unclip && command.action != Action::MoveOut) continue;
-                if (ImGui::MenuItem(command.text, command.shortcut, false, Enabled(command.action))) Queue(command.action);
+                const auto shortcut = ShortcutLabel(command);
+                if (ImGui::MenuItem(command.text, shortcut.empty() ? nullptr : shortcut.c_str(), false, Enabled(command.action)))
+                    Queue(command.action);
             }
         }
         if (context) ImGui::EndPopup();
@@ -313,12 +341,12 @@ void Workspace::RenderLayers() {
     }
     ImGui::Separator();
     actionButton("Up", Action::Up, "Move layer up");
-    ImGui::SameLine();
+    sameLineIfFits("Down");
     actionButton("Down", Action::Down, "Move layer down");
-    ImGui::SameLine();
-    actionButton("Duplicate", Action::Duplicate, "Duplicate the active layer and its descendants (Ctrl+J)");
-    ImGui::SameLine();
-    actionButton("Delete", Action::Delete, "Delete the active layer and its descendants (Ctrl+Delete)");
+    sameLineIfFits("Duplicate");
+    actionButton("Duplicate", Action::Duplicate, "Duplicate the active layer and its descendants");
+    sameLineIfFits("Delete");
+    actionButton("Delete", Action::Delete, "Delete the active layer and its descendants");
     ImGui::EndDisabled();
     ImGui::End();
 }

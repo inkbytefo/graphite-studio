@@ -84,6 +84,8 @@ add_executable(GraphiteStudio
     src/gui/CanvasView.cpp
     src/gui/TabletInput.cpp
     src/gui/Theme.cpp
+    src/gui/Accessibility.cpp
+    src/gui/AccessibilityPanel.cpp
     src/gui/BrandAssets.cpp
     src/gui/StartupScreen.cpp
     src/gui/WelcomeScreen.cpp
@@ -135,6 +137,10 @@ option(GRAPHITE_REQUIRE_OPENGL_TESTS "Fail the test suite if OpenGL 4.5 cannot b
 
 if(BUILD_TESTING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_executable(graphite_accessibility_tests tests/AccessibilityTests.cpp src/gui/Accessibility.cpp)
+    target_include_directories(graphite_accessibility_tests PRIVATE include)
+    target_link_libraries(graphite_accessibility_tests PRIVATE graphite_imgui)
+    add_test(NAME editor-accessibility-settings COMMAND graphite_accessibility_tests)
     add_executable(graphite_tests tests/EditorTests.cpp)
     target_link_libraries(graphite_tests PRIVATE graphite_core glfw)
     add_test(NAME editor-core COMMAND graphite_tests)

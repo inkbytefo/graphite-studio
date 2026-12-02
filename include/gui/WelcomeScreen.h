@@ -17,6 +17,6 @@ struct WelcomeSelection {
     std::optional<int> preset;
 };
 
-WelcomeSelection RenderWelcomeScreen(const BrandAssets& brand, std::span<const RecentProject> recent, ImVec2 size);
+WelcomeSelection RenderWelcomeScreen(const BrandAssets& brand, std::span<const RecentProject> recent, ImVec2 size, const char* newShortcut, const char* openShortcut);
 
 } // namespace gui

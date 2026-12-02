@@ -68,21 +68,27 @@ bool ActionButton(const char* label, const char* shortcut, float width, bool pri
     const bool clicked = ImGui::Button(label, {width, tokens::ActionHeight});
     ImGui::PopStyleVar();
     if (primary) ImGui::PopStyleColor(4);
-    ImGui::GetWindowDrawList()->AddText(
-        {point.x + width - ImGui::CalcTextSize(shortcut).x - 11, point.y + (tokens::ActionHeight - ImGui::GetFontSize()) * .5f},
-        primary ? tokens::PrimaryShortcut : tokens::SecondaryText, shortcut);
+    if (shortcut && *shortcut) {
+        const float hintWidth = ImGui::CalcTextSize(shortcut).x;
+        if (ImGui::CalcTextSize(label).x + hintWidth + 28 < width)
+            ImGui::GetWindowDrawList()->AddText(
+                {point.x + width - hintWidth - 11, point.y + (tokens::ActionHeight - ImGui::GetFontSize()) * .5f},
+                primary ? tokens::PrimaryShortcut : tokens::SecondaryText, shortcut);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s (%s)", label, shortcut);
+    }
     return clicked;
 }
 
-WelcomeSelection RenderActions(const BrandAssets& brand, ImVec2 origin, float width, float artHeight, bool showArt) {
+WelcomeSelection RenderActions(const BrandAssets& brand, ImVec2 origin, float width, float artHeight, bool showArt,
+    const char* newShortcut, const char* openShortcut) {
     auto* draw = ImGui::GetWindowDrawList();
     WelcomeSelection result;
     Heading(origin, tokens::RailHeadingSize, "Start a project");
     const float body = origin.y + 54;
     ImGui::SetCursorScreenPos({origin.x, body});
-    if (ActionButton("New document", "Ctrl+N", width, true)) result.action = WelcomeAction::New;
+    if (ActionButton("New document", newShortcut, width, true)) result.action = WelcomeAction::New;
     ImGui::SetCursorScreenPos({origin.x, body + 51});
-    if (ActionButton("Open file", "Ctrl+O", width, false)) result.action = WelcomeAction::Open;
+    if (ActionButton("Open file", openShortcut, width, false)) result.action = WelcomeAction::Open;
     draw->AddLine({origin.x, body + 114}, {origin.x + width, body + 114}, tokens::Divider);
     draw->AddText({origin.x, body + 132}, tokens::SecondaryText, "Canvas presets");
     const float gap = 8.0f;
@@ -135,7 +141,8 @@ WelcomeSelection RenderProjects(const BrandAssets& brand, std::span<const Recent
 
 } // namespace
 
-WelcomeSelection RenderWelcomeScreen(const BrandAssets& brand, std::span<const RecentProject> recent, ImVec2 size) {
+WelcomeSelection RenderWelcomeScreen(const BrandAssets& brand, std::span<const RecentProject> recent, ImVec2 size,
+    const char* newShortcut, const char* openShortcut) {
     const float width = std::min(tokens::MaxWidth, size.x - tokens::HorizontalMargin);
     const float rail = std::clamp(width * tokens::RailFraction, tokens::RailMinWidth, tokens::RailMaxWidth);
     const float gap = width < tokens::NarrowWidth ? tokens::NarrowGap : tokens::WideGap;
@@ -150,7 +157,7 @@ WelcomeSelection RenderWelcomeScreen(const BrandAssets& brand, std::span<const R
     const float lineX = actions.x - gap * .5f;
     ImGui::GetWindowDrawList()->AddLine({lineX, origin.y}, {lineX, origin.y + tokens::GalleryHeadingInset + height}, tokens::Divider);
     const auto project = RenderProjects(brand, recent, origin, gallery, height);
-    const auto action = RenderActions(brand, actions, rail, compact ? tokens::ArtworkCompactHeight : tokens::ArtworkHeight, !recent.empty());
+    const auto action = RenderActions(brand, actions, rail, compact ? tokens::ArtworkCompactHeight : tokens::ArtworkHeight, !recent.empty(), newShortcut, openShortcut);
     return project.action != WelcomeAction::None ? project : action;
 }
 

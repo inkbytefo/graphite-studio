@@ -80,3 +80,7 @@ Seçim araç şeridinde **Marquee → Rectangle / Ellipse** ve **Lasso → Freeh
 **Layer → Hue / Saturation** özgün katmanı değiştirmeden tonu −180°…180° döndürür ve doygunluğu −100%…+100% ayarlar. **Curves → Curve channel** ile RGB ana eğrisini ya da tek bir kırmızı, yeşil veya mavi kanalı düzenleyin. Önce ana eğri, sonra kanal eğrisi uygulanır. **Reset channel** yalnızca o kanalı sıfırlar.
 
 **Properties → Preset** seçilen ayarlama katmanına hazır bir başlangıç verir. Uygulanan değerler düzenlenebilir ve tek adımda geri alınır. **Histogram** bölümündeki kanal menüsü parlaklık, kırmızı, yeşil ve mavi dağılımlarını gösterir; tamamen şeffaf pikseller sayılmaz. GSP v8 Hue / Saturation ve ayrı kanal eğrilerini saklar. Eski projelerde kanal eğrileri varsayılan olarak düz kalır.
+
+## Klavye ve erişilebilirlik
+
+**Workspace → Accessibility…** (`Ctrl+Shift+F6`) arayüzü büyütür, görünür klavye odağını ayarlar ve komut/araç kısayollarını değiştirir. `Ctrl+F6` editör panelleri arasında dolaşır. Kısayol ve ekran okuyucu doğrulama sınırları [masaüstü erişilebilirlik belgesinde](desktop-accessibility.md) kayıtlıdır.

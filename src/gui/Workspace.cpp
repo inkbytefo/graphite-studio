@@ -93,7 +93,8 @@ const Workspace::Command Workspace::Commands[] = {
     {Action::PixelGrid, Group::View, "Pixel grid", "Ctrl+'", Ctrl | ImGuiKey_Apostrophe},
     {Action::Focus, Group::Workspace, "Canvas focus", "F11", ImGuiKey_F11},
     {Action::ResetLayout, Group::Workspace, "Reset workspace layout", nullptr},
-    {Action::Palette, Group::Workspace, "Search commands", "Ctrl+K", Ctrl | ImGuiKey_K}
+    {Action::Palette, Group::Workspace, "Search commands", "Ctrl+K", Ctrl | ImGuiKey_K},
+    {Action::Accessibility, Group::Workspace, "Accessibility…", "Ctrl+Shift+F6"}
 };
 
 std::span<const Workspace::Command> Workspace::CommandList() { return Commands; }
@@ -173,7 +174,7 @@ bool Workspace::Enabled(Action action) const {
     case Action::New: return m_Tabs.size() < 8;
     case Action::Recover: return !m_RecoveryDirectory.empty();
     case Action::Open: case Action::Quit: case Action::Focus: case Action::PixelGrid:
-    case Action::ResetLayout: case Action::Palette: return true;
+    case Action::ResetLayout: case Action::Palette: case Action::Accessibility: return true;
     default: break;
     }
     if (!doc) return false;
@@ -329,6 +330,7 @@ void Workspace::Execute(Action action) {
     case Action::PixelGrid: m_Canvas.ShowGrid() = !m_Canvas.ShowGrid(); break;
     case Action::Focus: m_Focus = !m_Focus; m_LastTabDrawn = 0; break;
     case Action::ResetLayout: m_Reset = true; m_Focus = false; m_Docks = {}; break;
+    case Action::Accessibility: m_ShowAccessibility = true; break;
     case Action::Palette: m_ShowPalette = true; m_Search.fill(0); m_PaletteIndex = 0; break;
     }
 }
@@ -450,10 +452,10 @@ void Workspace::Tick() {
 }
 
 void Workspace::RenderShortcuts() {
-    if (m_ShowNew || m_ShowPath || m_ShowPalette || m_ShowClose ||
+    if (m_ShowNew || m_ShowPath || m_ShowPalette || m_ShowClose || m_ShowAccessibility ||
         ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) || ImGui::GetIO().WantTextInput) return;
     for (const auto& command : Commands) {
-        if (command.chord && Enabled(command.action) && ImGui::IsKeyChordPressed(command.chord)) {
+        if (const auto chord = EffectiveChord(command); chord && Enabled(command.action) && ImGui::IsKeyChordPressed(chord)) {
             Queue(command.action);
             return;
         }
@@ -468,8 +470,11 @@ void Workspace::RenderShortcuts() {
             if (auto* layer = doc->layers.At(doc->layers.SelectedIndex() + direction)) doc->layers.Select(layer->id);
         }
     }
+    if (ImGui::IsKeyChordPressed(Ctrl | Shift | ImGuiKey_F6)) { Queue(Action::Accessibility); return; }
+    if (ImGui::IsKeyChordPressed(Ctrl | ImGuiKey_F6)) CyclePanelFocus();
     for (auto tool : Tools)
-        if (ImGui::IsKeyChordPressed(tool.key)) m_Tool = tool.tool;
+        if (const auto chord = EffectiveToolChord(tool.name, tool.key); chord && ImGui::IsKeyChordPressed(chord))
+            m_Tool = tool.tool;
 }
 
 void Workspace::RenderMenu(GLFWwindow* window) {
@@ -482,7 +487,9 @@ void Workspace::RenderMenu(GLFWwindow* window) {
             if (static_cast<int>(command.group) != index) continue;
             const bool toggled = (command.action == Action::Focus && m_Focus) ||
                 (command.action == Action::PixelGrid && m_Canvas.ShowGrid());
-            if (ImGui::MenuItem(command.text, command.shortcut, toggled, Enabled(command.action))) Queue(command.action);
+            const auto shortcut = ShortcutLabel(command);
+            if (ImGui::MenuItem(command.text, shortcut.empty() ? nullptr : shortcut.c_str(), toggled, Enabled(command.action)))
+                Queue(command.action);
         }
         if (index == static_cast<int>(Group::Workspace)) {
             ImGui::Separator();
@@ -492,6 +499,7 @@ void Workspace::RenderMenu(GLFWwindow* window) {
             ImGui::MenuItem("Color", nullptr, &m_Docks.color);
             ImGui::Separator();
             ImGui::MenuItem("Icon library", nullptr, &m_ShowIconLibrary);
+            RenderPanelFocusMenu();
             if (ImGui::BeginMenu("Window")) {
                 const auto control = [&](Icon icon, const char* label) {
                     const bool activated = ImGui::MenuItem(label);
@@ -514,9 +522,10 @@ void Workspace::RenderMenu(GLFWwindow* window) {
         }
         ImGui::EndMenu();
     }
-    const char* search = "Search commands   Ctrl+K";
-    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - ImGui::CalcTextSize(search).x - 24));
-    if (ImGui::MenuItem(search)) Queue(Action::Palette);
+    const auto binding = ActionShortcutLabel(Action::Palette);
+    const auto search = std::string("Search commands") + (binding.empty() ? "" : "   " + binding);
+    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - ImGui::CalcTextSize(search.c_str()).x - 24));
+    if (ImGui::MenuItem((search + "###CommandSearch").c_str())) Queue(Action::Palette);
     ImGui::EndMenuBar();
 }
 
@@ -545,6 +554,7 @@ void Workspace::Render(GLFWwindow* window) {
     m_Tablet.Poll();
     const auto cursor = ImGui::GetIO().MousePos;
     m_Canvas.SetPenPressure(m_Tablet.PressureAt(cursor.x, cursor.y));
+    ApplyAccessibility();
     RenderShortcuts();
     auto* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowViewport(viewport->ID);
@@ -571,7 +581,10 @@ void Workspace::Render(GLFWwindow* window) {
         ImGui::DockSpace(id, {0, 0}, ImGuiDockNodeFlags_KeepAliveOnly);
         ImGui::PushStyleColor(ImGuiCol_ChildBg, CanvasColor);
         if (ImGui::BeginChild("##Welcome", size, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar)) {
-            const auto selection = RenderWelcomeScreen(m_Brand, m_Recent.Entries(), ImGui::GetContentRegionAvail());
+            const auto newShortcut = ActionShortcutLabel(Action::New);
+            const auto openShortcut = ActionShortcutLabel(Action::Open);
+            const auto selection = RenderWelcomeScreen(m_Brand, m_Recent.Entries(), ImGui::GetContentRegionAvail(),
+                newShortcut.c_str(), openShortcut.c_str());
             switch (selection.action) {
             case WelcomeAction::New:
                 if (selection.preset) SelectPreset(*selection.preset);
@@ -617,6 +630,7 @@ void Workspace::Render(GLFWwindow* window) {
     RenderAgent();
 #endif
     RenderDialogs();
+    RenderAccessibility();
     m_Brand.RenderLibrary(m_ShowIconLibrary);
 }
 

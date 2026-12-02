@@ -68,14 +68,19 @@ void Workspace::RenderToolbar() {
             ImGui::PushID(static_cast<int>(tool.tool));
             const bool selected = m_Canvas.ActiveTool() == tool.tool;
             if (selected) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
-            if (ImGui::Button("##Tool", {width, 40})) m_Tool = tool.tool;
+            const auto label = std::string(tool.name) + "###Tool";
+            const bool activated = NamedIconButton(label.c_str(), {width, 40});
+            if (activated) m_Tool = tool.tool;
             if (selected) ImGui::PopStyleColor();
             const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
             const auto color = ImGui::GetColorU32(selected ? Gold : ImGui::GetStyleColorVec4(ImGuiCol_Text));
             m_Brand.DrawItemIcon(ToolIcon(tool.tool), 30, color);
             if (selected) ImGui::GetWindowDrawList()->AddLine({lo.x + 1, lo.y + 4}, {lo.x + 1, hi.y - 4}, color, 2);
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-                ImGui::SetTooltip("%s (%s)", tool.name, ImGui::GetKeyName(tool.key));
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+                const auto shortcut = ToolShortcutLabel(tool.name, tool.key);
+                if (shortcut.empty()) ImGui::SetTooltip("%s", tool.name);
+                else ImGui::SetTooltip("%s (%s)", tool.name, shortcut.c_str());
+            }
             ImGui::PopID();
         }
         ImGui::Separator();
@@ -85,11 +90,11 @@ void Workspace::RenderToolbar() {
             ImGui::OpenPopup("Foreground color");
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Foreground color");
         const float half = (width - ImGui::GetStyle().ItemSpacing.x) * .5f;
-        if (ImGui::Button("##SwapColors", {half, 24})) std::swap(color, m_BackgroundInk);
+        if (NamedIconButton("Swap foreground and background colors###SwapColors", {half, 24})) std::swap(color, m_BackgroundInk);
         m_Brand.DrawItemIcon(Icon::SwapColor, 21, ImGui::GetColorU32(Muted));
         ImGui::SetItemTooltip("Swap foreground and background colors");
         ImGui::SameLine();
-        if (ImGui::Button("##ResetColors", {half, 24})) {
+        if (NamedIconButton("Reset foreground and background colors###ResetColors", {half, 24})) {
             color = core::BrushParams{}.color;
             m_BackgroundInk = {1, 1, 1, 1};
         }
@@ -171,14 +176,23 @@ void Workspace::RenderOptions() {
         ImGui::EndDisabled();
     }
 
-    ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - 181.0f));
+    const auto& style = ImGui::GetStyle();
+    const auto buttonWidth = [&](const char* label, float minimum) {
+        return std::max(minimum, ImGui::CalcTextSize(label).x + 2 * style.FramePadding.x);
+    };
+    const auto* focusLabel = m_Focus ? "Docks" : "Focus";
+    const float fitWidth = buttonWidth("Fit", 50);
+    const float actualWidth = buttonWidth("100%", 52);
+    const float focusWidth = buttonWidth(focusLabel, 55);
+    const float controlsWidth = fitWidth + actualWidth + focusWidth + 2 * style.ItemSpacing.x;
+    ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - controlsWidth - style.WindowPadding.x));
     ImGui::BeginDisabled(!Active());
-    if (ImGui::Button("Fit", {50, 0})) Queue(Action::Fit);
+    if (ImGui::Button("Fit", {fitWidth, 0})) Queue(Action::Fit);
     ImGui::SameLine();
-    if (ImGui::Button("100%", {52, 0})) Queue(Action::Actual);
+    if (ImGui::Button("100%", {actualWidth, 0})) Queue(Action::Actual);
     ImGui::EndDisabled();
     ImGui::SameLine();
-    if (ImGui::Button(m_Focus ? "Docks" : "Focus", {55, 0})) Queue(Action::Focus);
+    if (ImGui::Button(focusLabel, {focusWidth, 0})) Queue(Action::Focus);
     ImGui::EndChild();
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();

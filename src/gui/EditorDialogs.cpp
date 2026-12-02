@@ -57,6 +57,7 @@ void Workspace::RenderNew() {
         ImGui::TableSetupColumn("Print size", ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(202);
+        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
         ImGui::InputText("Name", m_NewName.data(), m_NewName.size());
         ImGui::SetNextItemWidth(202);
         if (ImGui::InputInt("Width (px)", &m_Width, 0)) m_Preset = CustomPreset;
@@ -83,10 +84,11 @@ void Workspace::RenderNew() {
     if (!valid) ImGui::TextDisabled("Use 1–8192 px per side and at most 32 Mi pixels.");
     ImGui::Separator();
     ImGui::BeginDisabled(!valid);
-    if (ImGui::Button("Create", {115, 0})) {
+    if (ImGui::Button("Create", {115, 0}) || (valid && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Enter))) {
         m_Create = true;
         ImGui::CloseCurrentPopup();
     }
+    ImGui::SetItemTooltip("Create document (Ctrl+Enter)");
     ImGui::EndDisabled();
     ImGui::SameLine();
     if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
@@ -288,16 +290,16 @@ void Workspace::RenderPalette() {
     const bool enter = ImGui::InputTextWithHint("##Search", "Find a command…", m_Search.data(), m_Search.size(),
         ImGuiInputTextFlags_EnterReturnsTrue);
     if (ImGui::IsItemEdited()) m_PaletteIndex = 0;
-    struct Result { std::string title; std::optional<Action> action; std::optional<Tool> tool; const char* key; };
+    struct Result { std::string title; std::optional<Action> action; std::optional<Tool> tool; std::string key; };
     std::vector<Result> matches;
     const auto query = Lower(m_Search.data());
     for (const auto& command : CommandList())
         if (command.action != Action::Palette && Enabled(command.action) &&
             Lower(std::string(GroupName(command.group)) + " " + command.text).find(query) != std::string::npos)
-            matches.push_back({command.text, command.action, {}, command.shortcut});
+            matches.push_back({command.text, command.action, {}, ShortcutLabel(command)});
     for (const auto& tool : Tools)
         if (Lower(std::string(tool.name) + " tool").find(query) != std::string::npos)
-            matches.push_back({std::string(tool.name) + " tool", {}, tool.tool, ImGui::GetKeyName(tool.key)});
+            matches.push_back({std::string(tool.name) + " tool", {}, tool.tool, ToolShortcutLabel(tool.name, tool.key)});
     const bool down = ImGui::IsKeyPressed(ImGuiKey_DownArrow);
     const bool up = ImGui::IsKeyPressed(ImGuiKey_UpArrow);
     m_PaletteIndex = std::clamp(m_PaletteIndex + int(down) - int(up), 0, std::max(0, static_cast<int>(matches.size()) - 1));
@@ -305,7 +307,7 @@ void Workspace::RenderPalette() {
     for (int index = 0; index < static_cast<int>(matches.size()); ++index) {
         const auto& match = matches[index];
         const bool current = index == m_PaletteIndex;
-        const auto text = match.title + (match.key ? "    " + std::string(match.key) : "");
+        const auto text = match.title + (match.key.empty() ? "" : "    " + match.key);
         if (ImGui::Selectable(text.c_str(), current) || (enter && current)) {
             m_Action = match.action;
             m_Tool = match.tool;

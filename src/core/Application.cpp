@@ -82,6 +82,7 @@ bool Application::Init() {
     auto& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_DockingEnable;
     io.ConfigDockingWithShift = false;
+    io.ConfigDpiScaleFonts = true;
     io.IniFilename = nullptr;
     const auto dir = SettingsDirectory();
     if (!dir.empty()) {
@@ -113,6 +114,7 @@ bool Application::Init() {
     if (!dir.empty()) {
         m_Workspace->EnableRecovery(dir / "recovery");
         m_Workspace->LoadRecentProjects(dir / "recent-projects");
+        m_Workspace->LoadAccessibility(dir / "accessibility-v1.txt");
     }
     glfwSetWindowUserPointer(m_Window, m_Workspace.get());
     glfwSetDropCallback(m_Window, Drop);
