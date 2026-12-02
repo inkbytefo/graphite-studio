@@ -14,6 +14,10 @@
 - Açılış ve düzenleyici Linux Release + Mesa yazılım OpenGL ile doğrulandı. Windows, RTX 3060 ve yüksek DPI ayrı iş.
 - [Sanat yönü](art-direction.md) · [Görev listesi](editor-task-list.md) · [Kurulum ve kullanım](getting_started.md)
 
+## Kapsam kararı
+
+Faz A’da Linux üzerinde tamamlanabilen işler öne alındı. Windows/RTX 3060 ve bunlara bağlı fiziksel cihaz ve erişilebilirlik kabulü ertelendi; çalışan çapraz derleme bunun yerine geçmez. Kullanıcı yeni yön vermeden Faz B’ye başlanmaz. Açık platform ölçütleri [Faz A kabul kaydında](phase-a-validation.md).
+
 ## Tekrar doğrulama
 
 X11 geliştirme bağımlılıkları ve masaüstü/OpenGL 4.5 bağlamı kurulu Linux üzerinde:

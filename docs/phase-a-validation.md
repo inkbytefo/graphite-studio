@@ -17,6 +17,10 @@ Geliştirme dalı: [work/phase-a-silent-orbit](https://github.com/inkbytefo/grap
 
 Doğrulama sırasında Linux yazılım renderı, gerçek GPU ve Windows çalışma zamanı birbirinin yerine sayılmaz. Tüm açık kabul maddeleri karşılanmadan Faz A'nın tamamı kapatılmaz.
 
+## Karar: donanım kabulü ertelendi
+
+2 Aralık 2026: Linux’ta çalıştırılabilen Faz A geliştirme ve testleri şimdi tamamlanacak. Windows çalışma zamanı, Windows Ink/fiziksel kalem, RTX 3060 ölçümleri, Windows CI ve Windows UIA/NVDA kabulü ayrı turda ele alınacak. Fiziksel XInput2 cihazı bulunmadığında Linux kayıtları yazılım/adaptör kanıtı olarak kalır; gerçek kalem testi yerine geçmez. Faz B bu çalışmanın kapsamında değildir ve başlatılmayacak.
+
 ## Birleşik doğrulama
 
 Linux Release ve zorunlu Mesa OpenGL: 6/6 CTest (erişilebilirlik ayarları, çekirdek, OpenGL, proje bütünlüğü, ajan protokolü, ajan sözleşmesi) ve ayrıca `AgentTests.py --gpu`. Birleşik masaüstünde 135% klavyeyle belge oluşturma, yeniden eşlenen kısayol, panel turu ve Save diyalogu çalıştı. Arka plan GUI kaydıyla 1024 × 768 GSP yeniden açıldı; GUI PNG çıktısı referansla piksel piksel eşleşti. Üzerine yazma ve iptal sınırları çekirdek testlerinde kontrol edildi. Son birleşik ağaçtan Windows x64 editör, ajan, benchmark ve test yürütülebilirleri bağlandı; Windows üzerinde çalıştırılmadı.
