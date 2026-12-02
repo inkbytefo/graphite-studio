@@ -10,6 +10,7 @@ class Image {
 public:
     Image();
     Image(int width, int height, int channels = 4);
+    Image(int width, int height, std::vector<unsigned char> rgba);
     ~Image();
 
     // Load from disk (PNG, JPG, TGA, BMP, PSD)

@@ -241,52 +241,72 @@ std::unique_ptr<Document> Document::OpenProject(const std::filesystem::path& pat
     return doc;
 }
 
-bool Document::SaveCopy(const std::filesystem::path& path, std::string& error, bool replace) const {
+ProjectSaveSnapshot Document::CaptureSaveSnapshot() const {
+    return {m_Name, layers.Width(), layers.Height(), history.CurrentRevision(), layers.Capture()};
+}
+
+bool Document::WriteSnapshot(const ProjectSaveSnapshot& snapshot, const std::filesystem::path& path,
+                             std::string& error, bool replace, const TransferCallback& callback) {
     try {
+        CheckTransfer(callback, 0);
         Require(IsProject(path), "Use a .gsp extension for projects.");
+        Require(ValidDimensions(snapshot.width, snapshot.height), "Invalid saved canvas dimensions.");
+        const auto& layers = snapshot.layers;
+        const auto count = layers.layers.size();
+        std::size_t totalBytes = 0;
+        for (const auto& layer : layers.layers)
+            totalBytes += std::size_t(snapshot.width) * snapshot.height * (4 * !!layer.image + !!layer.mask);
+        std::size_t written = 0;
+        Bytes rowBand;
+        const auto indexOf = [&](std::uint64_t id) {
+            const auto it = std::ranges::find(layers.layers, id, &LayerSnapshot::id);
+            Require(it != layers.layers.end(), "Invalid saved layer reference.");
+            return static_cast<std::uint32_t>(it - layers.layers.begin());
+        };
         StagedFile staging(path);
         std::ofstream out;
         out.exceptions(std::ios::badbit | std::ios::failbit);
         out.open(staging.Temporary(), std::ios::binary);
         out.write(Magic.data(), Magic.size());
         std::uint32_t version = 1;
-        for (int i = 0; i < layers.Count(); ++i) {
-            const auto kind = layers.At(i)->props.kind;
+        for (const auto& layer : layers.layers) {
+            const auto kind = layer.props.kind;
             if (kind == LayerKind::Curves || kind == LayerKind::BlackWhite) version = std::max(version, 3u);
             if (kind == LayerKind::Levels) version = std::max(version, 2u);
         }
-        if (layers.ResolutionPpi() != LayerStack::DefaultPpi) version = std::max(version, 4u);
-        if (layers.HasHierarchy() || layers.MultiSelected().size() > 1) version = HierarchyVersion;
-        const auto crop = layers.CanvasBounds();
-        if (crop != layers.SourceBounds()) version = CropVersion;
-        for (int i = 0; i < layers.Count(); ++i)
-            if (layers.At(i)->props.affine != AffineTransform{}) version = AffineVersion;
-        for (int i = 0; i < layers.Count(); ++i) {
-            const auto& props = layers.At(i)->props;
+        if (layers.resolutionPpi != LayerStack::DefaultPpi) version = std::max(version, 4u);
+        if (layers.multiSelection.size() > 1 || std::ranges::any_of(layers.layers, [](const auto& layer) {
+            return layer.props.kind == LayerKind::Group || layer.props.clipped;
+        })) version = HierarchyVersion;
+        const auto crop = layers.crop.Empty() ? Rect{0, 0, snapshot.width, snapshot.height} : layers.crop;
+        if (!layers.crop.Empty()) version = CropVersion;
+        for (const auto& layer : layers.layers)
+            if (layer.props.affine != AffineTransform{}) version = AffineVersion;
+        for (const auto& layer : layers.layers) {
+            const auto& props = layer.props;
             if (props.kind == LayerKind::HueSaturation ||
                 (props.kind == LayerKind::Curves &&
                  std::any_of(props.channelCurves.begin(), props.channelCurves.end(),
                      [](const auto& curve) { return curve != IdentityToneCurve; }))) version = ColorVersion;
         }
         Write(out, version);
-        Write(out, layers.Width());
-        Write(out, layers.Height());
-        Write(out, layers.Count());
-        Write(out, layers.SelectedIndex());
-        WriteName(out, m_Name);
-        if (version >= 4) Write(out, layers.ResolutionPpi());
+        Write(out, snapshot.width);
+        Write(out, snapshot.height);
+        Write(out, count);
+        Write(out, indexOf(layers.selected));
+        WriteName(out, snapshot.name);
+        if (version >= 4) Write(out, layers.resolutionPpi);
         if (version >= CropVersion)
             for (const int value : {crop.x, crop.y, crop.w, crop.h}) Write(out, value);
         if (version >= 5) {
-            Write(out, layers.MultiSelected().size());
-            for (const auto id : layers.MultiSelected()) Write(out, layers.Index(id));
+            Write(out, layers.multiSelection.size());
+            for (const auto id : layers.multiSelection) Write(out, indexOf(id));
         }
-        for (int i = 0; i < layers.Count(); ++i) {
-            const auto* layer = layers.At(i);
-            const auto& props = layer->props;
+        for (const auto& layer : layers.layers) {
+            const auto& props = layer.props;
             WriteName(out, props.name);
             Write(out, static_cast<std::uint32_t>(props.kind));
-            Write(out, (props.visible ? 1 : 0) | (props.locked ? 2 : 0) | (layer->mask ? 4 : 0) | (props.clipped ? 8 : 0));
+            Write(out, (props.visible ? 1 : 0) | (props.locked ? 2 : 0) | (layer.mask ? 4 : 0) | (props.clipped ? 8 : 0));
             Write(out, static_cast<std::uint32_t>(props.blend));
             Write(out, std::bit_cast<std::uint32_t>(props.opacity));
             Write(out, std::bit_cast<std::uint32_t>(std::int32_t(props.x)));
@@ -321,12 +341,34 @@ bool Document::SaveCopy(const std::filesystem::path& path, std::string& error, b
                 Write(out, std::bit_cast<std::uint32_t>(props.hue));
                 Write(out, std::bit_cast<std::uint32_t>(props.saturation));
             }
-            if (version >= 5) Write(out, props.parent ? layers.Index(props.parent) + 1 : 0);
-            for (auto* raster : {layer->image.get(), layer->mask.get()}) {
-                if (raster) out.write(reinterpret_cast<const char*>(raster->Pixels().data()), raster->Pixels().size());
+            if (version >= 5) Write(out, props.parent ? indexOf(props.parent) + 1 : 0);
+            for (const auto& [raster, channels] : {std::pair{layer.image, 4}, std::pair{layer.mask, 1}}) {
+                if (!raster) continue;
+                constexpr int side = Raster::TileSize;
+                const int columns = (snapshot.width + side - 1) / side;
+                const int rows = (snapshot.height + side - 1) / side;
+                const int rowBytes = snapshot.width * channels;
+                Require(raster->size() == std::size_t(columns) * rows, "Invalid saved raster.");
+                for (int band = 0; band < rows; ++band) {
+                    CheckTransfer(callback, 1 + static_cast<int>(96ULL * written / totalBytes));
+                    const int lines = std::min(side, snapshot.height - band * side);
+                    rowBand.resize(std::size_t(rowBytes) * lines);
+                    for (int column = 0; column < columns; ++column) {
+                        const int x = column * side;
+                        const int tileRowBytes = std::min(side, snapshot.width - x) * channels;
+                        const auto& tile = (*raster)[std::size_t(band) * columns + column];
+                        Require(tile && tile->size() == std::size_t(tileRowBytes) * lines, "Invalid saved raster tile.");
+                        for (int line = 0; line < lines; ++line)
+                            std::copy_n(tile->data() + line * tileRowBytes, tileRowBytes,
+                                rowBand.data() + line * rowBytes + x * channels);
+                    }
+                    out.write(reinterpret_cast<const char*>(rowBand.data()), static_cast<std::streamsize>(rowBand.size()));
+                    written += rowBand.size();
+                }
             }
         }
         out.close();
+        CheckTransfer(callback, 98, true);
         staging.Publish(replace);
         return true;
     } catch (const std::exception& exception) {
@@ -335,11 +377,25 @@ bool Document::SaveCopy(const std::filesystem::path& path, std::string& error, b
     }
 }
 
+bool Document::SaveCopy(const std::filesystem::path& path, std::string& error, bool replace) const {
+    try {
+        return WriteSnapshot(CaptureSaveSnapshot(), path, error, replace);
+    } catch (const std::exception& exception) {
+        error = exception.what();
+        return false;
+    }
+}
+
+void Document::RecordSnapshotSave(std::filesystem::path path, std::uint64_t revision) {
+    m_Path = std::move(path);
+    m_SavedRevision = revision;
+}
+
 bool Document::Save(const std::filesystem::path& path, std::string& error, bool replace) {
     auto savedPath = path;
+    const auto revision = history.CurrentRevision();
     if (!SaveCopy(savedPath, error, replace)) return false;
-    m_Path = std::move(savedPath);
-    m_SavedRevision = history.CurrentRevision();
+    RecordSnapshotSave(std::move(savedPath), revision);
     return true;
 }
 

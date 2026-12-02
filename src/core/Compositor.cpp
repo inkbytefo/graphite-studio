@@ -583,16 +583,32 @@ CompositeHistogram Compositor::HistogramRgb(const LayerStack& stack) {
     return bins;
 }
 
+bool WriteCompositeFile(CompositePreview preview, int ppi, const std::filesystem::path& path,
+                        std::string& error, bool replace, const TransferCallback& callback) {
+    try {
+        CheckTransfer(callback, 35);
+        Image image(preview.width, preview.height, std::move(preview.pixels));
+        StagedFile staging(path);
+        CheckTransfer(callback, 50);
+        if (!image.SaveToFile(PathText(staging.Temporary()), ppi)) {
+            error = "Could not export. Check the path and image extension.";
+            return false;
+        }
+        CheckTransfer(callback, 98, true);
+        staging.Publish(replace);
+        return true;
+    } catch (const std::exception& exception) {
+        error = exception.what();
+        return false;
+    }
+}
+
 bool Compositor::Export(const LayerStack& stack, const std::filesystem::path& path, bool replace) {
     const auto bounds = stack.CanvasBounds();
     auto rendered = ReadPreview(stack, std::max(bounds.w, bounds.h));
     if (rendered.pixels.empty()) return false;
-    Image image(rendered.width, rendered.height);
-    std::copy(rendered.pixels.begin(), rendered.pixels.end(), image.GetPixels());
-    StagedFile staging(path);
-    if (!image.SaveToFile(PathText(staging.Temporary()), stack.ResolutionPpi())) return false;
-    staging.Publish(replace);
-    return true;
+    std::string error;
+    return WriteCompositeFile(std::move(rendered), stack.ResolutionPpi(), path, error, replace);
 }
 
 bool Compositor::Merge(Document& document, bool visible) {

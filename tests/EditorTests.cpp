@@ -99,6 +99,55 @@ void TestSelectionComposition() {
         doc->layers.Selected()->mask->Pixels()[3 * 12 + 3] == half, "Preserve fractional mask coverage");
 }
 
+void TestSnapshotTransfer() {
+    Temp temp;
+    const auto path = temp.path / "tiled.gsp";
+    auto doc = Document::Create("Snapshot", 131, 130, {10, 20, 30, 255});
+    auto* layer = doc->layers.Selected();
+    auto& raw = layer->image->Pixels();
+    for (int y = 0; y < 130; ++y)
+        for (int x = 0; x < 131; ++x) {
+            auto* pixel = raw.data() + (y * 131 + x) * 4;
+            pixel[0] = static_cast<unsigned char>(x);
+            pixel[1] = static_cast<unsigned char>(y);
+        }
+    layer->image->Changed({0, 0, 131, 130});
+    commands::Commit(*doc, "Fill source pixels");
+    Check(commands::AddMask(*doc), "Create tiled file mask");
+    const auto golden = doc->layers.Capture();
+    const auto snapshot = doc->CaptureSaveSnapshot();
+    Check(commands::SetCanvasCrop(*doc, {2, 3, 53, 57}), "Create newer revision");
+    std::string error;
+    int last = 0;
+    Check(Document::WriteSnapshot(snapshot, path, error, true, [&](TransferProgress event) {
+        Check(event.percent >= last, "Progress is monotonic");
+        last = event.percent;
+        return true;
+    }) && last >= 98, "Stream independent source revision");
+    doc->RecordSnapshotSave(path, snapshot.revision);
+    Check(doc->Dirty(), "Newer edits are not marked as saved");
+    const auto old = Document::Open(path, error);
+    Check(old && old->layers.CanvasBounds() == old->layers.SourceBounds() &&
+        *old->layers.At(0)->image->Capture()->at(8) == *golden.layers[0].image->at(8) &&
+        *old->layers.At(0)->mask->Capture()->at(8) == *golden.layers[0].mask->at(8),
+        "Restore ragged tiles and prior metadata");
+    const auto current = doc->CaptureSaveSnapshot();
+    Check(!Document::WriteSnapshot(current, path, error, true, [](TransferProgress event) { return event.percent < 40; }),
+        "Cancel during file serialization");
+    Check(!Document::WriteSnapshot(current, path, error, true, [](TransferProgress event) { return !event.publishing; }),
+        "Cancel before publishing");
+    const auto preserved = Document::Open(path, error);
+    Check(preserved && preserved->layers.CanvasBounds() == preserved->layers.SourceBounds(), "Old file preserved");
+    Check(std::distance(std::filesystem::directory_iterator(temp.path), std::filesystem::directory_iterator{}) == 1,
+        "Cancelled jobs remove staging files");
+
+    const auto png = temp.path / "cancelled.png";
+    Check(!WriteCompositeFile({1, 1, {11, 22, 33, 255}}, 300, png, error, true,
+        [](TransferProgress event) { return !event.publishing; }) && !std::filesystem::exists(png),
+        "Cancel encoded output before publish");
+    Check(WriteCompositeFile({1, 1, {11, 22, 33, 255}}, 300, png, error), "Publish encoded output");
+}
+
 void TestCanvasCrop() {
     Temp temp;
     auto doc = Document::Create("Crop", 8, 6, {10, 20, 30, 255});
@@ -1086,6 +1135,7 @@ int main(int argc, char** argv) {
         if (argc > 1 && std::string_view(argv[1]) == "--gpu") return GpuTests();
         TestCanvasCrop();
         TestSelectionComposition();
+        TestSnapshotTransfer();
         TestAffineTransform();
         TestHistory();
         TestBrushDynamics();

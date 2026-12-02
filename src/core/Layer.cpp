@@ -54,10 +54,6 @@ Rect PixelMap::Bounds(Rect box) const {
     return {left, top, right - left, bottom - top};
 }
 
-namespace {
-constexpr int TileSize = 64;
-}
-
 const char* LayerKindName(LayerKind kind) {
     switch (kind) {
     case LayerKind::Raster: return "Raster";

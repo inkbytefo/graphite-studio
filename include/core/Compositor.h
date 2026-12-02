@@ -14,6 +14,10 @@ struct CompositeHistogram {
     HistogramBins luminance{}, red{}, green{}, blue{};
 };
 
+// CPU-only encoder and staged writer; suitable for a worker after GL readback.
+bool WriteCompositeFile(CompositePreview preview, int ppi, const std::filesystem::path& path,
+                        std::string& error, bool replace = true, const TransferCallback& callback = {});
+
 enum class PreviewFilter { Nearest, Linear };
 struct LayerTransformPreview {
     std::uint64_t layer = 0;

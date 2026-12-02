@@ -1,11 +1,19 @@
 #pragma once
 
 #include "core/HistoryManager.h"
+#include "core/TransferControl.h"
 #include <array>
 #include <filesystem>
 #include <string_view>
 
 namespace core {
+
+struct ProjectSaveSnapshot {
+    std::string name;
+    int width, height;
+    std::uint64_t revision;
+    LayerStackSnapshot layers;
+};
 
 class Document {
 public:
@@ -15,6 +23,10 @@ public:
     static std::unique_ptr<Document> Create(std::string name, int width, int height,
                                             const std::array<unsigned char, 4>& color, int ppi = LayerStack::DefaultPpi);
     static std::unique_ptr<Document> Open(const std::filesystem::path& path, std::string& error);
+    ProjectSaveSnapshot CaptureSaveSnapshot() const;
+    static bool WriteSnapshot(const ProjectSaveSnapshot& snapshot, const std::filesystem::path& path,
+                              std::string& error, bool replace = true, const TransferCallback& callback = {});
+    void RecordSnapshotSave(std::filesystem::path path, std::uint64_t revision);
     bool SaveCopy(const std::filesystem::path& path, std::string& error, bool replace = true) const;
     static std::unique_ptr<Document> Recover(const std::filesystem::path& path, std::string& error);
     bool Save(const std::filesystem::path& path, std::string& error, bool replace = true);

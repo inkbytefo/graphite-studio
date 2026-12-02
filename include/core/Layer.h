@@ -24,6 +24,7 @@ using RasterSnapshot = std::shared_ptr<const std::vector<RasterTile>>;
 
 class Raster {
 public:
+    static constexpr int TileSize = 64;
     Raster(int width, int height, int channels, Bytes pixels = {});
     Raster(const Raster&) = delete;
     Raster& operator=(const Raster&) = delete;

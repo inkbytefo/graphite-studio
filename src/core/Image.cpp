@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cmath>
 #include <memory>
+#include <stdexcept>
 #include <iostream>
 #include <algorithm>
 
@@ -20,6 +21,12 @@ Image::Image()
 
 Image::Image(int width, int height, int channels) {
     CreateEmpty(width, height, channels);
+}
+
+Image::Image(int width, int height, std::vector<unsigned char> rgba)
+    : m_Width(width), m_Height(height), m_Channels(4), m_Pixels(std::move(rgba)) {
+    if (!Document::ValidDimensions(width, height) || m_Pixels.size() != std::size_t(width) * height * 4)
+        throw std::invalid_argument("Invalid export image.");
 }
 
 Image::~Image() {
