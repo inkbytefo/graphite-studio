@@ -3,6 +3,7 @@
 #include "core/BrushEngine.h"
 #include "core/Compositor.h"
 #include "imgui.h"
+#include <optional>
 
 namespace gui {
 
@@ -34,6 +35,9 @@ public:
     void Render(ImVec2 size);
     void EndGesture(bool cancel = false);
     bool Busy() const;
+    bool Cropping() const { return m_Cropping; }
+    void BeginCrop();
+    void CancelCrop();
     void UseTool(Tool tool);
     Tool ActiveTool() const { return m_Tool; }
     void Fit();
@@ -48,6 +52,10 @@ public:
 private:
     enum class Gesture { None, Paint, Move, Marquee, Lasso, Pan, Zoom };
     ImVec2 ImageOrigin() const;
+    core::Rect DisplayBounds() const;
+    void CropControls();
+    void HandleCropInput(bool hovered);
+    void DrawCropPreview(ImDrawList* draw, ImVec2 top, ImVec2 bottom) const;
     void HandleInput(bool hovered);
     void ZoomAt(float zoom, ImVec2 anchor);
     void DrawImage(ImDrawList* draw);
@@ -69,6 +77,11 @@ private:
     std::shared_ptr<const core::Bytes> m_SelectionPixelsBefore;
     std::vector<std::array<float, 2>> m_Lasso;
     float m_StartZoom = 1.0f;
+    core::Rect m_CropDraft;
+    std::optional<std::array<int, 2>> m_CropAnchor;
+    ViewState m_ViewBeforeCrop;
+    int m_CropRatio = 0;
+    bool m_Cropping = false;
     bool m_ShowGrid = true, m_Dragged = false;
 };
 

@@ -338,9 +338,17 @@ Bytes Compositor::ReadPixels(const LayerStack& stack, int first, int last) {
 
 CompositePreview Compositor::ReadPreview(const LayerStack& stack, int maxSide, PreviewFilter filter) {
     if (maxSide <= 0) return {};
-    const int width = stack.Width(), height = stack.Height();
+    const auto [left, top, width, height] = stack.CanvasBounds();
     const double scale = std::min(1.0, double(maxSide) / std::max(width, height));
-    if (scale == 1.0) return {width, height, ReadPixels(stack)};
+    if (scale == 1.0) {
+        const auto texture = Render(stack);
+        if (!texture) return {};
+        Bytes pixels(std::size_t(width) * height * 4);
+        ReadbackState state;
+        glGetTextureSubImage(texture, 0, left, top, 0, width, height, 1,
+            GL_RGBA, GL_UNSIGNED_BYTE, static_cast<GLsizei>(pixels.size()), pixels.data());
+        return {width, height, std::move(pixels)};
+    }
     const int smallWidth = std::max(1, int(width * scale));
     const int smallHeight = std::max(1, int(height * scale));
     const auto source = Render(stack);
@@ -362,7 +370,8 @@ CompositePreview Compositor::ReadPreview(const LayerStack& stack, int maxSide, P
     const auto srgb = glIsEnabled(GL_FRAMEBUFFER_SRGB);
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_FRAMEBUFFER_SRGB);
-    glBlitNamedFramebuffer(root.framebuffers[framebuffer].GetId(), m_PreviewFramebuffer.GetId(), 0, 0, width, height,
+    glBlitNamedFramebuffer(root.framebuffers[framebuffer].GetId(), m_PreviewFramebuffer.GetId(),
+        left, top, left + width, top + height,
         0, 0, smallWidth, smallHeight, GL_COLOR_BUFFER_BIT, filter == PreviewFilter::Linear ? GL_LINEAR : GL_NEAREST);
     if (scissor) glEnable(GL_SCISSOR_TEST);
     if (srgb) glEnable(GL_FRAMEBUFFER_SRGB);
@@ -385,10 +394,11 @@ std::array<std::uint32_t, 256> Compositor::Histogram(const LayerStack& stack) {
 }
 
 bool Compositor::Export(const LayerStack& stack, const std::filesystem::path& path, bool replace) {
-    const auto pixels = ReadPixels(stack);
-    if (pixels.empty()) return false;
-    Image image(stack.Width(), stack.Height());
-    std::copy(pixels.begin(), pixels.end(), image.GetPixels());
+    const auto bounds = stack.CanvasBounds();
+    auto rendered = ReadPreview(stack, std::max(bounds.w, bounds.h));
+    if (rendered.pixels.empty()) return false;
+    Image image(rendered.width, rendered.height);
+    std::copy(rendered.pixels.begin(), rendered.pixels.end(), image.GetPixels());
     StagedFile staging(path);
     if (!image.SaveToFile(PathText(staging.Temporary()), stack.ResolutionPpi())) return false;
     staging.Publish(replace);

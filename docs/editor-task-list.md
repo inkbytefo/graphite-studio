@@ -2,13 +2,13 @@
 
 [Fazlar ve ürün yönü](../ROADMAP.md) · [Mevcut ajan komutları](agent-editor.md)
 
-**Durum anahtarı** — **Sırada** yakın teslimat, **Planlandı** bağımlılık veya kapsamı belirli iş, **Öneri** prototip ve ürün değerlendirmesi gerektiren fikir. Tamamlanmış işin kanıtı en altta. Aşama ve bağımlılık sütunları uygulama sırasını gösterir.
+**Durum anahtarı** — **Tamamlandı** kabul ölçütleri doğrulanmış iş, **Sırada** yakın teslimat, **Planlandı** bağımlılık veya kapsamı belirli iş, **Öneri** prototip ve ürün değerlendirmesi gerektiren fikir. Tamamlanmış işin kanıtı en altta. Aşama ve bağımlılık sütunları uygulama sırasını gösterir.
 
 ## A · Düzenleme temeli ve kalite
 
 | ID | Durum | İş | Bağımlılık | Kabul ölçütü |
 | --- | --- | --- | --- | --- |
-| A01 | Sırada | Tahribatsız tuval kırpma | — | Serbest ve sabit oranlı kırpma, normalleştirilmiş tuval başlangıcı, önizleme ve iptal. Kırpma dışı kaynak alanı tekrar görünür yapılır. GSP yeniden açılışı ve export sınırı ayrı doğrulanır. |
+| A01 | Tamamlandı | Tahribatsız tuval kırpma | — | Serbest ve sabit oranlı kırpma, normalleştirilmiş tuval başlangıcı, önizleme ve iptal. Kırpma dışı kaynak alanı tekrar görünür yapılır. GSP yeniden açılışı ve export sınırı ayrı doğrulanır. |
 | A02 | Sırada | Katman dönüşümü | — | Taşıma, ölçek, döndürme, yansıtma, pivot, oran kilidi ve sayısal giriş. Raster, maske ve seçim koordinatları için tutarlı eşleme. Tek onay bir undo adımı. Tekrar dönüşüm orijinal piksel kaynağından hesaplanır. |
 | A03 | Sırada | Dolu grup yaşam döngüsü | — | Alt ağaç kopyalama ve silme, kilitli çocukları koruma, çoklu taşıma, yeniden sıralama ve açık hedef geri bildirimi. Kopya bağımsız kimlikler alır ve grup maskesiyle kırpma zincirini korur. |
 | A04 | Sırada | Grup birleştirme ve kırpma zincirleri | A03 | Güvenli Merge Down, Merge Visible ve grup rasterleştirme için geçerli kombinasyonlar tanımlanır. Gizli, kilitli ve yarı saydam örneklerde piksel karşılaştırması yapılır. Grup çözülürken maske ve opaklık etkisinin nasıl ele alınacağı önizlemede görünür. |
@@ -91,3 +91,8 @@
 - GSP v5 iç içe grubu, aktif katmanı, çoklu seçimi, kırpmayı ve PPI değerini yeniden açar. Döngü oluşturan grup taşıması reddedilir.
 - OpenGL testi yarı saydam tabanın alfa kapsamını, grup maskesini ve opaklığını piksel düzeyinde doğrular. Ajan testi grup işlemlerini, hatalı işlemin tüm adımları geri almasını ve undo davranışını kapsar.
 - Kırpılmış katman geçerli bir taban olmadan görünmez. Gruplar kendi kompozitlerini oluşturur. Grubu çözmek grup seviyesindeki maskeyi ve opaklığı kaldırır. Dolu gruplar, grup çözülmeden silinemez veya çoğaltılamaz. Grup ve kırpma içeren belgelerde birleştirme için ayrıca destek gerekir.
+
+## A01 · Tahribatsız kırpma doğrulaması
+
+- Linux Release + Mesa yazılım OpenGL: çekirdek, piksel/kompozit ve ajan protokolü test grupları geçti. Testler gizli kaynak piksellerini, GSP v6 turunu, PNG sınırını ve canlı öneride bağımsız önce/sonra oranını doğrular.
+- Masaüstü GUI: komut aramasından önizleme açıldı ve Esc ile iptal edildi. Sürükle ve uygula ile 200 × 120 px belge 81 × 50 px olarak dışa aktarıldı. Geri alma ve Reveal source canvas kaynak boyutuna döndü.

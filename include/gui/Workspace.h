@@ -36,7 +36,7 @@ public:
 private:
     enum class Action {
         New, Open, Recover, PrintSize, Save, SaveAs, Export, Close, Quit,
-        Undo, Redo, SelectAll, Deselect, ColorRange, Feather, ClearPixels,
+        Undo, Redo, Crop, ResetCrop, SelectAll, Deselect, ColorRange, Feather, ClearPixels,
         RasterLayer, Adjustment, Levels, Curves, BlackWhite, Duplicate, Delete, MergeDown, MergeVisible, Up, Down,
         AddMask, InvertMask, RemoveMask, NewGroup, GroupLayers, Ungroup, Clip, Unclip, MoveOut,
         Fit, Actual, ZoomIn, ZoomOut, PixelGrid, Focus, ResetLayout, Palette

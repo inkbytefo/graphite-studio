@@ -25,6 +25,8 @@ Katman hedefi için `layer_id` belirtilebilir. Boş bırakılırsa seçili katma
 
 `inspect_document`, `selected_layer_ids` listesini ve her katman için `parent_id` ile `clipped` alanlarını döndürür. `layer.select_many` bir `layer_ids` listesi alır. Listedeki son katman aktif hedef olur. `layer.group` aynı gruptaki seçili katmanları isteğe bağlı bir `name` ile yeni bir gruba taşır. `layer.ungroup` doğrudan çocukları grup sırasına geri çıkarır. `layer.reparent` bir `parent_id` alır. Kök seviye için `0` kullanılır. `layer.set_clipping` için `clipped` değerini verin. Kırpma, aşağıdaki en yakın kırpılmamış raster veya grubun alfa kapsamını kullanır.
 
+`document.crop_canvas` kaynak görüntünün sol üstüne göre `x`, `y`, `width`, `height` tam sayılarını alır. Kutu boş olamaz ve kaynak sınırları içinde kalır. `document.reset_canvas_crop` alanları tekrar görünür yapar. `inspect_document` içindeki `width` ve `height` kaynak boyutları, `canvas_bounds` ise geçerli görünür kutudur. Kaynak koordinatları mevcut fırça, seçim ve damlalık komutları için değişmez. Önizleme, histogram ve export görünür alanla sınırlıdır. GSP v6 kaynak pikselleri ve kırpma sınırlarını birlikte saklar; kırpılmamış belgeler eski sürüm biçiminde yazılır.
+
 `preview_document` güncel kompoziti PNG olarak verir. `preview_edit`, `edit_document` ile aynı işlemleri alır, değişiklikleri önizler ve geri sarar. Aynı revizyonu kullanarak `edit_document` çağırınca değişiklikler uygulanır. CLI PNG’yi `image_base64` alanında, MCP `image/png` içerik bloğunda döndürür.
 
 ## MCP istemcisi

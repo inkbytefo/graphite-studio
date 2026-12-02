@@ -16,7 +16,10 @@ bool BrushEngine::Begin(Document& document, const BrushParams& params, float x, 
     m_Params = params;
     m_OffsetX = layer.props.x;
     m_OffsetY = layer.props.y;
-    m_Clip = {0, 0, stack.Width(), stack.Height()};
+    auto canvas = stack.CanvasBounds();
+    canvas.x -= m_OffsetX;
+    canvas.y -= m_OffsetY;
+    m_Clip = Intersect(stack.SourceBounds(), canvas);
     if (!document.selection.Empty()) {
         auto area = document.selection;
         area.x -= layer.props.x;

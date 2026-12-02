@@ -6,10 +6,13 @@ namespace agent {
 
 class LiveSession {
 public:
+    struct ReviewImage {
+        GLuint texture = 0;
+        int width = 0, height = 0;
+    };
     struct Review {
         std::string label;
-        GLuint before = 0, after = 0;
-        int width = 0, height = 0;
+        ReviewImage before, after;
         bool stale = false;
         std::size_t operations = 0;
     };

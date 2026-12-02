@@ -37,6 +37,8 @@ const Workspace::Command Workspace::Commands[] = {
     {Action::Quit, Group::File, "Quit Graphite Studio", "Ctrl+Q", Ctrl | ImGuiKey_Q},
     {Action::Undo, Group::Edit, "Undo", "Ctrl+Z", Ctrl | ImGuiKey_Z},
     {Action::Redo, Group::Edit, "Redo", "Ctrl+Shift+Z", Ctrl | Shift | ImGuiKey_Z},
+    {Action::Crop, Group::Edit, "Crop canvas", nullptr},
+    {Action::ResetCrop, Group::Edit, "Reveal source canvas", nullptr},
     {Action::SelectAll, Group::Select, "Select all pixels", "Ctrl+A", Ctrl | ImGuiKey_A},
     {Action::Deselect, Group::Select, "Deselect", "Ctrl+D", Ctrl | ImGuiKey_D},
     {Action::ColorRange, Group::Select, "Color range", nullptr},
@@ -160,6 +162,8 @@ bool Workspace::Enabled(Action action) const {
             (!insertionParent->props.locked && layers.Depth(insertionParent->id) < core::LayerStack::MaxGroupDepth));
     };
     switch (action) {
+    case Action::Crop: return !m_Canvas.Cropping();
+    case Action::ResetCrop: return layers.CanvasBounds() != layers.SourceBounds();
     case Action::Undo: return doc->history.CanUndo() || m_Canvas.Busy() || m_Property.layer;
     case Action::Redo: return doc->history.CanRedo() && !m_Canvas.Busy() && !m_Property.layer;
     case Action::Deselect: case Action::Feather: return !doc->selection.Empty();
@@ -195,6 +199,7 @@ bool Workspace::Enabled(Action action) const {
 void Workspace::Execute(Action action) {
     if (!Enabled(action)) return;
     m_Canvas.EndGesture();
+    if (action != Action::Crop) m_Canvas.CancelCrop();
     FinishProperty();
     auto* doc = Active();
     using namespace core::commands;
@@ -213,7 +218,9 @@ void Workspace::Execute(Action action) {
     case Action::Quit: RequestQuit(); break;
     case Action::Undo: doc->history.Undo(doc->layers); break;
     case Action::Redo: doc->history.Redo(doc->layers); break;
-    case Action::SelectAll: SetSelection(*doc, {0, 0, doc->layers.Width(), doc->layers.Height()}); break;
+    case Action::Crop: m_Canvas.BeginCrop(); break;
+    case Action::ResetCrop: ResetCanvasCrop(*doc); m_Canvas.Fit(); break;
+    case Action::SelectAll: SetSelection(*doc, doc->layers.CanvasBounds()); break;
     case Action::Deselect: SetSelection(*doc, {}); break;
     case Action::ColorRange:
         std::copy_n(m_Canvas.Brush().color.begin(), 3, m_RangeColor.begin());
@@ -562,11 +569,11 @@ void Workspace::RenderStatus() {
     if (const auto* doc = Active()) {
         ImGui::Text("%.0f%%", m_Canvas.Zoom() * 100);
         ImGui::SameLine(65);
-        ImGui::TextDisabled("%d × %d   /   RGBA 8-bit", doc->layers.Width(), doc->layers.Height());
+        ImGui::TextDisabled("%d × %d   /   RGBA 8-bit", doc->layers.CanvasBounds().w, doc->layers.CanvasBounds().h);
         const auto point = m_Canvas.Pixel();
         if (point.x >= 0) {
             ImGui::SameLine(270);
-            ImGui::TextDisabled("X %d   Y %d", int(point.x), int(point.y));
+            ImGui::TextDisabled("X %d   Y %d", int(point.x) - doc->layers.CanvasBounds().x, int(point.y) - doc->layers.CanvasBounds().y);
         }
         if (doc->layers.EditingMask()) {
             ImGui::SameLine(420);
@@ -578,7 +585,7 @@ void Workspace::RenderStatus() {
     if (!m_Message.empty() && ImGui::GetTime() < m_MessageUntil) {
         const float x = ImGui::GetWindowWidth() - ImGui::CalcTextSize(m_Message.c_str()).x - 16;
         ImGui::SameLine(std::max(ImGui::GetCursorPosX(), x));
-        ImGui::TextColored(m_Error ? ImVec4{1.0f, 0.66f, 0.57f, 1.0f} : Gold, "%s", m_Message.c_str());
+        ImGui::TextColored(m_Error ? theme::Editor::TextError : Gold, "%s", m_Message.c_str());
     }
     ImGui::EndChild();
     ImGui::PopStyleColor();

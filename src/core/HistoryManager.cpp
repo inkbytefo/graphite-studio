@@ -8,7 +8,8 @@ void HistoryManager::Commit(const LayerStack& stack, std::string name) {
     if (m_Suspended) return;
     auto state = stack.Capture();
     if (m_Current >= 0 && m_Entries[m_Current].stack.layers == state.layers &&
-        m_Entries[m_Current].stack.resolutionPpi == state.resolutionPpi) return;
+        m_Entries[m_Current].stack.resolutionPpi == state.resolutionPpi &&
+        m_Entries[m_Current].stack.crop == state.crop) return;
     std::vector<Entry> entries(m_Entries.begin(), m_Entries.begin() + m_Current + 1);
     entries.push_back({m_NextRevision, std::move(name), std::move(state)});
     const auto retainedBytes = Trim(entries);

@@ -109,10 +109,8 @@ struct LiveSession::State {
         pending.arguments = args;
         pending.view.label = args.value("label", std::string("Agent edit"));
         pending.view.operations = args.at("operations").size();
-        pending.view.width = beforeImage.GetWidth();
-        pending.view.height = beforeImage.GetHeight();
-        pending.view.before = Upload(beforeImage, pending.textures[0]);
-        pending.view.after = Upload(afterImage, pending.textures[1]);
+        pending.view.before = {Upload(beforeImage, pending.textures[0]), beforeImage.GetWidth(), beforeImage.GetHeight()};
+        pending.view.after = {Upload(afterImage, pending.textures[1]), afterImage.GetWidth(), afterImage.GetHeight()};
         status = "Agent proposal ready for review.";
         return {{{"proposal_id", pending.id}, {"document_id", tab}, {"revision", revision}, {"status", "pending"}}, {}};
     }

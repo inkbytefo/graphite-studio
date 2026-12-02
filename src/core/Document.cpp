@@ -12,7 +12,9 @@
 namespace core {
 namespace {
 constexpr std::array<char, 8> Magic{'G', 'R', 'A', 'P', 'H', 'I', 'T', 'E'};
-constexpr std::uint32_t Version = 5;
+constexpr std::uint32_t HierarchyVersion = 5;
+constexpr std::uint32_t CropVersion = 6;
+constexpr auto Version = CropVersion;
 constexpr std::uint32_t NameLimit = 1024;
 
 void Write(std::ostream& out, std::uint32_t value) {
@@ -132,6 +134,12 @@ std::unique_ptr<Document> Document::OpenProject(const std::filesystem::path& pat
         Require(ppi <= LayerStack::MaxPpi && doc->layers.SetResolutionPpi(static_cast<int>(ppi)),
             "Invalid print resolution.");
     }
+    if (version >= CropVersion) {
+        const auto x = Read(in), y = Read(in), w = Read(in), h = Read(in);
+        Require(x <= width && y <= height && w <= width && h <= height &&
+            doc->layers.SetCanvasBounds({static_cast<int>(x), static_cast<int>(y), static_cast<int>(w), static_cast<int>(h)}),
+            "Invalid canvas bounds.");
+    }
     std::vector<std::uint32_t> selection;
     if (version >= 5) {
         const auto size = Read(in);
@@ -231,7 +239,9 @@ bool Document::SaveCopy(const std::filesystem::path& path, std::string& error, b
             if (kind == LayerKind::Levels) version = std::max(version, 2u);
         }
         if (layers.ResolutionPpi() != LayerStack::DefaultPpi) version = std::max(version, 4u);
-        if (layers.HasHierarchy() || layers.MultiSelected().size() > 1) version = Version;
+        if (layers.HasHierarchy() || layers.MultiSelected().size() > 1) version = HierarchyVersion;
+        const auto crop = layers.CanvasBounds();
+        if (crop != layers.SourceBounds()) version = CropVersion;
         Write(out, version);
         Write(out, layers.Width());
         Write(out, layers.Height());
@@ -239,6 +249,8 @@ bool Document::SaveCopy(const std::filesystem::path& path, std::string& error, b
         Write(out, layers.SelectedIndex());
         WriteName(out, m_Name);
         if (version >= 4) Write(out, layers.ResolutionPpi());
+        if (version >= CropVersion)
+            for (const int value : {crop.x, crop.y, crop.w, crop.h}) Write(out, value);
         if (version >= 5) {
             Write(out, layers.MultiSelected().size());
             for (const auto id : layers.MultiSelected()) Write(out, layers.Index(id));

@@ -163,7 +163,7 @@ Json EditorHost::Describe() const {
     const auto* selected = doc.layers.Selected();
     return {{"document_id", m_Id}, {"revision", m_Revision}, {"name", doc.Name()},
         {"path", doc.Path().empty() || m_LiveDocument ? "" : core::PathText(doc.Path().lexically_relative(m_Workspace))},
-        {"width", doc.layers.Width()}, {"height", doc.layers.Height()}, {"ppi", doc.layers.ResolutionPpi()}, {"dirty", doc.Dirty()},
+        {"width", doc.layers.Width()}, {"height", doc.layers.Height()}, {"canvas_bounds", RectData(doc.layers.CanvasBounds())}, {"ppi", doc.layers.ResolutionPpi()}, {"dirty", doc.Dirty()},
         {"selection", RectData(doc.selection)}, {"selection_has_coverage", !!doc.selectionPixels}, {"selected_layer_id", selected ? selected->id : 0},
         {"selected_layer_ids", doc.layers.MultiSelected()},
         {"target", doc.layers.EditingMask() ? "mask" : "pixels"}, {"layers", std::move(layers)},
@@ -181,6 +181,16 @@ void EditorHost::Replace(std::unique_ptr<core::Document> document) {
 bool EditorHost::Edit(core::Document& doc, const Json& edit) {
     using namespace core::commands;
     const auto operation = String(Field(edit, "op"), 64);
+    if (operation == "document.crop_canvas") {
+        Fields(edit, {"op", "x", "y", "width", "height"});
+        return SetCanvasCrop(doc, {
+            Int(Field(edit, "x"), 0, doc.layers.Width() - 1), Int(Field(edit, "y"), 0, doc.layers.Height() - 1),
+            Int(Field(edit, "width"), 1, doc.layers.Width()), Int(Field(edit, "height"), 1, doc.layers.Height())});
+    }
+    if (operation == "document.reset_canvas_crop") {
+        Fields(edit, {"op"});
+        return ResetCanvasCrop(doc);
+    }
     if (operation == "document.set_print_resolution") {
         Fields(edit, {"op", "ppi"});
         return SetPrintResolution(doc, Int(Field(edit, "ppi"), core::LayerStack::MinPpi, core::LayerStack::MaxPpi));
@@ -219,7 +229,7 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
     if (operation == "selection.clear" || operation == "selection.all") {
         Fields(edit, {"op"});
         return SetSelection(doc, operation == "selection.clear" ? core::Rect{} :
-            core::Rect{0, 0, doc.layers.Width(), doc.layers.Height()});
+            doc.layers.CanvasBounds());
     }
     if (operation == "layer.merge_visible") {
         Fields(edit, {"op"});
@@ -509,6 +519,10 @@ Json EditorHost::Tools() {
     const Json channelMix{{"type", "array"}, {"minItems", 3}, {"maxItems", 3}, {"items", unit}};
     const Json ppi{{"type", "integer"}, {"minimum", core::LayerStack::MinPpi}, {"maximum", core::LayerStack::MaxPpi}};
     Json edits = Json::array({
+        Operation("document.crop_canvas", {{"x", {{"type", "integer"}, {"minimum", 0}}},
+            {"y", {{"type", "integer"}, {"minimum", 0}}}, {"width", positive}, {"height", positive}},
+            {"x", "y", "width", "height"}),
+        Operation("document.reset_canvas_crop", Json::object(), Json::array()),
         Operation("document.set_print_resolution", {{"ppi", ppi}}, {"ppi"}),
         Operation("layer.add", {{"kind", {{"type", "string"}, {"enum", {"raster", "brightness_contrast", "levels", "curves", "black_white", "group"}}}},
             {"name", text}}, {"kind"}),

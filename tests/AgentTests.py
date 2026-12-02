@@ -94,6 +94,30 @@ def test_layer_organization(binary, workspace):
     assert replies[5]["result"]["layers"] == grouped["layers"]
 
 
+def test_canvas_crop(binary, workspace):
+    full = dict(x=0, y=0, width=12, height=10)
+    crop = dict(x=2, y=1, width=8, height=6)
+    rev = lambda n: {"document_id": 1, "expected_revision": n}
+    replies = run(binary, "--jsonl", workspace, [
+        request("new_document", name="Crop", width=12, height=10),
+        request("edit_document", **rev(1), operations=[
+            {"op": "document.crop_canvas", **crop}, {"op": "document.crop_canvas", **dict(crop, x=11)},
+        ]),
+        request("inspect_document"),
+        request("edit_document", **rev(1), operations=[{"op": "document.crop_canvas", **crop}]),
+        request("save_document", **rev(2), path="crop.gsp"),
+        request("edit_document", **rev(2), operations=[{"op": "document.reset_canvas_crop"}]),
+        request("undo_document", **rev(3)),
+    ])
+    assert [r["ok"] for r in replies] == [True, False, True, True, True, True, True]
+    assert replies[2]["result"] == replies[0]["result"] and replies[2]["result"]["canvas_bounds"] == full
+    assert replies[3]["result"]["canvas_bounds"] == crop
+    assert replies[5]["result"]["canvas_bounds"] == full and replies[6]["result"]["canvas_bounds"] == crop
+    assert (workspace / "crop.gsp").read_bytes()[:12] == b"GRAPHITE\x06\x00\x00\x00"
+    reopened, = run(binary, "--jsonl", workspace, [request("open_document", path="crop.gsp")])
+    assert reopened["ok"] and reopened["result"]["canvas_bounds"] == crop
+
+
 def test_mcp(binary, workspace, new, gpu):
     operations = [
         {"op": "layer.add", "kind": "brightness_contrast"},
@@ -133,7 +157,8 @@ def test_mcp(binary, workspace, new, gpu):
     tools = {entry["name"]: entry for entry in responses[2]["tools"]}
     schema_operations = tools["edit_document"]["inputSchema"]["properties"]["operations"]["items"]["oneOf"]
     names = {operation["properties"]["op"]["const"] for operation in schema_operations}
-    assert {"layer.select_many", "layer.group", "layer.ungroup", "layer.reparent", "layer.set_clipping"} <= names
+    assert {"layer.select_many", "layer.group", "layer.ungroup", "layer.reparent", "layer.set_clipping",
+        "document.crop_canvas", "document.reset_canvas_crop"} <= names
     assert responses[3]["structuredContent"]["revision"] == 1
     if not gpu:
         return
@@ -167,4 +192,5 @@ if __name__ == "__main__":
         workspace = Path(directory)
         new = test_cli(args.binary, workspace)
         test_layer_organization(args.binary, workspace)
+        test_canvas_crop(args.binary, workspace)
         test_mcp(args.binary, workspace, new, args.gpu)

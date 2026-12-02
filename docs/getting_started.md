@@ -40,6 +40,10 @@ Katmanlar listesinde piksel veya maske minyatürüne tıklayarak fırça hedefin
 
 **+ Group** yeni grup oluşturur. Grubun yanındaki ok, çocuk katmanları açar veya kapatır. Bir katmanı gruba taşımak için Alt tuşu basılıyken katmanı grup satırına sürükleyin. Kırpma maskesini Layer menüsünden veya katman bağlam menüsünden oluşturabilirsiniz. Geçerli taban katmanı kırpılan katmanın altındaki aynı seviyede bulunur.
 
+### Tahribatsız tuval kırpma
+
+**Edit → Crop canvas** ile kaynak tuval üzerinde bir kutu çizin veya konumu ve boyutu piksel olarak girin. Oran menüsünden serbest ya da sabit oran seçebilirsiniz. Gölgelenen alan değişiklik onaylanana kadar yalnızca önizlemedir. **Apply crop** ile uygulayın; **Cancel crop** veya Esc belgeyi değiştirmeden çıkar. Uygulanan kırpma tek adımda geri alınır. **Edit → Reveal source canvas** görüntüyü tekrar kaynak boyutuna getirir. Export görünür kutuyu 0,0 başlangıcından yazarken GSP v6 gizlenen pikselleri ve kutuyu birlikte saklar.
+
 ## İkonlar ve uygulama logosu
 
 **Workspace → Icon library** bütün ikonları gösterir. Soluk çizilenler yol haritasındaki araçlara aittir. Araç şeridindeki renk düğmeleri ön ve arka rengi değiştirir veya varsayılan renklere döner. **Workspace → Window** pencere işlemlerine erişim sağlar.

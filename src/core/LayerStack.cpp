@@ -219,8 +219,20 @@ bool LayerStack::Move(std::uint64_t id, int to) {
     return true;
 }
 
+bool LayerStack::SetCanvasBounds(Rect bounds) {
+    if (bounds.Empty() || bounds.x < 0 || bounds.y < 0 ||
+        bounds.w > m_Width || bounds.h > m_Height ||
+        bounds.x > m_Width - bounds.w || bounds.y > m_Height - bounds.h) return false;
+    const Rect crop = bounds == SourceBounds() ? Rect{} : bounds;
+    if (crop != m_Crop) {
+        m_Crop = crop;
+        Touch();
+    }
+    return true;
+}
+
 LayerStackSnapshot LayerStack::Capture() const {
-    LayerStackSnapshot result{{}, m_Selected, m_EditMask, m_ResolutionPpi, m_MultiSelected};
+    LayerStackSnapshot result{{}, m_Selected, m_EditMask, m_ResolutionPpi, m_MultiSelected, m_Crop};
     result.layers.reserve(m_Layers.size());
     for (const auto& layer : m_Layers)
         result.layers.push_back({layer->id, layer->props,
@@ -253,6 +265,7 @@ void LayerStack::Restore(const LayerStackSnapshot& snapshot) {
     m_Selected = snapshot.selected;
     m_EditMask = snapshot.editMask;
     m_ResolutionPpi = snapshot.resolutionPpi;
+    m_Crop = snapshot.crop;
     m_MultiSelected = snapshot.multiSelection;
     ++m_SelectionRevision;
     Touch();

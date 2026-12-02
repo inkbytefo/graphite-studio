@@ -94,12 +94,12 @@ void Workspace::RenderPrintSize() {
     CenterModal(430);
     if (!ImGui::BeginPopupModal("Print size", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
     if (const auto* doc = Active()) {
-        ImGui::Text("%d × %d pixels", doc->layers.Width(), doc->layers.Height());
+        ImGui::Text("%d × %d pixels", doc->layers.CanvasBounds().w, doc->layers.CanvasBounds().h);
         ImGui::SetNextItemWidth(135);
         ImGui::InputInt("Pixels per inch", &m_PrintPpi);
         const bool valid = m_PrintPpi >= core::LayerStack::MinPpi && m_PrintPpi <= core::LayerStack::MaxPpi;
         if (valid) {
-            const double width = double(doc->layers.Width()) / m_PrintPpi, height = double(doc->layers.Height()) / m_PrintPpi;
+            const double width = double(doc->layers.CanvasBounds().w) / m_PrintPpi, height = double(doc->layers.CanvasBounds().h) / m_PrintPpi;
             ImGui::Text("%.2f × %.2f in    %.1f × %.1f mm", width, height, width * 25.4, height * 25.4);
         }
         ImGui::TextDisabled("Pixel dimensions are preserved. PNG exports include the print resolution.");

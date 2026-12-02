@@ -10,6 +10,8 @@ bool AddLayer(Document& document, LayerKind kind, std::string name = {});
 bool ValidTone(const LayerProperties& props);
 bool UpdateLayer(Document& document, std::uint64_t id, const LayerProperties& props,
                  const char* historyLabel = nullptr);
+bool SetCanvasCrop(Document& document, Rect bounds);
+bool ResetCanvasCrop(Document& document);
 bool SetPrintResolution(Document& document, int ppi);
 bool SetSelection(Document& document, Rect bounds);
 bool SelectPolygon(Document& document, std::span<const std::array<float, 2>> points);

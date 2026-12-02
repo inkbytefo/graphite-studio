@@ -80,6 +80,17 @@ bool UpdateLayer(Document& document, std::uint64_t id, const LayerProperties& pr
     return true;
 }
 
+bool SetCanvasCrop(Document& document, Rect bounds) {
+    const auto previous = document.layers.CanvasBounds();
+    if (!document.layers.SetCanvasBounds(bounds)) return false;
+    if (previous != bounds) Commit(document, "Crop canvas");
+    return true;
+}
+
+bool ResetCanvasCrop(Document& document) {
+    return SetCanvasCrop(document, document.layers.SourceBounds());
+}
+
 bool SetPrintResolution(Document& document, int ppi) {
     if (!document.layers.SetResolutionPpi(ppi)) return false;
     document.history.Commit(document.layers, "Print resolution");
@@ -247,7 +258,10 @@ bool ClearSelectionPixels(Document& document) {
     auto& stack = document.layers;
     auto& layer = *stack.Selected();
     Raster& raster = stack.EditingMask() ? *layer.mask : *layer.image;
-    const auto area = AreaOnLayer(document, layer);
+    auto canvas = stack.CanvasBounds();
+    canvas.x -= layer.props.x;
+    canvas.y -= layer.props.y;
+    const auto area = Intersect(AreaOnLayer(document, layer), canvas);
     if (area.Empty()) return false;
     const int channels = raster.Channels();
     for (int y = area.y; y < area.y + area.h; ++y) {

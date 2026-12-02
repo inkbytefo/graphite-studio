@@ -5,6 +5,9 @@
 
 namespace gui {
 namespace {
+struct CropRatio { const char* name; int width, height; };
+
+constexpr CropRatio CropRatios[]{{"Free", 1, 1}, {"1:1", 1, 1}, {"4:3", 4, 3}, {"3:2", 3, 2}, {"16:9", 16, 9}};
 constexpr float ZoomLevels[]{0.02f, 0.04f, 0.0625f, 0.125f, 0.25f, 0.33333f, 0.5f,
     0.66667f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f, 12.0f, 16.0f, 32.0f, 64.0f};
 
@@ -57,6 +60,7 @@ void SelectionEdge(ImDrawList* draw, ImVec2 p, ImVec2 q, float phase) {
 void CanvasView::Bind(core::Document* document, ViewState* view) {
     if (m_Document == document) return;
     EndGesture();
+    CancelCrop();
     m_Document = document;
     m_View = view;
     m_Pixel = {-1, -1};
@@ -67,6 +71,7 @@ bool CanvasView::Busy() const { return m_Gesture != Gesture::None; }
 
 void CanvasView::UseTool(Tool tool) {
     EndGesture();
+    CancelCrop();
     m_Tool = tool;
 }
 
@@ -98,9 +103,132 @@ void CanvasView::ZoomStep(bool in) {
     if (m_View) ZoomAt(Step(m_View->zoom, in), m_Center);
 }
 
+core::Rect CanvasView::DisplayBounds() const {
+    const auto& layers = m_Document->layers;
+    return m_Cropping ? layers.SourceBounds() : layers.CanvasBounds();
+}
+
 ImVec2 CanvasView::ImageOrigin() const {
-    return {m_Center.x + m_View->pan.x - m_Document->layers.Width() * m_View->zoom * 0.5f,
-            m_Center.y + m_View->pan.y - m_Document->layers.Height() * m_View->zoom * 0.5f};
+    const auto [x, y, w, h] = DisplayBounds();
+    return {m_Center.x + m_View->pan.x - (x + w * 0.5f) * m_View->zoom,
+            m_Center.y + m_View->pan.y - (y + h * 0.5f) * m_View->zoom};
+}
+
+void CanvasView::BeginCrop() {
+    if (!m_Document || m_Cropping) return;
+    m_Cropping = true;
+    m_ViewBeforeCrop = *m_View;
+    m_CropDraft = m_Document->layers.CanvasBounds();
+    m_CropRatio = 0;
+    Fit();
+}
+
+void CanvasView::CancelCrop() {
+    if (!m_Cropping) return;
+    m_Cropping = false;
+    m_CropAnchor.reset();
+    *m_View = m_ViewBeforeCrop;
+}
+
+void CanvasView::CropControls() {
+    auto& d = m_CropDraft;
+    const auto source = m_Document->layers.SourceBounds();
+    ImGui::TextUnformatted("Canvas crop preview. Drag on the canvas or enter dimensions.");
+    ImGui::SetNextItemWidth(95);
+    if (ImGui::BeginCombo("Ratio", CropRatios[m_CropRatio].name)) {
+        for (int i = 0; i < IM_ARRAYSIZE(CropRatios); ++i)
+            if (ImGui::Selectable(CropRatios[i].name, i == m_CropRatio)) m_CropRatio = i;
+        ImGui::EndCombo();
+    }
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(170);
+    int origin[2]{d.x, d.y};
+    ImGui::InputInt2("Origin", origin);
+    d.x = std::clamp(origin[0], 0, source.w - 1);
+    d.y = std::clamp(origin[1], 0, source.h - 1);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(170);
+    int size[2]{d.w, d.h};
+    ImGui::InputInt2("Size", size);
+    const int maxW = source.w - d.x, maxH = source.h - d.y;
+    if (m_CropRatio) {
+        const auto [ratio, num, den] = CropRatios[m_CropRatio];
+        const int minX = std::max(0, d.x - (num - maxW)), minY = std::max(0, d.y - (den - maxH));
+        if (maxW < num && source.w >= num) d.x = minX;
+        if (maxH < den && source.h >= den) d.y = minY;
+        const int limit = std::min((source.w - d.x) / num, (source.h - d.y) / den);
+        if (!limit) {
+            m_CropRatio = 0;
+            d.w = std::clamp(size[0], 1, maxW);
+            d.h = std::clamp(size[1], 1, maxH);
+        } else {
+            const int requested = size[0] == d.w && size[1] != d.h ? size[1] / den : size[0] / num;
+            const int units = std::clamp(requested, 1, limit);
+            d.w = units * num;
+            d.h = units * den;
+        }
+    } else {
+        d.w = std::clamp(size[0], 1, maxW);
+        d.h = std::clamp(size[1], 1, maxH);
+    }
+    const bool editing = ImGui::IsAnyItemActive();
+    if (ImGui::Button("Apply crop") || (!editing && ImGui::IsKeyPressed(ImGuiKey_Enter))) {
+        if (core::commands::SetCanvasCrop(*m_Document, d)) {
+            CancelCrop();
+            Fit();
+        }
+        return;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel crop") || ImGui::IsKeyPressed(ImGuiKey_Escape)) CancelCrop();
+}
+
+void CanvasView::HandleCropInput(bool hovered) {
+    const auto& io = ImGui::GetIO();
+    const auto mouse = io.MousePos;
+    if (io.AppFocusLost || !ImGui::IsMousePosValid(&mouse)) {
+        m_CropAnchor.reset();
+        return;
+    }
+    const auto origin = ImageOrigin();
+    const auto zoom = m_View->zoom;
+    const auto source = m_Document->layers.SourceBounds();
+    const auto x = (mouse.x - origin.x) / zoom, y = (mouse.y - origin.y) / zoom;
+    if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+        x >= 0 && x < source.w && y >= 0 && y < source.h)
+        m_CropAnchor = std::array{static_cast<int>(x), static_cast<int>(y)};
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) m_CropAnchor.reset();
+    if (!m_CropAnchor || !ImGui::IsMouseDragging(ImGuiMouseButton_Left)) return;
+
+    const auto [ax, ay] = *m_CropAnchor;
+    const int bx = static_cast<int>(std::clamp(x, 0.0f, float(source.w - 1)));
+    const int by = static_cast<int>(std::clamp(y, 0.0f, float(source.h - 1)));
+    if (!m_CropRatio) {
+        m_CropDraft = {std::min(ax, bx), std::min(ay, by), std::abs(bx - ax) + 1, std::abs(by - ay) + 1};
+        return;
+    }
+    const auto [ratio, num, den] = CropRatios[m_CropRatio];
+    const auto left = bx < ax, up = by < ay;
+    const int limit = std::min((left ? ax + 1 : source.w - ax) / num,
+        (up ? ay + 1 : source.h - ay) / den);
+    if (!limit) return;
+    const int units = std::clamp(std::max((std::abs(bx - ax) + 1) / num,
+        (std::abs(by - ay) + 1) / den), 1, limit);
+    const int w = units * num, h = units * den;
+    m_CropDraft = {left ? ax - w + 1 : ax, up ? ay - h + 1 : ay, w, h};
+}
+
+void CanvasView::DrawCropPreview(ImDrawList* draw, ImVec2 top, ImVec2 bottom) const {
+    const auto zoom = m_View->zoom;
+    const auto d = m_CropDraft;
+    const ImVec2 a{top.x + d.x * zoom, top.y + d.y * zoom};
+    const ImVec2 b{a.x + d.w * zoom, a.y + d.h * zoom};
+    constexpr auto Shade = IM_COL32(0, 0, 0, 150);
+    draw->AddRectFilled(top, {bottom.x, a.y}, Shade);
+    draw->AddRectFilled({top.x, b.y}, bottom, Shade);
+    draw->AddRectFilled({top.x, a.y}, {a.x, b.y}, Shade);
+    draw->AddRectFilled({b.x, a.y}, {bottom.x, b.y}, Shade);
+    draw->AddRect(a, b, IM_COL32_WHITE);
 }
 
 void CanvasView::EndGesture(bool cancel) {
@@ -151,7 +279,9 @@ void CanvasView::HandleInput(bool hovered) {
     const auto origin = ImageOrigin();
     const float zoom = m_View->zoom;
     const ImVec2 pixel{(mouse.x - origin.x) / zoom, (mouse.y - origin.y) / zoom};
-    const bool inside = pixel.x >= 0 && pixel.y >= 0 && pixel.x < stack.Width() && pixel.y < stack.Height();
+    const auto bounds = DisplayBounds();
+    const bool inside = pixel.x >= bounds.x && pixel.y >= bounds.y &&
+        pixel.x < bounds.x + bounds.w && pixel.y < bounds.y + bounds.h;
     m_Pixel = hovered && inside ? pixel : ImVec2{-1, -1};
     const bool pan = m_Tool == Tool::Hand || ImGui::IsKeyDown(ImGuiKey_Space);
 
@@ -258,13 +388,21 @@ void CanvasView::HandleInput(bool hovered) {
 
 void CanvasView::DrawImage(ImDrawList* draw) {
     const auto& stack = m_Document->layers;
-    const auto top = ImageOrigin();
+    const auto origin = ImageOrigin();
     const auto zoom = m_View->zoom;
-    const ImVec2 bottom{top.x + stack.Width() * zoom, top.y + stack.Height() * zoom};
+    const auto [x, y, w, h] = DisplayBounds();
+    const ImVec2 top{origin.x + x * zoom, origin.y + y * zoom};
+    const ImVec2 bottom{top.x + w * zoom, top.y + h * zoom};
     draw->AddRectFilled({top.x - 1, top.y - 1}, {bottom.x + 4, bottom.y + 5}, IM_COL32(0, 0, 0, 100));
     Checkerboard(draw, top, bottom);
     if (const auto texture = m_Compositor.Render(stack))
-        draw->AddImage(static_cast<ImTextureID>(texture), top, bottom);
+        draw->AddImage(static_cast<ImTextureID>(texture), top, bottom,
+            {float(x) / stack.Width(), float(y) / stack.Height()},
+            {float(x + w) / stack.Width(), float(y + h) / stack.Height()});
+    if (m_Cropping) {
+        DrawCropPreview(draw, top, bottom);
+        return;
+    }
 
     if (m_ShowGrid && zoom >= 6.0f) {
         draw->PushClipRect(top, bottom, true);
@@ -276,17 +414,18 @@ void CanvasView::DrawImage(ImDrawList* draw) {
         draw->PopClipRect();
     }
 
+    draw->PushClipRect(top, bottom, true);
     const auto selection = m_Document->selection;
     if (!selection.Empty() && m_Document->selectionPixels) {
         const int step = std::max(1, int(std::ceil(1.5f / zoom)));
         const auto lo = draw->GetClipRectMin(), hi = draw->GetClipRectMax();
-        const int x0 = std::max(selection.x, int(std::floor((lo.x - top.x) / zoom)) - step);
-        const int y0 = std::max(selection.y, int(std::floor((lo.y - top.y) / zoom)) - step);
-        const int x1 = std::min(selection.x + selection.w, int(std::ceil((hi.x - top.x) / zoom)) + step);
-        const int y1 = std::min(selection.y + selection.h, int(std::ceil((hi.y - top.y) / zoom)) + step);
+        const int x0 = std::max(selection.x, int(std::floor((lo.x - origin.x) / zoom)) - step);
+        const int y0 = std::max(selection.y, int(std::floor((lo.y - origin.y) / zoom)) - step);
+        const int x1 = std::min(selection.x + selection.w, int(std::ceil((hi.x - origin.x) / zoom)) + step);
+        const int y1 = std::min(selection.y + selection.h, int(std::ceil((hi.y - origin.y) / zoom)) + step);
         const auto covered = [&](int x, int y) { return m_Document->SelectionCoverage(x, y) >= 32; };
         const auto line = [&](int x, int y, int a, int b) {
-            draw->AddLine({top.x + x * zoom, top.y + y * zoom}, {top.x + a * zoom, top.y + b * zoom},
+            draw->AddLine({origin.x + x * zoom, origin.y + y * zoom}, {origin.x + a * zoom, origin.y + b * zoom},
                 ((x / step + y / step) & 1) ? IM_COL32_WHITE : IM_COL32_BLACK);
         };
         for (int y = y0; y < y1; y += step) {
@@ -299,7 +438,7 @@ void CanvasView::DrawImage(ImDrawList* draw) {
             }
         }
     } else if (!selection.Empty()) {
-        const ImVec2 a{top.x + selection.x * zoom, top.y + selection.y * zoom};
+        const ImVec2 a{origin.x + selection.x * zoom, origin.y + selection.y * zoom};
         const ImVec2 b{a.x + selection.w * zoom, a.y + selection.h * zoom};
         const float phase = std::fmod(static_cast<float>(ImGui::GetTime()) * 12.0f, 10.0f);
         SelectionEdge(draw, a, {b.x, a.y}, phase);
@@ -308,30 +447,37 @@ void CanvasView::DrawImage(ImDrawList* draw) {
         SelectionEdge(draw, a, {a.x, b.y}, phase);
     }
     if (m_Lasso.size() > 1) {
-        const auto point = [&](const auto& at) { return ImVec2{top.x + at[0] * zoom, top.y + at[1] * zoom}; };
+        const auto point = [&](const auto& at) { return ImVec2{origin.x + at[0] * zoom, origin.y + at[1] * zoom}; };
         for (std::size_t i = 1; i < m_Lasso.size(); ++i) {
             draw->AddLine(point(m_Lasso[i - 1]), point(m_Lasso[i]), IM_COL32_BLACK, 3.0f);
             draw->AddLine(point(m_Lasso[i - 1]), point(m_Lasso[i]), IM_COL32_WHITE);
         }
     }
+    draw->PopClipRect();
 }
 
 void CanvasView::Render(ImVec2 size) {
     if (!m_Document || size.x <= 1 || size.y <= 1) return;
+    if (m_Cropping) {
+        CropControls();
+        size = ImGui::GetContentRegionAvail();
+        if (size.x <= 1 || size.y <= 1) return;
+    }
     const auto top = ImGui::GetCursorScreenPos();
     m_Center = {top.x + size.x * 0.5f, top.y + size.y * 0.5f};
     if (m_View->fit) {
         const float margin = std::min(32.0f, std::min(size.x, size.y) * 0.08f);
-        m_View->zoom = std::clamp(std::min((size.x - 2 * margin) / m_Document->layers.Width(),
-            (size.y - 2 * margin) / m_Document->layers.Height()), ZoomLevels[0], 4.0f);
+        m_View->zoom = std::clamp(std::min((size.x - 2 * margin) / DisplayBounds().w,
+            (size.y - 2 * margin) / DisplayBounds().h), ZoomLevels[0], 4.0f);
     }
     ImGui::InvisibleButton("##ImageViewport", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonMiddle);
     const bool hovered = ImGui::IsItemHovered();
-    HandleInput(hovered);
+    if (m_Cropping) HandleCropInput(hovered);
+    else HandleInput(hovered);
     auto* draw = ImGui::GetWindowDrawList();
     draw->PushClipRect(top, {top.x + size.x, top.y + size.y}, true);
     DrawImage(draw);
-    if (hovered && m_Pixel.x >= 0 && (m_Tool == Tool::Brush || m_Tool == Tool::Eraser) &&
+    if (!m_Cropping && hovered && m_Pixel.x >= 0 && (m_Tool == Tool::Brush || m_Tool == Tool::Eraser) &&
         !ImGui::IsKeyDown(ImGuiKey_Space) && m_Gesture != Gesture::Pan && core::commands::CanPaint(*m_Document)) {
         const auto mouse = ImGui::GetIO().MousePos;
         const float radius = std::max(2.0f, m_Brush.size * m_View->zoom * 0.5f);

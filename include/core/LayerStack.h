@@ -18,6 +18,7 @@ struct LayerStackSnapshot {
     bool editMask = false;
     int resolutionPpi = 96;
     std::vector<std::uint64_t> multiSelection;
+    Rect crop;
 };
 
 class LayerStack {
@@ -29,6 +30,9 @@ public:
 
     int Width() const { return m_Width; }
     int Height() const { return m_Height; }
+    Rect SourceBounds() const { return {0, 0, m_Width, m_Height}; }
+    Rect CanvasBounds() const { return m_Crop.Empty() ? SourceBounds() : m_Crop; }
+    bool SetCanvasBounds(Rect bounds);
     int ResolutionPpi() const { return m_ResolutionPpi; }
     bool SetResolutionPpi(int ppi);
     int Count() const { return static_cast<int>(m_Layers.size()); }
@@ -66,6 +70,7 @@ public:
 private:
     std::size_t RasterBytes() const;
     int m_Width, m_Height;
+    Rect m_Crop;
     std::vector<std::unique_ptr<Layer>> m_Layers;
     std::uint64_t m_Selected = 0, m_NextId = 1, m_Revision = 1;
     bool m_EditMask = false;

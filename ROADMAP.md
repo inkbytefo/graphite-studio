@@ -39,4 +39,4 @@ Ajan sözleşmesi, erişilebilirlik, performans ve CI her aşamada ilerler. Wind
 | Photoshop 2026 LTS, 27.11.1 | Tahribatsız kırpma, kaynak koruyan dönüşüm, maskelenebilir filtreler, rötuş katmanları ve tekrar kullanılabilir eylemler. [Adobe sürüm notları](https://helpx.adobe.com/photoshop/desktop/whats-new/photoshop-on-desktop-release-notes.html) · [Tahribatsız düzenleme](https://helpx.adobe.com/photoshop/desktop/create-manage-layers/create-layer-compositions/non-destructive-editing-techniques.html) |
 | Kasım 2026 masaüstü sürümü, 28.0 | Bölünmüş önce/sonra görünümü, üretken düzenleme varyantları, büyütme ve yeniden kadraj. [Adobe yenilikleri](https://helpx.adobe.com/photoshop/desktop/whats-new/whats-new-in-adobe-photoshop-on-desktop.html) |
 
-[Görevler, bağımlılıklar ve kabul ölçütleri](docs/editor-task-list.md) · [Mevcut CLI ve MCP kullanımı](docs/agent-editor.md) · [Editör mimarisi](docs/architecture.md)
+[Görevler, bağımlılıklar ve kabul ölçütleri](docs/editor-task-list.md) · [Mevcut CLI ve MCP kullanımı](docs/agent-editor.md) · [Editör mimarisi](docs/architecture.md) · [Sanat yönü ve tema](docs/art-direction.md)

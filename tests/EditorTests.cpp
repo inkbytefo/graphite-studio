@@ -43,6 +43,46 @@ public:
     std::filesystem::path path;
 };
 
+void TestCanvasCrop() {
+    Temp temp;
+    auto doc = Document::Create("Crop", 8, 6, {10, 20, 30, 255});
+    auto& layers = doc->layers;
+    const Rect original{0, 0, 8, 6}, crop{2, 1, 4, 3};
+    const auto source = layers.Selected()->image->Pixels();
+    const auto revision = doc->history.CurrentRevision();
+    Check(!commands::SetCanvasCrop(*doc, {-1, 0, 3, 3}) &&
+        !commands::SetCanvasCrop(*doc, {7, 5, 3, 2}) &&
+        doc->history.CurrentRevision() == revision, "Reject invalid crop without committing history");
+    Check(commands::SetCanvasCrop(*doc, crop) && layers.CanvasBounds() == crop, "Apply crop metadata");
+    Check(layers.Width() == 8 && layers.Height() == 6 && layers.Selected()->image->Pixels() == source, "Preserve source pixels");
+    Check(doc->history.Undo(layers) && layers.CanvasBounds() == original, "Undo crop");
+    Check(doc->history.Redo(layers) && layers.CanvasBounds() == crop, "Redo crop");
+    const auto path = temp.path / "crop.gsp";
+    std::string error;
+    Check(doc->Save(path, error), "Save crop project");
+    auto reopened = Document::Open(path, error);
+    Check(reopened && reopened->layers.CanvasBounds() == crop, "Restore crop bounds from project");
+    Check(commands::ResetCanvasCrop(*reopened) && reopened->layers.CanvasBounds() == original &&
+        reopened->layers.Selected()->image->Pixels() == source, "Reveal retained source after reopen");
+
+    Check(commands::SetSelection(*doc, original) && commands::ClearSelectionPixels(*doc), "Clear visible selection");
+    const auto& pixels = layers.Selected()->image->Pixels();
+    for (int y = 0; y < 6; ++y)
+        for (int x = 0; x < 8; ++x) {
+            const bool visible = x >= 2 && x < 6 && y >= 1 && y < 4;
+            Check(pixels[(y * 8 + x) * 4 + 3] == (visible ? 0 : 255), "Clear crossed the retained crop edge");
+        }
+
+    BrushEngine brush;
+    BrushParams paint;
+    paint.size = 5;
+    paint.color = {1, 0, 0, 1};
+    Check(brush.Begin(*doc, paint, 2.5f, 1.5f), "Paint beside crop edge");
+    brush.End();
+    Check(pixels[0] == 10 && pixels[(1 * 8 + 1) * 4] == 10 && pixels[(1 * 8 + 2) * 4] != 0,
+        "Brush must change visible pixels without touching retained hidden pixels");
+}
+
 void TestHistory() {
     auto doc = Document::Create("Test", 256, 128, {255, 255, 255, 255});
     auto& layers = doc->layers;
@@ -354,6 +394,36 @@ void TestCompositor() {
     Check(doc->history.Undo(stack) && stack.Count() == 4, "Undo merge");
 }
 
+void TestCropGpu() {
+    Temp temp;
+    auto doc = Document::Create("Cropped export", 8, 6, {0, 0, 0, 255}, 300);
+    auto& stack = doc->layers;
+    auto& source = *stack.Selected()->image;
+    for (int y = 0; y < 6; ++y)
+        for (int x = 0; x < 8; ++x) {
+            auto* pixel = source.Pixels().data() + 4 * (y * 8 + x);
+            pixel[0] = static_cast<unsigned char>(x * 20);
+            pixel[1] = static_cast<unsigned char>(y * 30);
+        }
+    source.Changed(stack.SourceBounds());
+    Compositor compositor;
+    Check(compositor.Init() && commands::SetCanvasCrop(*doc, {2, 1, 4, 3}), "Initialize cropped compositor");
+    const auto preview = compositor.ReadPreview(stack, 4);
+    Check(preview.width == 4 && preview.height == 3 &&
+        preview.pixels[0] == 40 && preview.pixels[1] == 30 &&
+        preview.pixels[44] == 100 && preview.pixels[45] == 90, "Crop preview source origin and row order");
+    const auto scaled = compositor.ReadPreview(stack, 2);
+    Check(scaled.width == 2 && scaled.height == 1 && scaled.pixels[0] >= 40 && scaled.pixels[4] <= 100 &&
+        scaled.pixels[1] >= 30 && scaled.pixels[1] <= 90, "Scaled preview reads only crop bounds");
+    const auto path = temp.path / "crop.png";
+    Image out;
+    Check(compositor.Export(stack, path) && out.LoadFromFile(path.string()) &&
+        out.GetWidth() == 4 && out.GetHeight() == 3 &&
+        std::equal(preview.pixels.begin(), preview.pixels.end(), out.GetPixels()), "PNG export retains crop bounds and pixels");
+    Check(commands::ResetCanvasCrop(*doc) && compositor.ReadPreview(stack, 8).pixels == source.Pixels(),
+        "Reset restores original visible image");
+}
+
 void TestToneGpu() {
     auto doc = Document::Create("Tone GPU", 128, 96, {64, 128, 192, 255}, 300);
     auto& stack = doc->layers;
@@ -432,6 +502,21 @@ void TestLiveAgent() {
     tick();
     Check(ask("proposal_status", {{"proposal_id", decline["proposal_id"]}}).data["status"] == "declined" &&
         doc->layers.Count() == 1, "Decline restores unchanged document");
+
+    auto crop = submit();
+    crop["operations"] = agent::Json::array({
+        {{"op", "document.crop_canvas"}, {"x", 3}, {"y", 2}, {"width", 10}, {"height", 5}}
+    });
+    const auto cropProposal = ask("propose_edit", crop).data;
+    const auto* review = live.Pending();
+    Check(review && review->before.texture && review->after.texture && review->before.width == 16 &&
+        review->before.height == 16 && review->after.width == 10 && review->after.height == 5 &&
+        doc->layers.CanvasBounds() == Rect{0, 0, 16, 16}, "Live crop preview preserves both aspects and is non-mutating");
+    live.Decide(true);
+    tick();
+    Check(ask("proposal_status", {{"proposal_id", cropProposal["proposal_id"]}}).data["status"] == "applied" &&
+        doc->layers.CanvasBounds() == Rect{3, 2, 10, 5} && doc->history.Undo(doc->layers) &&
+        doc->layers.CanvasBounds() == Rect{0, 0, 16, 16}, "Live crop approves and reverts with one undo");
 }
 #endif
 
@@ -461,6 +546,7 @@ int GpuTests() {
     } cleanup{window};
     Check(gladLoadGL(glfwGetProcAddress) != 0, "Load OpenGL");
     TestCompositor();
+    TestCropGpu();
     TestToneGpu();
     TestClippingGpu();
 #ifdef GRAPHITE_LIVE_AGENT
@@ -473,6 +559,7 @@ int GpuTests() {
 int main(int argc, char** argv) {
     try {
         if (argc > 1 && std::string_view(argv[1]) == "--gpu") return GpuTests();
+        TestCanvasCrop();
         TestHistory();
         TestProject();
         TestLayerOrganization();

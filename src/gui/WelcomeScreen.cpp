@@ -9,13 +9,10 @@
 namespace gui {
 namespace {
 
-constexpr auto Ink = IM_COL32(25, 23, 20, 255);
-constexpr auto Paper = IM_COL32(237, 224, 200, 255);
-constexpr auto Subtle = IM_COL32(177, 163, 143, 255);
-constexpr auto Line = IM_COL32(80, 69, 56, 255);
+namespace tokens = theme::Welcome;
 
 void Heading(ImVec2 point, float size, const char* text) {
-    ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(), size, point, Paper, text);
+    ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(), size, point, tokens::TitleText, text);
 }
 
 void Arrow(ImDrawList& draw, ImVec2 point, ImU32 color) {
@@ -33,10 +30,10 @@ bool RecentCard(const RecentProject& project, ImVec2 size) {
     const bool opened = ImGui::Button((name + "###RecentProject").c_str(), size);
     const bool highlighted = ImGui::IsItemHovered() || ImGui::IsItemFocused();
     auto* draw = ImGui::GetWindowDrawList();
-    draw->AddRectFilled(a, b, IM_COL32(36, 32, 27, 255), 4);
+    draw->AddRectFilled(a, b, tokens::CardCaption, tokens::CardRadius);
     const float caption = size.y > 200 ? 48.0f : 37.0f;
     const ImVec2 imageStart{a.x + 1, a.y + 1}, imageEnd{b.x - 1, b.y - caption};
-    draw->AddRectFilled(imageStart, imageEnd, Ink, 4, ImDrawFlags_RoundCornersTop);
+    draw->AddRectFilled(imageStart, imageEnd, tokens::ImageMatte, tokens::CardRadius, ImDrawFlags_RoundCornersTop);
     if (project.thumbnail) {
         const float scale = std::min((imageEnd.x - imageStart.x - 16) / project.width,
                                      (imageEnd.y - imageStart.y - 12) / project.height);
@@ -46,14 +43,14 @@ bool RecentCard(const RecentProject& project, ImVec2 size) {
         draw->AddImage(static_cast<ImTextureID>(project.thumbnail->Texture()), start,
             {start.x + extent.x, start.y + extent.y});
     } else {
-        draw->AddText({a.x + 13, a.y + 12}, Subtle, "Preview unavailable");
+        draw->AddText({a.x + 13, a.y + 12}, tokens::SecondaryText, "Preview unavailable");
     }
     const float baseline = imageEnd.y + (caption - ImGui::GetFontSize()) * .5f;
     draw->PushClipRect({a.x + 11, imageEnd.y}, {b.x - 31, b.y}, true);
-    draw->AddText({a.x + 13, baseline}, Paper, name.c_str());
+    draw->AddText({a.x + 13, baseline}, tokens::TitleText, name.c_str());
     draw->PopClipRect();
-    Arrow(*draw, {b.x - 14, imageEnd.y + caption * .5f}, highlighted ? Paper : Subtle);
-    draw->AddRect(a, b, highlighted ? ImGui::GetColorU32(Gold) : Line, 4);
+    Arrow(*draw, {b.x - 14, imageEnd.y + caption * .5f}, highlighted ? tokens::TitleText : tokens::SecondaryText);
+    draw->AddRect(a, b, highlighted ? ImGui::GetColorU32(Gold) : tokens::Divider, tokens::CardRadius);
     ImGui::SetItemTooltip("%s", path.c_str());
     ImGui::PopID();
     return opened;
@@ -62,39 +59,39 @@ bool RecentCard(const RecentProject& project, ImVec2 size) {
 bool ActionButton(const char* label, const char* shortcut, float width, bool primary) {
     const auto point = ImGui::GetCursorScreenPos();
     if (primary) {
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(.88f, .76f, .57f, 1));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(.96f, .84f, .65f, 1));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(.79f, .65f, .45f, 1));
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.13f, .10f, .07f, 1));
+        ImGui::PushStyleColor(ImGuiCol_Button, tokens::Primary);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, tokens::PrimaryHover);
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, tokens::PrimaryPressed);
+        ImGui::PushStyleColor(ImGuiCol_Text, tokens::PrimaryText);
     }
     ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, {0.f, .5f});
-    const bool clicked = ImGui::Button(label, {width, 42});
+    const bool clicked = ImGui::Button(label, {width, tokens::ActionHeight});
     ImGui::PopStyleVar();
     if (primary) ImGui::PopStyleColor(4);
     ImGui::GetWindowDrawList()->AddText(
-        {point.x + width - ImGui::CalcTextSize(shortcut).x - 11, point.y + (42 - ImGui::GetFontSize()) * .5f},
-        primary ? IM_COL32(76, 57, 35, 255) : Subtle, shortcut);
+        {point.x + width - ImGui::CalcTextSize(shortcut).x - 11, point.y + (tokens::ActionHeight - ImGui::GetFontSize()) * .5f},
+        primary ? tokens::PrimaryShortcut : tokens::SecondaryText, shortcut);
     return clicked;
 }
 
 WelcomeSelection RenderActions(const BrandAssets& brand, ImVec2 origin, float width, float artHeight, bool showArt) {
     auto* draw = ImGui::GetWindowDrawList();
     WelcomeSelection result;
-    Heading(origin, 23, "Start a project");
+    Heading(origin, tokens::RailHeadingSize, "Start a project");
     const float body = origin.y + 54;
     ImGui::SetCursorScreenPos({origin.x, body});
     if (ActionButton("New document", "Ctrl+N", width, true)) result.action = WelcomeAction::New;
     ImGui::SetCursorScreenPos({origin.x, body + 51});
     if (ActionButton("Open file", "Ctrl+O", width, false)) result.action = WelcomeAction::Open;
-    draw->AddLine({origin.x, body + 114}, {origin.x + width, body + 114}, Line);
-    draw->AddText({origin.x, body + 132}, Subtle, "Canvas presets");
+    draw->AddLine({origin.x, body + 114}, {origin.x + width, body + 114}, tokens::Divider);
+    draw->AddText({origin.x, body + 132}, tokens::SecondaryText, "Canvas presets");
     const float gap = 8.0f;
     const float buttonWidth = (width - gap) * .5f;
     for (int i = 0; i < 2; ++i) {
         const int presetIndex = i == 0 ? A4Preset : SquarePreset;
         const auto& preset = DocumentPresets[presetIndex];
         ImGui::SetCursorScreenPos({origin.x + (buttonWidth + gap) * i, body + 157});
-        if (ImGui::Button(preset.label, {buttonWidth, 36})) {
+        if (ImGui::Button(preset.label, {buttonWidth, tokens::PresetHeight})) {
             result = {WelcomeAction::New, {}, presetIndex};
         }
         ImGui::SetItemTooltip("%d × %d px · %d PPI", preset.width, preset.height, preset.ppi);
@@ -102,22 +99,22 @@ WelcomeSelection RenderActions(const BrandAssets& brand, ImVec2 origin, float wi
     if (showArt) {
         const ImVec2 artStart{origin.x, body + 222}, artEnd{origin.x + width, body + 222 + artHeight};
         brand.DrawStudy(*draw, artStart, artEnd);
-        draw->AddRect(artStart, artEnd, Line);
-        draw->AddText({origin.x, artEnd.y + 9}, Subtle, "Silent Orbit");
+        draw->AddRect(artStart, artEnd, tokens::Divider);
+        draw->AddText({origin.x, artEnd.y + 9}, tokens::SecondaryText, "Silent Orbit");
     }
     return result;
 }
 
 WelcomeSelection RenderProjects(const BrandAssets& brand, std::span<const RecentProject> recent,
                                 ImVec2 origin, float width, float height) {
-    Heading(origin, 36, recent.empty() ? "Start in Graphite" : "Recent projects");
-    const float top = origin.y + 64;
+    Heading(origin, tokens::GalleryHeadingSize, recent.empty() ? "Start in Graphite" : "Recent projects");
+    const float top = origin.y + tokens::GalleryHeadingInset;
     if (recent.empty()) {
         auto* draw = ImGui::GetWindowDrawList();
         brand.DrawStudy(*draw, {origin.x, top}, {origin.x + width, top + height});
-        draw->AddRectFilled({origin.x, top + height - 74}, {origin.x + width, top + height}, Ink);
-        Heading({origin.x + 17, top + height - 63}, 20, "No recent projects");
-        draw->AddText({origin.x + 17, top + height - 32}, Subtle, "Drop an image or choose Open file.");
+        draw->AddRectFilled({origin.x, top + height - 74}, {origin.x + width, top + height}, tokens::ImageMatte);
+        Heading({origin.x + 17, top + height - 63}, tokens::EmptyHeadingSize, "No recent projects");
+        draw->AddText({origin.x + 17, top + height - 32}, tokens::SecondaryText, "Drop an image or choose Open file.");
         return {};
     }
 
@@ -139,21 +136,21 @@ WelcomeSelection RenderProjects(const BrandAssets& brand, std::span<const Recent
 } // namespace
 
 WelcomeSelection RenderWelcomeScreen(const BrandAssets& brand, std::span<const RecentProject> recent, ImVec2 size) {
-    const float width = std::min(1180.0f, size.x - 48.0f);
-    const float rail = std::clamp(width * .24f, 210.0f, 285.0f);
-    const float gap = width < 900 ? 26.0f : 54.0f;
+    const float width = std::min(tokens::MaxWidth, size.x - tokens::HorizontalMargin);
+    const float rail = std::clamp(width * tokens::RailFraction, tokens::RailMinWidth, tokens::RailMaxWidth);
+    const float gap = width < tokens::NarrowWidth ? tokens::NarrowGap : tokens::WideGap;
     const float gallery = width - rail - gap;
     if (gallery <= 0 || size.y <= 0) return {};
-    const bool compact = size.y < 640;
-    const float top = compact ? 25.0f : std::clamp((size.y - 540.0f) * .31f, 48.0f, 100.0f);
-    const float height = std::clamp(size.y - top - 102.0f, 268.0f, 434.0f);
+    const bool compact = size.y < tokens::CompactHeight;
+    const float top = compact ? tokens::CompactTop : std::clamp((size.y - 540.0f) * .31f, 48.0f, 100.0f);
+    const float height = std::clamp(size.y - top - 102.0f, tokens::GalleryMinHeight, tokens::GalleryMaxHeight);
     const ImVec2 initial = ImGui::GetCursorScreenPos();
     const ImVec2 origin{initial.x + (size.x - width) * .5f, initial.y + top};
     const ImVec2 actions{origin.x + gallery + gap, origin.y + 7};
     const float lineX = actions.x - gap * .5f;
-    ImGui::GetWindowDrawList()->AddLine({lineX, origin.y}, {lineX, origin.y + 64 + height}, Line);
+    ImGui::GetWindowDrawList()->AddLine({lineX, origin.y}, {lineX, origin.y + tokens::GalleryHeadingInset + height}, tokens::Divider);
     const auto project = RenderProjects(brand, recent, origin, gallery, height);
-    const auto action = RenderActions(brand, actions, rail, compact ? 93.0f : 142.0f, !recent.empty());
+    const auto action = RenderActions(brand, actions, rail, compact ? tokens::ArtworkCompactHeight : tokens::ArtworkHeight, !recent.empty());
     return project.action != WelcomeAction::None ? project : action;
 }
 

@@ -10,7 +10,7 @@ C++20, Dear ImGui ve OpenGL 4.5 ile geliştirilen yerel, katmanlı görüntü d�
 
 ## Başlangıç
 
-[Derleme ve kullanım](docs/getting_started.md) · [Editör mimarisi](docs/architecture.md) · [OpenGL kompozit](docs/gpu_subsystem.md) · [ArmorPaint 1.1 kaynak incelemesi](docs/armorpaint-1.1-editor-analysis.md) · [CLI ve MCP](docs/agent-editor.md) · [Yol haritası](ROADMAP.md) · [Görevler ve kabul ölçütleri](docs/editor-task-list.md)
+[Derleme ve kullanım](docs/getting_started.md) · [Editör mimarisi](docs/architecture.md) · [Sanat yönü ve tema](docs/art-direction.md) · [OpenGL kompozit](docs/gpu_subsystem.md) · [ArmorPaint 1.1 kaynak incelemesi](docs/armorpaint-1.1-editor-analysis.md) · [CLI ve MCP](docs/agent-editor.md) · [Yol haritası](ROADMAP.md) · [Görevler ve kabul ölçütleri](docs/editor-task-list.md)
 
 ## Geçerli kapsam
 
