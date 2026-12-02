@@ -35,7 +35,7 @@
 | B08 | Planlandı | Dolgu, gradyan ve katman efektleri | A06, B05 | Düzenlenebilir gradyan durakları, solid dolgu, kontur ve gölge. Efekt parametreleri maskeler ve grup kompozitiyle doğrulanır. |
 | B09 | Planlandı | Ayarlanabilir çalışma alanı ve varlık panosu | A11 | Fotoğraf, çizim ve baskı düzenleri. Fırça, renk, gradyan ve referans görseli önizleme ve arama ile bulunur. |
 | B10 | Planlandı | Eylemler ve toplu iş | A12, A09 | Düzenleme komutlarından eylem kaydetme, parametreli yeniden yürütme ve dosya listesi üzerinde toplu kullanım. Ajan ve kullanıcı aynı eylem tanımını çalıştırabilir. |
-| B11 | Planlandı | Bölünmüş karşılaştırma | A12 | Önce/sonra sürgüsü, A/B görünümü, aynı yakınlaştırma ve kaydırma. Ajan taslağı ile elle düzenleme aynı karşılaştırma yüzeyini kullanabilir. |
+| B11 | Planlandı | Tuvalde karşılaştırma ve ajan taslakları | A12 | Önce/sonra sürgüsü ve ortak pan/zoom. Ajan aynı belge revizyonu için iki taslak sunar. Kullanıcı tuvalde Orijinal, A ve B arasında geçiş yapar. Seçilen taslak onayla tek undo adımı olarak uygulanır. Ret veya revizyon değişikliği belgeyi korur. |
 | B12 | Öneri | Artboard, tekrar kullanılabilir şablon ve export dilimleri | B05, B07, C04 | Tek projeden farklı ölçülerde çıktı. Alan, dosya adı ve önayar eşleşmesi önizlenir. |
 
 ## C · Dosya, baskı ve sürüm
@@ -49,7 +49,7 @@
 | C05 | Planlandı | Baskı görünümü | C01, C04 | Profil bazlı soft proof, gamut uyarısı, mm/cm/inç, baskı ölçeği, kenar payı ve PDF baskı çıktısı. Ölçülü test sayfası başka bir görüntüleyicide doğrulanır. |
 | C06 | Planlandı | Yayın paketleri ve platform doğrulaması | A08, A10 | Windows kurucu ve temiz kaldırma, Linux dağıtım paketi, sürüm notları. Kısayol, yüksek DPI, tablet ve temiz kurulum testleri raporlanır. macOS uygulanabilirliği ayrı değerlendirilir. |
 | C07 | Öneri | PSB, büyük katmanlı belge ve ek formatlar | A09, C03 | Düzenlenebilir destek düzeyi, bellek ölçümü ve tanınmayan veri bloklarının raporlanması. RAW içe aktarma için ayrı kapsam değerlendirilir. |
-| C08 | Öneri | Çizim ve stencil baskı akışı | B08, C05 | Siyah-beyaz eşik, önizlenebilir çizgi kalınlaştırma, fiziksel boyutta çok sayfalı baskı ve hizalama işaretleri. Kaynak çalışma ve baskı varyantı bağımsız saklanır. |
+| C08 | Planlandı | Dövme stencil çalışma alanı | B08, C05 | Açılır şablon referans, çizgi ve baskı katmanlarıyla gelir. Siyah-beyaz eşik ve çizgi kalınlığı baskı katmanında önizlenir. A4 çıktı 1:1 fiziksel ölçüde test edilir. Büyük tasarımlar hizalama işaretleriyle sayfalara bölünür. Kaynak çalışma ve baskı varyantı bağımsız saklanır. |
 
 ## D · Görüntü zekâsı ve ileri işler
 

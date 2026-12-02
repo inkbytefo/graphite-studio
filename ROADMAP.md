@@ -18,8 +18,8 @@ Graphite Studio, katmanlı 2D düzenleme, fotoğraf rötuşu ve baskı hazırlı
 | Aşama | Teslim | Çıkış ölçütü |
 | --- | --- | --- |
 | **A · Düzenleme temeli** | Tahribatsız tuval kırpma ve katman dönüşümü, dolu grup işlemleri, seçim bileştirme, kanal eğrileri, fırça ve tablet iyileştirmeleri | Kırpılan alan geri getirilebilir. Dönüşüm ve grup işlemleri tek adımda geri alınır. Aynı belge GUI ve ajan üzerinden düzenlendiğinde aynı sonucu verir. |
-| **B · Üretim araçları** | Clone Stamp ve Healing, gelişmiş maske kenarı, düzenlenebilir metin ve vektör, hizalama, varlık panosu, filtreler ve eylemler | Rötuş ayrı katmanda kalır. Metin, yollar ve filtre parametreleri proje yeniden açıldığında düzenlenebilir. |
-| **C · Dosya, baskı ve sürüm** | ICC, 16 bit raster hattı, katmanlı PSD içe ve dışa aktarma, çıktı önayarları ve Windows paketi | Profil ve bit derinliği kalibrasyon dosyalarıyla ölçülür. PSD destek tablosu test dosyalarıyla doğrulanır. Windows ve RTX 3060 sonuçları kaydedilir. |
+| **B · Üretim araçları** | Clone Stamp ve Healing, gelişmiş maske kenarı, düzenlenebilir metin ve vektör, hizalama, varlık panosu, filtreler, eylemler ve ajan taslaklarının A/B karşılaştırması | Rötuş ayrı katmanda kalır. Metin, yollar ve filtre parametreleri proje yeniden açıldığında düzenlenebilir. Onaylanan ajan taslağı tek geri alma adımıdır. |
+| **C · Dosya, baskı ve sürüm** | ICC, 16 bit raster hattı, katmanlı PSD içe ve dışa aktarma, çıktı önayarları, stencil çalışma alanı ve Windows paketi | Profil ve bit derinliği kalibrasyon dosyalarıyla ölçülür. PSD destek tablosu test dosyalarıyla doğrulanır. Stencil 1:1 baskı ölçüsünde doğrulanır. Windows ve RTX 3060 sonuçları kaydedilir. |
 | **D · Akıllı iş akışları** | Nesne seçimi, yerel kaldırma, maske tabanlı üretken düzenleme, varyantlar, büyütme ve yeniden kadraj | Üretilen sonuç ayrı katman olarak incelenir. Sağlayıcı, veri aktarımı ve işlemin durumu kullanıcıya görünür. |
 
 Ajan sözleşmesi, erişilebilirlik, performans ve CI her aşamada ilerler. Windows paketleme ve RTX ölçümü A aşamasında başlar. Sürüm numaraları ve teslim tarihleri, kabul ölçütleri doğrulandıktan sonra belirlenir.
