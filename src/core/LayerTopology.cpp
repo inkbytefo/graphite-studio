@@ -278,6 +278,36 @@ bool LayerStack::DeleteSubtree(Id id) {
     return true;
 }
 
+bool LayerStack::ReplaceRendered(std::span<const Id> sources, Id anchor, LayerProperties props, Bytes pixels) {
+    const Ids removed(sources.begin(), sources.end());
+    if (!removed.contains(anchor) || !Find(anchor) || removed.contains(props.parent) ||
+        props.kind != LayerKind::Raster || pixels.size() != std::size_t(Width()) * Height() * 4) return false;
+    std::size_t bytes = pixels.size();
+    for (const auto& layer : m_Layers) {
+        if (removed.contains(layer->id)) continue;
+        if (removed.contains(layer->props.parent)) return false;
+        if (layer->image) bytes += layer->image->Pixels().size();
+        if (layer->mask) bytes += layer->mask->Pixels().size();
+    }
+    if (bytes > ByteLimit) return false;
+    auto replacement = std::make_unique<Layer>();
+    replacement->id = anchor;
+    replacement->props = std::move(props);
+    replacement->image = std::make_unique<Raster>(Width(), Height(), 4, std::move(pixels));
+    // Allocate before changing the live tree. Keep the surviving anchor ID so an external
+    // clipping chain attached to a rasterized group still points to the same base.
+    std::vector<std::unique_ptr<Layer>> next;
+    next.reserve(m_Layers.size());
+    for (auto& layer : m_Layers) {
+        if (layer->id == anchor) next.push_back(std::move(replacement));
+        else if (!removed.contains(layer->id)) next.push_back(std::move(layer));
+    }
+    m_Layers.swap(next);
+    Select(anchor);
+    Touch();
+    return true;
+}
+
 LayerTreeError LayerStack::ValidateMove(std::span<const Id> ids, LayerDrop drop) const {
     return PlanMove(*this, ids, drop).error;
 }

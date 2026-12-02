@@ -29,7 +29,7 @@ bool FeatherSelection(Document& document, int radius);
 bool RunBatch(Document& document, const std::string& name, const std::function<bool()>& apply);
 bool CanGroupSelection(const Document& document);
 bool GroupSelection(Document& document, std::string name = {});
-bool Ungroup(Document& document, std::uint64_t id);
+bool Ungroup(Document& document, std::uint64_t id, bool discardEffects = false);
 bool Reparent(Document& document, std::uint64_t id, std::uint64_t parent);
 bool SetClipping(Document& document, std::uint64_t id, bool clipped);
 bool Duplicate(Document& document, std::uint64_t id = 0);

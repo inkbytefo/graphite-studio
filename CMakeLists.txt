@@ -53,6 +53,7 @@ add_library(graphite_core STATIC
     src/core/Layer.cpp
     src/core/LayerStack.cpp
     src/core/LayerTopology.cpp
+    src/core/GroupOperations.cpp
     src/core/Compositor.cpp
     src/core/HistoryManager.cpp
     src/core/DocumentCommands.cpp
@@ -92,6 +93,7 @@ add_executable(GraphiteStudio
     src/gui/EditorPanels.cpp
     src/gui/ToneControls.cpp
     src/gui/EditorDialogs.cpp
+    src/gui/GroupDialogs.cpp
     src/gui/Recovery.cpp)
 target_include_directories(GraphiteStudio PRIVATE resources "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(GraphiteStudio PRIVATE graphite_core graphite_imgui)

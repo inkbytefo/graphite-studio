@@ -279,7 +279,7 @@ void Workspace::RenderLayers() {
                 if (command.action != Action::Duplicate && command.action != Action::Delete &&
                     command.action != Action::InvertMask && command.action != Action::RemoveMask &&
                     command.action != Action::MergeDown && command.action != Action::GroupLayers &&
-                    command.action != Action::Ungroup && command.action != Action::Clip &&
+                    command.action != Action::Ungroup && command.action != Action::RasterizeGroup && command.action != Action::Clip &&
                     command.action != Action::Unclip && command.action != Action::MoveOut) continue;
                 if (ImGui::MenuItem(command.text, command.shortcut, false, Enabled(command.action))) Queue(command.action);
             }

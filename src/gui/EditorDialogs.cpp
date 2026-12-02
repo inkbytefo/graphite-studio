@@ -32,6 +32,7 @@ void Workspace::RenderDialogs() {
     RenderRecovery();
     RenderPrintSize();
     RenderTransform();
+    RenderUngroup();
     RenderSelectionDialogs();
 }
 

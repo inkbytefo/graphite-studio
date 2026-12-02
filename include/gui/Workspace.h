@@ -38,7 +38,7 @@ private:
         New, Open, Recover, PrintSize, Save, SaveAs, Export, Close, Quit,
         Undo, Redo, Crop, ResetCrop, SelectAll, Deselect, ColorRange, Feather, InvertSelection, ExpandSelection, ContractSelection, ClearPixels,
         RasterLayer, Adjustment, Levels, Curves, BlackWhite, TransformLayer, Duplicate, Delete, MergeDown, MergeVisible, Up, Down,
-        AddMask, InvertMask, RemoveMask, NewGroup, GroupLayers, Ungroup, Clip, Unclip, MoveOut,
+        AddMask, InvertMask, RemoveMask, NewGroup, GroupLayers, Ungroup, RasterizeGroup, Clip, Unclip, MoveOut,
         Fit, Actual, ZoomIn, ZoomOut, PixelGrid, Focus, ResetLayout, Palette
     };
     enum class Group { File, Edit, Select, Layer, View, Workspace };
@@ -99,6 +99,8 @@ private:
     void RenderRecovery();
     void RenderPrintSize();
     void RenderTransform();
+    void RenderUngroup();
+    void BeginUngroup(const core::Document& doc, std::uint64_t group);
     void RenderSelectionDialogs();
     void TickRecovery();
     void RemoveCheckpoint(Tab& tab);
@@ -176,6 +178,18 @@ private:
     std::array<float, 3> m_RangeColor{};
     std::optional<std::pair<Action, std::uint64_t>> m_SelectionJob;
     std::optional<std::pair<std::uint64_t, int>> m_PrintJob;
+    struct UngroupPreview {
+        std::uint64_t tab = 0, group = 0, revision = 0;
+        core::GLTexture before, after;
+        int width = 0, height = 0;
+    };
+    struct UngroupJob {
+        std::uint64_t tab, group, revision;
+        bool rasterize;
+    };
+    std::optional<UngroupPreview> m_UngroupPreview;
+    std::optional<UngroupJob> m_UngroupJob;
+    bool m_ShowUngroup = false;
     core::LayerTransformPreview m_TransformDraft;
     std::optional<std::pair<std::uint64_t, core::LayerTransformPreview>> m_TransformJob;
     std::uint64_t m_TransformTab = 0;

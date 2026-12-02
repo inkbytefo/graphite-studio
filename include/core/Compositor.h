@@ -29,6 +29,8 @@ public:
     Bytes ReadPixels(const LayerStack& stack, int first = 0, int last = -1);
     bool Export(const LayerStack& stack, const std::filesystem::path& path, bool replace = true);
     bool Merge(Document& document, bool visible);
+    bool RasterizeGroup(Document& document, std::uint64_t id);
+    CompositePreview PreviewUngroup(const Document& document, std::uint64_t id, int maxSide);
 
 private:
     struct Surface {
@@ -42,7 +44,9 @@ private:
                    const LayerTransformPreview* preview, bool isolateBase = false);
     bool DrawChildren(const LayerStack& stack, std::uint64_t parent, int depth, int first, int last,
                       const LayerTransformPreview* preview);
-    GLuint Compose(const LayerStack& stack, int first, int last, const LayerTransformPreview* preview = nullptr);
+    GLuint Compose(const LayerStack& stack, int first, int last, const LayerTransformPreview* preview = nullptr,
+                   std::uint64_t parent = 0, const Layer* isolated = nullptr);
+    Bytes ReadTexture(GLuint texture, const LayerStack& stack);
 
     std::array<Surface, LayerStack::MaxGroupDepth * 2 + 3> m_Surfaces;
     GLVertexArray m_Vao;

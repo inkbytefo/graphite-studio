@@ -1,4 +1,5 @@
 #include "core/Compositor.h"
+#include "core/GroupOperations.h"
 #include "core/DocumentCommands.h"
 #include "core/Image.h"
 #include "core/StagedFile.h"
@@ -279,13 +280,17 @@ bool Compositor::DrawChildren(const LayerStack& stack, std::uint64_t parent, int
     return true;
 }
 
-GLuint Compositor::Compose(const LayerStack& stack, int first, int last, const LayerTransformPreview* preview) {
+GLuint Compositor::Compose(const LayerStack& stack, int first, int last, const LayerTransformPreview* preview,
+                          std::uint64_t parent, const Layer* isolated) {
     if (!m_Program) return 0;
     DrawState state;
     glViewport(0, 0, stack.Width(), stack.Height());
     glUseProgram(m_Program);
     m_Vao.Bind();
-    if (!DrawChildren(stack, 0, 0, first, last, preview)) return 0;
+    if (isolated) {
+        if (!BeginSurface(m_Surfaces[0], stack.Width(), stack.Height()) ||
+            !DrawLayer(stack, *isolated, 0, false, preview, true)) return 0;
+    } else if (!DrawChildren(stack, parent, 0, first, last, preview)) return 0;
     const auto& root = m_Surfaces[0];
     return root.targets[root.front].GetId();
 }
@@ -342,6 +347,10 @@ std::optional<std::array<unsigned char, 4>> Compositor::Sample(const LayerStack&
 Bytes Compositor::ReadPixels(const LayerStack& stack, int first, int last) {
     const GLuint texture = last < 0 ? Render(stack) : Compose(stack, first, last);
     if (last >= 0) Invalidate();
+    return ReadTexture(texture, stack);
+}
+
+Bytes Compositor::ReadTexture(GLuint texture, const LayerStack& stack) {
     if (!texture) return {};
     Bytes pixels(std::size_t(stack.Width()) * stack.Height() * 4);
     ReadbackState state;
@@ -420,24 +429,44 @@ bool Compositor::Export(const LayerStack& stack, const std::filesystem::path& pa
 
 bool Compositor::Merge(Document& document, bool visible) {
     auto& stack = document.layers;
-    if (visible ? !commands::CanMergeVisible(document) : !commands::CanMergeDown(document)) return false;
-    const int upper = stack.SelectedIndex();
-    auto pixels = visible ? ReadPixels(stack) : ReadPixels(stack, upper - 1, upper + 1);
-    if (pixels.empty()) return false;
-    int position = upper - 1;
-    std::string name = visible ? "Merged visible" : stack.At(position)->props.name;
-    if (visible) {
-        position = 0;
-        for (int index = stack.Count() - 1; index >= 0; --index) {
-            if (stack.At(index)->props.visible) stack.Remove(index, true);
-        }
-    } else {
-        stack.Remove(upper, true);
-        stack.Remove(position, true);
+    auto plan = PlanGroupRender(stack, visible ? GroupRenderAction::MergeVisible : GroupRenderAction::MergeDown);
+    if (!plan) return false;
+    const auto anchor = plan.roots.front();
+    Bytes pixels;
+    if (visible) pixels = ReadPixels(stack);
+    else {
+        Invalidate();
+        pixels = ReadTexture(Compose(stack, stack.Index(anchor), stack.Index(plan.roots.back()) + 1,
+            nullptr, plan.output.parent), stack);
     }
-    stack.Insert(position, {std::move(name)}, std::move(pixels));
+    if (!stack.ReplaceRendered(plan.sources, anchor, std::move(plan.output), std::move(pixels))) return false;
     commands::Commit(document, visible ? "Merge visible" : "Merge down");
     return true;
+}
+
+bool Compositor::RasterizeGroup(Document& document, std::uint64_t id) {
+    auto& stack = document.layers;
+    auto plan = PlanGroupRender(stack, GroupRenderAction::Rasterize, id);
+    if (!plan) return false;
+    id = plan.roots.front();
+    Invalidate();
+    auto pixels = ReadTexture(Compose(stack, 0, stack.Count(), nullptr, 0, stack.Find(id)), stack);
+    if (!stack.ReplaceRendered(plan.sources, id, std::move(plan.output), std::move(pixels))) return false;
+    commands::Commit(document, "Rasterize group");
+    return true;
+}
+
+CompositePreview Compositor::PreviewUngroup(const Document& document, std::uint64_t id, int maxSide) {
+    const auto& live = document.layers;
+    if (ValidateUngroup(live, id, true) != GroupOperationError::None) return {};
+    LayerStack stage(live.Width(), live.Height());
+    stage.Restore(live.Capture());
+    if (!stage.Ungroup(id)) return {};
+    struct ClearStageCache {
+        Compositor& renderer;
+        ~ClearStageCache() { renderer.Invalidate(); }
+    } clear{*this};
+    return ReadPreview(stage, maxSide);
 }
 
 } // namespace core

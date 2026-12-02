@@ -72,6 +72,7 @@ public:
     LayerTreeError ValidateMove(std::span<const std::uint64_t> ids, LayerDrop drop) const;
     Layer* DuplicateSubtree(std::uint64_t id);
     bool DeleteSubtree(std::uint64_t id);
+    bool ReplaceRendered(std::span<const std::uint64_t> sources, std::uint64_t anchor, LayerProperties props, Bytes pixels);
     LayerTreeError MoveSubtrees(std::span<const std::uint64_t> ids, LayerDrop drop);
     bool Remove(int index, bool allowEmpty = false);
     bool HasCapacity(LayerKind kind, bool mask = false) const;

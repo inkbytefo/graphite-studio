@@ -1,4 +1,5 @@
 #include "core/DocumentCommands.h"
+#include "core/GroupOperations.h"
 #include <algorithm>
 
 namespace core::commands {
@@ -175,8 +176,9 @@ bool GroupSelection(Document& document, std::string name) {
     return true;
 }
 
-bool Ungroup(Document& document, std::uint64_t id) {
-    if (!document.layers.Ungroup(id)) return false;
+bool Ungroup(Document& document, std::uint64_t id, bool discardEffects) {
+    if (ValidateUngroup(document.layers, id, discardEffects) != GroupOperationError::None ||
+        !document.layers.Ungroup(id)) return false;
     Commit(document, "Ungroup layers");
     return true;
 }
@@ -307,25 +309,11 @@ bool ClearSelectionPixels(Document& document) {
 }
 
 bool CanMergeDown(const Document& document) {
-    const auto& stack = document.layers;
-    auto* upper = stack.Selected();
-    auto* lower = stack.At(stack.SelectedIndex() - 1);
-    return !stack.HasHierarchy() && upper && lower && upper->image && lower->image &&
-        upper->props.blend == BlendMode::Normal && lower->props.blend == BlendMode::Normal &&
-        upper->props.visible && lower->props.visible && !upper->props.locked && !lower->props.locked;
+    return static_cast<bool>(PlanGroupRender(document.layers, GroupRenderAction::MergeDown));
 }
 
 bool CanMergeVisible(const Document& document) {
-    const auto& stack = document.layers;
-    if (stack.HasHierarchy()) return false;
-    int visible = 0;
-    for (int i = 0; i < stack.Count(); ++i) {
-        const auto& props = stack.At(i)->props;
-        if (!props.visible) continue;
-        if (props.locked) return false;
-        ++visible;
-    }
-    return visible > 1;
+    return static_cast<bool>(PlanGroupRender(document.layers, GroupRenderAction::MergeVisible));
 }
 
 } // namespace core::commands

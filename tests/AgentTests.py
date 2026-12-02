@@ -135,6 +135,44 @@ def test_group_lifecycle(binary, workspace):
     assert replies[7]["result"]["layers"] == layout["layers"]
 
 
+def test_group_render_actions(binary, workspace, gpu):
+    rev = lambda n: {"document_id": 1, "expected_revision": n}
+    setup = [
+        {"op": "layer.add", "kind": "group", "name": "Masked group"},
+        {"op": "layer.update", "opacity": 0.5},
+        {"op": "layer.add", "kind": "raster", "name": "Ink"},
+        {"op": "brush.stroke", "points": [[2.5, 2.5]], "size": 3, "color": [0, 0, 1, 1]},
+        {"op": "mask.add", "layer_id": 2},
+    ]
+    req = [
+        request("new_document", name="Groups", width=16, height=16),
+        request("edit_document", **rev(1), operations=setup),
+        request("edit_document", **rev(2), operations=[{"op": "layer.ungroup", "layer_id": 2}]),
+        request("inspect_document"),
+    ]
+    if gpu:
+        req.extend([
+            request("sample_pixel", x=1, y=3),
+            request("preview_edit", **rev(2), operations=[{"op": "layer.ungroup", "layer_id": 2, "discard_group_effects": True}]),
+            request("inspect_document"),
+            request("edit_document", **rev(2), operations=[{"op": "layer.rasterize_group", "layer_id": 2}]),
+            request("sample_pixel", x=1, y=3),
+            request("undo_document", **rev(3)),
+            request("edit_document", **rev(4), operations=[{"op": "layer.ungroup", "layer_id": 2, "discard_group_effects": True}]),
+            request("preview_document"),
+        ])
+    replies = run(binary, "--jsonl", workspace, req)
+    assert [r["ok"] for r in replies] == [True, True, False, True] + ([True] * 8 if gpu else [])
+    assert "preview and confirm" in replies[2]["error"].lower()
+    assert replies[1]["result"] == replies[3]["result"], "Refusal mutates document"
+    if gpu:
+        assert replies[6]["result"] == replies[1]["result"], "Preview mutates document"
+        original, raster = (replies[i]["result"]["rgba"] for i in (4, 8))
+        assert max(abs(a - b) for a, b in zip(original, raster)) <= 1, (original, raster)
+        assert replies[5]["result"]["image_base64"] == replies[11]["result"]["image_base64"]
+        assert [l["kind"] for l in replies[7]["result"]["layers"]] == ["raster", "raster"]
+
+
 def test_canvas_crop(binary, workspace):
     full = dict(x=0, y=0, width=12, height=10)
     crop = dict(x=2, y=1, width=8, height=6)
@@ -289,6 +327,7 @@ if __name__ == "__main__":
         new = test_cli(args.binary, workspace)
         test_layer_organization(args.binary, workspace)
         test_group_lifecycle(args.binary, workspace)
+        test_group_render_actions(args.binary, workspace, args.gpu)
         test_canvas_crop(args.binary, workspace)
         test_affine(args.binary, workspace, args.gpu)
         test_selection_composition(args.binary, workspace)

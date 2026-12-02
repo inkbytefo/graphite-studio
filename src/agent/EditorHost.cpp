@@ -2,6 +2,7 @@
 #include "EditorContract.h"
 #include "core/BrushEngine.h"
 #include "core/DocumentCommands.h"
+#include "core/GroupOperations.h"
 #include "core/Image.h"
 #include <algorithm>
 #include <cmath>
@@ -256,6 +257,8 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
     }
     if (operation == "layer.merge_visible") {
         Fields(edit, {"op"});
+        const auto plan = core::PlanGroupRender(doc.layers, core::GroupRenderAction::MergeVisible);
+        Require(bool(plan), core::GroupOperationMessage(plan.error));
         return Compositor().Merge(doc, true);
     }
     if (operation == "layer.add") {
@@ -304,8 +307,17 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
     auto* layer = edit.contains("layer_id") ? stack.Find(Id(edit, "layer_id")) : stack.Selected();
     Require(layer != nullptr, "Layer ID was not found.");
     if (operation == "layer.ungroup") {
+        Fields(edit, {"op", "layer_id", "discard_group_effects"});
+        const bool discard = edit.contains("discard_group_effects") && edit.at("discard_group_effects").get<bool>();
+        const auto error = core::ValidateUngroup(stack, layer->id, discard);
+        Require(error == core::GroupOperationError::None, core::GroupOperationMessage(error));
+        return Ungroup(doc, layer->id, discard);
+    }
+    if (operation == "layer.rasterize_group") {
         Fields(edit, {"op", "layer_id"});
-        return Ungroup(doc, layer->id);
+        const auto plan = core::PlanGroupRender(stack, core::GroupRenderAction::Rasterize, layer->id);
+        Require(bool(plan), core::GroupOperationMessage(plan.error));
+        return Compositor().RasterizeGroup(doc, layer->id);
     }
     if (operation == "layer.reparent") {
         Fields(edit, {"op", "layer_id", "parent_id"});
@@ -434,7 +446,11 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
         return duplicate ? Duplicate(doc, layer->id) : DeleteLayer(doc, layer->id);
     }
     stack.Select(layer->id);
-    if (operation == "layer.merge_down") return Compositor().Merge(doc, false);
+    if (operation == "layer.merge_down") {
+        const auto plan = core::PlanGroupRender(stack, core::GroupRenderAction::MergeDown, layer->id);
+        Require(bool(plan), core::GroupOperationMessage(plan.error));
+        return Compositor().Merge(doc, false);
+    }
     if (operation == "mask.add") return AddMask(doc);
     if (operation == "mask.invert") return InvertMask(doc);
     if (operation == "mask.remove") return RemoveMask(doc);
@@ -620,7 +636,8 @@ Json EditorHost::Tools() {
         Operation("layer.select_many", {{"layer_ids", {{"type", "array"}, {"minItems", 1},
             {"maxItems", core::LayerStack::LayerLimit}, {"items", positive}}}}, {"layer_ids"}),
         Operation("layer.group", {{"name", text}}, Json::array()),
-        Operation("layer.ungroup", layer, Json::array()),
+        Operation("layer.ungroup", {{"layer_id", positive}, {"discard_group_effects", boolean}}, Json::array()),
+        Operation("layer.rasterize_group", layer, Json::array()),
         Operation("layer.reparent", {{"layer_id", positive}, {"parent_id", {{"type", "integer"}, {"minimum", 0}}}}, {"parent_id"}),
         Operation("layer.set_clipping", {{"layer_id", positive}, {"clipped", boolean}}, {"clipped"}),
         Operation("layer.move_many", {{"layer_ids", {{"type", "array"}, {"minItems", 1},

@@ -45,6 +45,13 @@ Ctrl veya Shift ile birden çok satır seçin ve seçili satırlardan birini sü
 
 Kırpma maskesini Layer menüsünden veya katman bağlam menüsünden oluşturabilirsiniz. Geçerli taban katmanı kırpılan katmanın altındaki aynı seviyede bulunur. Taşıma taban ilişkisini bozacaksa kırpılan katmanları tabanlarıyla birlikte seçin.
 
+### Grup görünümünü koruma ve birleştirme
+
+- **Layer → Merge down**, aynı gruptaki bitişik normal karışımlı rasterları ve grupları tek katmana indirir. Alt katman kesintisiz kırpma çiftinin tabanıysa üstteki kırpılmış katman da bu çifte dahil edilebilir. Dışarıda kırpılmış takipçi kalırsa işlem reddedilir.
+- **Layer → Merge visible**, görünür kök katmanlar ve grupları görünür kompozitle değiştirir; bağımsız gizli kök katmanlar aynen kalır. Hiçbir birleştirme veya rasterleştirme kilitli kaynağı ya da görünür bir grubun içinde gizli çocuğu sessizce kaldırmaz. İşlem geçersizse gerekçe alt çubukta görünür.
+- **Layer → Rasterize group**, grup maskesini, opaklığını ve çocukların kompozitini tek piksel katmanına işler. Grubun dış karışım ve kırpma ilişkisi korunur.
+- **Layer → Ungroup layers** görünüme etki eden bir grup için Önce/Sonra önizlemesi sunar. **Ungroup and discard effects** çocukları düzenlenebilir bırakır, ancak grup maskesini, opaklığını, görünürlüğünü, karışımını veya izolasyonunu kaldırabilir. **Rasterize group** görünümü korur; **Cancel** hiçbir değişiklik yapmaz. Grup haricî bir kırpma zincirine bağlıysa grup çözme yerine rasterleştirin.
+
 ### Tahribatsız tuval kırpma
 
 **Edit → Crop canvas** ile kaynak tuval üzerinde bir kutu çizin veya konumu ve boyutu piksel olarak girin. Oran menüsünden serbest ya da sabit oran seçebilirsiniz. Gölgelenen alan değişiklik onaylanana kadar yalnızca önizlemedir. **Apply crop** ile uygulayın; **Cancel crop** veya Esc belgeyi değiştirmeden çıkar. Uygulanan kırpma tek adımda geri alınır. **Edit → Reveal source canvas** görüntüyü tekrar kaynak boyutuna getirir. Export görünür kutuyu 0,0 başlangıcından yazarken GSP v6 gizlenen pikselleri ve kutuyu birlikte saklar.

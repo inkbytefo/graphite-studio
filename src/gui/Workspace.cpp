@@ -3,6 +3,7 @@
 #include "gui/WelcomeScreen.h"
 #include "gui/Theme.h"
 #include "core/DocumentCommands.h"
+#include "core/GroupOperations.h"
 #include "platform/FileDialogs.h"
 #include "imgui_internal.h"
 #define GLFW_INCLUDE_NONE
@@ -70,6 +71,7 @@ const Workspace::Command Workspace::Commands[] = {
     {Action::NewGroup, Group::Layer, "New layer group", nullptr},
     {Action::GroupLayers, Group::Layer, "Group selected layers", "Ctrl+G", Ctrl | ImGuiKey_G},
     {Action::Ungroup, Group::Layer, "Ungroup layers", "Ctrl+Shift+G", Ctrl | Shift | ImGuiKey_G},
+    {Action::RasterizeGroup, Group::Layer, "Rasterize group", nullptr},
     {Action::Clip, Group::Layer, "Create clipping mask", nullptr},
     {Action::Unclip, Group::Layer, "Release clipping mask", nullptr},
     {Action::MoveOut, Group::Layer, "Move layer out of group", nullptr},
@@ -197,7 +199,8 @@ bool Workspace::Enabled(Action action) const {
     case Action::BlackWhite: return canInsert(core::LayerKind::BlackWhite);
     case Action::NewGroup: return canInsert(core::LayerKind::Group);
     case Action::GroupLayers: return core::commands::CanGroupSelection(*doc);
-    case Action::Ungroup: return layer && layer->props.kind == core::LayerKind::Group && !layer->props.locked;
+    case Action::Ungroup: case Action::RasterizeGroup:
+        return layer && layer->props.kind == core::LayerKind::Group;
     case Action::Clip: {
         if (!layer || layer->props.locked || layer->props.clipped) return false;
         auto* base = layers.At(layers.Sibling(layer->id, -1));
@@ -212,8 +215,8 @@ bool Workspace::Enabled(Action action) const {
     case Action::InvertMask: case Action::RemoveMask: return layer && layer->mask && !layer->props.locked;
     case Action::Up: case Action::Down:
         return AdjacentLayerDrop(layers, action == Action::Up).has_value();
-    case Action::MergeDown: return core::commands::CanMergeDown(*doc);
-    case Action::MergeVisible: return core::commands::CanMergeVisible(*doc);
+    case Action::MergeDown: return layer && layers.Sibling(layer->id, -1) >= 0;
+    case Action::MergeVisible: return layers.Count() > 1;
     default: return true;
     }
 }
@@ -272,7 +275,21 @@ void Workspace::Execute(Action action) {
     }
     case Action::NewGroup: AddLayer(*doc, core::LayerKind::Group); break;
     case Action::GroupLayers: GroupSelection(*doc); break;
-    case Action::Ungroup: Ungroup(*doc, doc->layers.Selected()->id); break;
+    case Action::Ungroup: {
+        const auto group = doc->layers.Selected()->id;
+        const auto error = core::ValidateUngroup(doc->layers, group);
+        if (error == core::GroupOperationError::EffectsConfirmation) BeginUngroup(*doc, group);
+        else if (error != core::GroupOperationError::None) Report(core::GroupOperationMessage(error), true);
+        else if (!Ungroup(*doc, group)) Report("Could not ungroup the layer.", true);
+        break;
+    }
+    case Action::RasterizeGroup: {
+        const auto id = doc->layers.Selected()->id;
+        const auto plan = core::PlanGroupRender(doc->layers, core::GroupRenderAction::Rasterize, id);
+        if (!plan) Report(core::GroupOperationMessage(plan.error), true);
+        else if (!m_Canvas.Composite().RasterizeGroup(*doc, id)) Report("Could not rasterize the group.", true);
+        break;
+    }
     case Action::Clip: case Action::Unclip:
         SetClipping(*doc, doc->layers.Selected()->id, action == Action::Clip);
         break;
@@ -286,9 +303,13 @@ void Workspace::Execute(Action action) {
     }
     case Action::Duplicate: Duplicate(*doc); break;
     case Action::Delete: DeleteLayer(*doc); break;
-    case Action::MergeDown: case Action::MergeVisible:
-        if (!m_Canvas.Composite().Merge(*doc, action == Action::MergeVisible)) Report("Could not merge layers.", true);
+    case Action::MergeDown: case Action::MergeVisible: {
+        const bool visible = action == Action::MergeVisible;
+        const auto plan = core::PlanGroupRender(doc->layers, visible ? core::GroupRenderAction::MergeVisible : core::GroupRenderAction::MergeDown);
+        if (!plan) Report(core::GroupOperationMessage(plan.error), true);
+        else if (!m_Canvas.Composite().Merge(*doc, visible)) Report("Could not merge the layers.", true);
         break;
+    }
     case Action::Up: case Action::Down: {
         const auto drop = AdjacentLayerDrop(doc->layers, action == Action::Up);
         const auto result = MoveLayers(*doc, doc->layers.MultiSelected(), *drop);
@@ -341,6 +362,16 @@ void Workspace::Tick() {
         if (m_Tool) m_Canvas.UseTool(*std::exchange(m_Tool, {}));
         if (m_Action) Execute(*std::exchange(m_Action, {}));
 
+        if (m_UngroupJob) {
+            const auto [tab, group, revision, rasterize] = *std::exchange(m_UngroupJob, {});
+            if (auto* doc = Active(); !doc || tab != m_Current || doc->layers.Revision() != revision)
+                Report("The document changed. Preview the group again.", true);
+            else {
+                const bool applied = rasterize ? m_Canvas.Composite().RasterizeGroup(*doc, group)
+                    : core::commands::Ungroup(*doc, group, true);
+                if (!applied) Report("Could not apply the group operation.", true);
+            }
+        }
         if (m_TransformJob) {
             const auto [tab, job] = *std::exchange(m_TransformJob, {});
             if (auto* doc = Active(); !doc || tab != m_Current ||

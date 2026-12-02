@@ -1,6 +1,7 @@
 #include "core/BrushEngine.h"
 #include "core/Compositor.h"
 #include "core/DocumentCommands.h"
+#include "core/GroupOperations.h"
 #include "core/Image.h"
 #ifdef GRAPHITE_LIVE_AGENT
 #include "agent/LiveSession.h"
@@ -550,6 +551,97 @@ void TestGroupCloneGpu() {
         compositor.ReadPixels(stack) == before, "Cloned group reproduces isolated composite exactly");
 }
 
+void TestGroupMergeGpu() {
+    auto doc = Document::Create("Group merge GPU", 2, 1, {0, 0, 0, 0});
+    auto& stack = doc->layers;
+    const auto transparent = stack.Selected()->id;
+    LayerProperties groupProps{"Group"};
+    groupProps.kind = LayerKind::Group;
+    groupProps.opacity = 0.5f;
+    auto* group = stack.Insert(1, groupProps, {}, {255, 0});
+    const auto groupId = group->id;
+    LayerProperties lower{"Lower"};
+    lower.parent = groupId;
+    const auto base = stack.Insert(2, lower, {255, 0, 0, 128, 255, 0, 0, 255})->id;
+    LayerProperties upper{"Upper"};
+    upper.parent = groupId;
+    upper.clipped = true;
+    stack.Insert(3, upper, {0, 0, 255, 255, 0, 0, 255, 255});
+    LayerProperties hidden{"Hidden"};
+    hidden.visible = false;
+    const auto hiddenId = stack.Insert(4, hidden, {128, 128, 128, 255, 0, 0, 0, 0})->id;
+    commands::Commit(*doc, "Fixture");
+    Compositor compositor;
+    Check(compositor.Init(), "Initialize group flatten compositor");
+    const auto expected = compositor.ReadPixels(stack);
+    stack.Select(groupId);
+    const auto oldRevision = stack.Revision();
+    Check(!commands::Ungroup(*doc, groupId), "Styled group cannot silently discard effects");
+    const auto preview = compositor.PreviewUngroup(*doc, groupId, 64);
+    Check(preview.width == 2 && preview.pixels != expected && stack.Revision() == oldRevision,
+        "Ungroup preview shows the change without mutating the live stack");
+    Check(stack.Find(groupId)->mask && stack.Find(groupId)->props.opacity == 0.5f,
+        "Preview retains group mask and opacity");
+    stack.Select(stack.At(stack.Children(groupId).back())->id);
+    Check(compositor.Merge(*doc, false) && stack.Find(base) && stack.Children(groupId).size() == 1 &&
+        compositor.ReadPixels(stack) == expected, "Merge sibling clipping pair without changing pixels");
+    Check(doc->history.Undo(stack), "Undo merge down");
+    Check(compositor.RasterizeGroup(*doc, groupId) && stack.Find(groupId)->image &&
+        !stack.Find(groupId)->mask && stack.Children(groupId).empty() && compositor.ReadPixels(stack) == expected,
+        "Rasterize group mask, opacity and clipping into exact pixels");
+    Check(doc->history.Undo(stack), "Undo group rasterization");
+    Check(compositor.Merge(*doc, true) && stack.Count() == 2 && stack.Find(hiddenId) && stack.Find(transparent) &&
+        compositor.ReadPixels(stack) == expected, "Merge visible hierarchy and retain hidden top-level data");
+    Check(doc->history.Undo(stack) && commands::Ungroup(*doc, groupId, true) &&
+        compositor.ReadPixels(stack) == preview.pixels, "Confirmed ungroup matches its preview");
+}
+
+void TestGroupMergeGuardsGpu() {
+    auto doc = Document::Create("Merge safety", 2, 1, {255, 255, 255, 128});
+    auto& stack = doc->layers;
+    LayerProperties groupProps{"Protected group"};
+    groupProps.kind = LayerKind::Group;
+    auto* group = stack.Insert(1, groupProps);
+    const auto id = group->id;
+    LayerProperties childProps{"Locked child"};
+    childProps.parent = id;
+    childProps.locked = true;
+    auto* child = stack.Insert(2, childProps, {0, 0, 255, 128, 255, 0, 0, 255});
+    stack.Select(id);
+    commands::Commit(*doc, "Fixture");
+    Compositor compositor;
+    Check(compositor.Init(), "Initialize guard compositor");
+    auto expected = compositor.ReadPixels(stack);
+    const auto revision = doc->history.CurrentRevision();
+    Check(PlanGroupRender(stack, GroupRenderAction::Rasterize, id).error == GroupOperationError::Locked &&
+        !compositor.RasterizeGroup(*doc, id) && !compositor.Merge(*doc, true) &&
+        !commands::Ungroup(*doc, id, true) &&
+        compositor.ReadPixels(stack) == expected && doc->history.CurrentRevision() == revision,
+        "Locked descendant blocks every destructive route without a pixel or history change");
+
+    child->props.locked = false;
+    child->props.visible = false;
+    stack.Touch();
+    expected = compositor.ReadPixels(stack);
+    Check(PlanGroupRender(stack, GroupRenderAction::Rasterize, id).error == GroupOperationError::HiddenDescendants &&
+        !compositor.RasterizeGroup(*doc, id) && !compositor.Merge(*doc, true) &&
+        compositor.ReadPixels(stack) == expected && stack.Find(child->id)->image->Pixels()[2] == 255,
+        "Hidden descendant remains editable and protected");
+
+    child->props.visible = true;
+    stack.Touch();
+    LayerProperties overlay{"External clip"};
+    overlay.clipped = true;
+    const auto clipped = stack.Insert(stack.Count(), overlay, {200, 180, 50, 128, 50, 70, 90, 255})->id;
+    stack.Select(id);
+    expected = compositor.ReadPixels(stack);
+    Check(!compositor.Merge(*doc, false) &&
+        ValidateUngroup(stack, id, true) == GroupOperationError::ClippingBoundary &&
+        compositor.ReadPixels(stack) == expected, "Prevent clipping chain reinterpretation across a merge or ungroup");
+    Check(compositor.RasterizeGroup(*doc, id) && stack.Find(clipped)->props.clipped &&
+        compositor.ReadPixels(stack) == expected, "Rasterization retains the external clipping base and exact appearance");
+}
+
 void TestCompositor() {
     Temp temp;
     auto doc = Document::Create("Orientation", 3, 2, {0, 0, 0, 0});
@@ -792,6 +884,8 @@ int GpuTests() {
     } cleanup{window};
     Check(gladLoadGL(glfwGetProcAddress) != 0, "Load OpenGL");
     TestCompositor();
+    TestGroupMergeGpu();
+    TestGroupMergeGuardsGpu();
     TestCropGpu();
     TestAffineGpu();
     TestToneGpu();
