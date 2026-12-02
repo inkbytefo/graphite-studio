@@ -7,7 +7,8 @@ namespace core {
 void HistoryManager::Commit(const LayerStack& stack, std::string name) {
     if (m_Suspended) return;
     auto state = stack.Capture();
-    if (m_Current >= 0 && m_Entries[m_Current].stack.layers == state.layers) return;
+    if (m_Current >= 0 && m_Entries[m_Current].stack.layers == state.layers &&
+        m_Entries[m_Current].stack.resolutionPpi == state.resolutionPpi) return;
     std::vector<Entry> entries(m_Entries.begin(), m_Entries.begin() + m_Current + 1);
     entries.push_back({m_NextRevision, std::move(name), std::move(state)});
     const auto retainedBytes = Trim(entries);

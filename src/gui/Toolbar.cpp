@@ -27,6 +27,10 @@ void DrawToolIcon(Tool tool, ImVec2 center, ImU32 color) {
         line(-8, -4, -8, -1); line(-8, 1, -8, 4);
         line(8, -4, 8, -1); line(8, 1, 8, 4);
         break;
+    case Tool::Lasso:
+        draw->AddEllipse(point(1, -1), {8, 6}, color, -0.3f, 24, 1.5f);
+        line(-5, 3, -8, 8);
+        break;
     case Tool::Brush:
         draw->AddQuad(point(-1, 3), point(-4, 0), point(5, -8), point(8, -5), color, 1.5f);
         draw->AddTriangleFilled(point(-1, 3), point(-9, 8), point(-5, 1), color);
@@ -112,7 +116,7 @@ void Workspace::RenderOptions() {
         float opacity = brush.opacity * 100.0f;
         if (ImGui::DragFloat("Opacity", &opacity, 1, 0, 100, "%.0f%%", ImGuiSliderFlags_AlwaysClamp))
             brush.opacity = opacity / 100.0f;
-    } else if (tool == Tool::Marquee) {
+    } else if (tool == Tool::Marquee || tool == Tool::Lasso) {
         ImGui::SameLine(112);
         ImGui::BeginDisabled(!Enabled(Action::Deselect));
         if (ImGui::Button("Deselect")) Queue(Action::Deselect);

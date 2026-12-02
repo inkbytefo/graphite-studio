@@ -14,11 +14,13 @@ struct Result {
 class EditorHost {
 public:
     explicit EditorHost(std::filesystem::path workspace);
+    EditorHost(core::Document& document, core::Compositor& compositor, std::uint64_t id, std::uint64_t revision);
     Result Call(const std::string& tool, const Json& arguments);
     static Json Tools();
 
 private:
     core::Document& Document() const;
+    core::Compositor& Compositor();
     core::Document& RequireRevision(const Json& args) const;
     Json Describe() const;
     bool Edit(core::Document& doc, const Json& edit);
@@ -29,6 +31,8 @@ private:
     Graphics m_Graphics;
     std::filesystem::path m_Workspace;
     std::unique_ptr<core::Document> m_Document;
+    core::Document* m_LiveDocument = nullptr;
+    core::Compositor* m_LiveCompositor = nullptr;
     std::uint64_t m_Id = 0;
     std::uint64_t m_Revision = 0;
 };

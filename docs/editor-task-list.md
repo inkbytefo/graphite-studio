@@ -8,13 +8,14 @@ Amaç, insanın ve yerel AI ajanının aynı dosya ve düzenleme işlemlerini ku
 | P0 | Tamamlandı | İşlem grubu ve çakışma denetimi | Birden fazla düzenleme tek undo adımı oluşturur. Hatalı adım katmanları ve seçimi geri yükler. Eski ajan revizyonu yazamaz. |
 | P0 | Tamamlandı | CLI ve yerel MCP | Bir ajan projeyi açar, katman hedefini okur, maske ve ton düzenler, önizler, kaydeder ve PNG üretir. |
 | P0 | Tamamlandı | Güvenli dışa aktarma ve test | Yazma başarısızsa önceki çıktı korunur. GUI, CLI ve MCP aynı piksel çıktısını verir. |
-| P1 | Sırada | Yerel canlı editör bağlantısı | Ajan açık masaüstü belgesine bağlanır. UI üzerinde ajan işlemi görülebilir ve kullanıcı tarafından geri alınabilir. |
+| P1 | Tamamlandı | Yerel canlı editör bağlantısı | JSONL/MCP istemcisi açık belgeyi, revizyonu, kompoziti ve histogramı okuyabilir. |
 | P0 | Tamamlandı | Taslak önizleme | Ajan PNG taslağı üretir ve değişiklikleri geri alır. Uygulama tekrar çağrıldığında aynı revizyon gerekir. |
-| P1 | Sırada | Masaüstünde ajan onayı | Kullanıcı masaüstünde önce/sonra görür ve ajan değişikliğini onaylar. |
-| P1 | Sırada | Kaydetme ve performans | Otomatik kurtarma, 4K/8 katman performans ölçümü, Windows dosya akışı ve paket sınamaları tamamlanır. |
-| P1 | Kısmen | Ton araçları | Maskeli Levels, masaüstü ve ajan üzerinden çalışıyor. Histogram, Curves ve Black & White sırada. |
+| P1 | Tamamlandı | Masaüstünde ajan onayı | Önce/sonra gösteriliyor. Onay tek undo adımı oluşturuyor. Katman, seçim veya sekme değişirse öneri eskir. |
+| P1 | Tamamlandı | Otomatik kurtarma | Değişen belgelerden atomik GSP kopyaları alınır. Yeniden açılışta kullanıcı kopyayı ayrı belge olarak açabilir. |
+| P1 | Kısmen | Performans ve platform | 4K/8 katman Mesa ölçümü ve boş katman optimizasyonu tamamlandı. RTX 3060, Windows dosya akışı ve paket sınaması sırada. |
+| P1 | Tamamlandı | Ton araçları | Levels, RGB ana Curves, RGB kanal karışımlı Black & White ve görünür kompozit histogramı. |
 | P1 | Sırada | Katman organizasyonu | Grup, çoklu seçim, clipping mask ve iç içe grup kompoziti GSP turunda korunur. |
-| P1 | Sırada | Seçim ve baskı | Renk aralığı, serbest seçim, feather, fiziksel baskı boyutu ve PPI uygulanır. |
+| P1 | Tamamlandı | Seçim ve baskı | Kement, renk aralığı ve feather maskeye veya fırçaya uygulanıyor. PPI ve fiziksel boyut gösteriliyor. PNG baskı yoğunluğunu taşıyor. |
 | P2 | Planlandı | Dönüşüm ve biçimler | Tahribatsız crop/rotate/scale, metin ve vektör, katmanlı PSD importu, ICC ve 16 bit. |
 | P2 | Planlandı | Rötuş | Ayrı rötuş katmanına Clone Stamp ve Healing, ardından içeriğe duyarlı işlemler. |
 
@@ -22,4 +23,12 @@ Amaç, insanın ve yerel AI ajanının aynı dosya ve düzenleme işlemlerini ku
 
 - Linux Release ve Debug derlemeleri, çekirdek ve OpenGL testleri ve JSONL/MCP sınamaları.
 - Aynı 180 × 120 görüntüye masaüstü ve CLI üzerinden Levels ve dikdörtgen maske uygulandı. PNG dosyaları byte düzeyinde eşleşti. Pikseller yalnızca maske içinde değişti.
-- 3840 × 2160, 8 tam tuval RGBA katman ve 6 küçük fırça darbesi. Linux Mesa yazılım renderında medyan komut süresi **1,6 ms**, 256 px kompozit önizleme yanıtı **203,4 ms**, tepe süreç RSS **927,6 MiB**. Önizleme tam tuvali işliyor ve GPU geri okuması içeriyor. RTX 3060 gecikmesi ve VRAM ayrı ölçülecek.
+- 3840 × 2160, 8 tam tuval RGBA katman ve 6 küçük fırça darbesi. Linux Mesa yazılım renderında medyan komut süresi **1,6 ms**, 256 px kompozit önizleme yanıtı **203,4 ms**, tepe süreç RSS **927,6 MiB**. Önceki sürümde önizleme tam tuvali GPU’dan geri okudu. RTX 3060 gecikmesi ve VRAM ayrı ölçülecek.
+
+- Aynı Mesa senaryosu son sürümde medyan **79,2 ms** önizleme ve **705,1 MiB** tepe RSS ölçtü. Sekiz katmanın altısı tamamen şeffaftı. Editör boş katman geçişlerini atlıyor ve küçük önizlemeyi GPU’da ölçekliyor. Sonuç bu iş yüküne aittir.
+
+## Canlı editör doğrulaması
+
+- Testler, doğrudan ajan yazımının reddedilmesini, taslağın katmanları korumasını, değişen seçimle önerinin geçersiz kalmasını, onayı, reddi ve tek adımda geri almayı kapsar.
+- Linux masaüstünde canlı bir ajan önerisi ekranda onaylandı ve Ctrl+Z ile geri alındı. Ayrı bir çalıştırmada süreç sonlandırıldı ve kaydedilmemiş iki katmanlı proje yeniden açılışta kurtarıldı.
+- GSP turu Curves noktalarını, Black & White ağırlıklarını ve PPI değerini korur. PNG için 300 PPI fiziksel yoğunluk alanı doğrulandı.

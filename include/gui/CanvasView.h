@@ -6,7 +6,7 @@
 
 namespace gui {
 
-enum class Tool { Move, Marquee, Brush, Eraser, Eyedropper, Hand, Zoom };
+enum class Tool { Move, Marquee, Lasso, Brush, Eraser, Eyedropper, Hand, Zoom };
 
 struct ToolInfo {
     Tool tool;
@@ -15,7 +15,7 @@ struct ToolInfo {
 };
 
 inline constexpr ToolInfo Tools[] = {
-    {Tool::Move, "Move", ImGuiKey_V}, {Tool::Marquee, "Marquee", ImGuiKey_M},
+    {Tool::Move, "Move", ImGuiKey_V}, {Tool::Marquee, "Marquee", ImGuiKey_M}, {Tool::Lasso, "Lasso", ImGuiKey_L},
     {Tool::Brush, "Brush", ImGuiKey_B}, {Tool::Eraser, "Eraser", ImGuiKey_E},
     {Tool::Eyedropper, "Eyedropper", ImGuiKey_I}, {Tool::Hand, "Hand", ImGuiKey_H},
     {Tool::Zoom, "Zoom", ImGuiKey_Z},
@@ -46,7 +46,7 @@ public:
     bool& ShowGrid() { return m_ShowGrid; }
 
 private:
-    enum class Gesture { None, Paint, Move, Marquee, Pan, Zoom };
+    enum class Gesture { None, Paint, Move, Marquee, Lasso, Pan, Zoom };
     ImVec2 ImageOrigin() const;
     void HandleInput(bool hovered);
     void ZoomAt(float zoom, ImVec2 anchor);
@@ -66,6 +66,8 @@ private:
     int m_MoveX = 0, m_MoveY = 0;
     std::uint64_t m_MoveLayer = 0;
     core::Rect m_SelectionBefore;
+    std::shared_ptr<const core::Bytes> m_SelectionPixelsBefore;
+    std::vector<std::array<float, 2>> m_Lasso;
     float m_StartZoom = 1.0f;
     bool m_ShowGrid = true, m_Dragged = false;
 };

@@ -14,6 +14,7 @@ public:
     ~Application();
     bool Init();
     void OpenAtStartup(const std::filesystem::path& path);
+    bool EnableAgent(const std::filesystem::path& path);
     void Run();
 
 private:

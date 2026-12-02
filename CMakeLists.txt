@@ -55,6 +55,7 @@ add_library(graphite_core STATIC
     src/core/Compositor.cpp
     src/core/HistoryManager.cpp
     src/core/DocumentCommands.cpp
+    src/core/Selection.cpp
     src/core/BrushEngine.cpp
     src/core/Document.cpp
     src/core/GLWrappers.cpp
@@ -73,7 +74,9 @@ add_executable(GraphiteStudio
     src/gui/Workspace.cpp
     src/gui/Toolbar.cpp
     src/gui/EditorPanels.cpp
-    src/gui/EditorDialogs.cpp)
+    src/gui/ToneControls.cpp
+    src/gui/EditorDialogs.cpp
+    src/gui/Recovery.cpp)
 target_link_libraries(GraphiteStudio PRIVATE graphite_core graphite_imgui)
 if(MINGW)
     target_link_options(GraphiteStudio PRIVATE -municode)
@@ -87,8 +90,13 @@ if(GRAPHITE_BUILD_AGENT)
         GIT_TAG v3.12.0
         GIT_SHALLOW ON)
     FetchContent_MakeAvailable(nlohmann_json)
-    add_executable(graphite-agent src/agent/Main.cpp src/agent/EditorHost.cpp src/agent/Graphics.cpp)
-    target_link_libraries(graphite-agent PRIVATE graphite_core glfw nlohmann_json::nlohmann_json)
+    add_library(graphite_agent_core STATIC src/agent/EditorHost.cpp src/agent/Graphics.cpp src/agent/LiveTransport.cpp src/agent/LiveSession.cpp)
+    target_link_libraries(graphite_agent_core PUBLIC graphite_core glfw nlohmann_json::nlohmann_json)
+    add_executable(graphite-agent src/agent/Main.cpp)
+    target_link_libraries(graphite-agent PRIVATE graphite_agent_core)
+    target_sources(GraphiteStudio PRIVATE src/gui/AgentReview.cpp)
+    target_compile_definitions(GraphiteStudio PRIVATE GRAPHITE_LIVE_AGENT)
+    target_link_libraries(GraphiteStudio PRIVATE graphite_agent_core)
     if(MINGW)
         target_link_options(graphite-agent PRIVATE -municode)
     endif()
@@ -101,6 +109,9 @@ if(BUILD_TESTING)
     add_test(NAME editor-opengl COMMAND graphite_tests --gpu)
     set_tests_properties(editor-opengl PROPERTIES SKIP_RETURN_CODE 77)
     if(GRAPHITE_BUILD_AGENT)
+        target_link_libraries(graphite_tests PRIVATE graphite_agent_core)
+        target_include_directories(graphite_tests PRIVATE src/agent)
+        target_compile_definitions(graphite_tests PRIVATE GRAPHITE_LIVE_AGENT)
         find_package(Python3 REQUIRED COMPONENTS Interpreter)
         add_test(NAME agent-protocol COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/AgentTests.py $<TARGET_FILE:graphite-agent>)

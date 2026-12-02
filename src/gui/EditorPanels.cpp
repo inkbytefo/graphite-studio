@@ -26,7 +26,8 @@ void Thumb(const core::Raster* raster, bool selected, const char* id, const char
         const ImVec2 midpoint{(p.x + q.x) / 2, (p.y + q.y) / 2};
         draw->AddRectFilled(p, midpoint, IM_COL32(161, 153, 140, 255));
         draw->AddRectFilled(midpoint, q, IM_COL32(161, 153, 140, 255));
-        draw->AddImage(static_cast<ImTextureID>(raster->Texture()), p, q);
+        if (raster->Channels() != 4 || raster->HasCoverage())
+            draw->AddImage(static_cast<ImTextureID>(raster->Texture()), p, q);
     } else {
         draw->AddCircle({(p.x + q.x) * 0.5f, (p.y + q.y) * 0.5f}, 7, ImGui::GetColorU32(Gold), 24, 1.5f);
         draw->AddLine({(p.x + q.x) * 0.5f, p.y + 4}, {(p.x + q.x) * 0.5f, q.y - 4}, ImGui::GetColorU32(Gold));
@@ -105,6 +106,8 @@ void Workspace::RenderLayers() {
     if (ImGui::BeginPopup("##Adjustments")) {
         if (ImGui::MenuItem("Brightness / Contrast", nullptr, false, Enabled(Action::Adjustment))) Queue(Action::Adjustment);
         if (ImGui::MenuItem("Levels", nullptr, false, Enabled(Action::Levels))) Queue(Action::Levels);
+        if (ImGui::MenuItem("Curves", nullptr, false, Enabled(Action::Curves))) Queue(Action::Curves);
+        if (ImGui::MenuItem("Black & White", nullptr, false, Enabled(Action::BlackWhite))) Queue(Action::BlackWhite);
         ImGui::EndPopup();
     }
 
@@ -285,6 +288,19 @@ void Workspace::RenderProperties() {
         };
         offset("Position X", &core::LayerProperties::x);
         offset("Position Y", &core::LayerProperties::y);
+    } else if (props.kind == core::LayerKind::Curves) {
+        RenderCurve(*layer);
+    } else if (props.kind == core::LayerKind::BlackWhite) {
+        constexpr const char* channels[] = {"Red", "Green", "Blue"};
+        for (int i = 0; i < 3; ++i) {
+            const auto before = props;
+            auto proposed = before;
+            auto& value = proposed.mix[i];
+            ImGui::SetNextItemWidth(width);
+            const float other = proposed.mix[(i + 1) % 3] + proposed.mix[(i + 2) % 3];
+            const bool changed = ImGui::SliderFloat(channels[i], &value, std::max(0.0f, 0.001f - other), 1, "%.2f");
+            TrackProperty(*layer, before, channels[i], proposed, changed);
+        }
     } else if (props.kind == core::LayerKind::Levels) {
         slider("Black point", &core::LayerProperties::blackPoint, 0.0f, std::max(0.0f, (props.whitePoint - 0.002f) * 100.0f), "Levels black point");
         slider("White point", &core::LayerProperties::whitePoint, std::min(100.0f, (props.blackPoint + 0.002f) * 100.0f), 100.0f, "Levels white point");
@@ -299,6 +315,7 @@ void Workspace::RenderProperties() {
         slider("Contrast", &core::LayerProperties::contrast, -100, 100, "Contrast");
     }
     ImGui::EndDisabled();
+    RenderHistogram(*doc);
     ImGui::PopID();
     ImGui::End();
 }

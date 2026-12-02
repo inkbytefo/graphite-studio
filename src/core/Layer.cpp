@@ -12,6 +12,8 @@ const char* LayerKindName(LayerKind kind) {
     case LayerKind::Raster: return "Raster";
     case LayerKind::BrightnessContrast: return "Brightness / Contrast";
     case LayerKind::Levels: return "Levels";
+    case LayerKind::Curves: return "Curves";
+    case LayerKind::BlackWhite: return "Black & White";
     }
     return "Unknown";
 }
@@ -35,9 +37,12 @@ Raster::Raster(int width, int height, int channels, Bytes pixels)
     : m_Width(width), m_Height(height), m_Channels(channels),
       m_Columns((width + TileSize - 1) / TileSize), m_Rows((height + TileSize - 1) / TileSize),
       m_Pixels(std::move(pixels)), m_UploadDirty{0, 0, width, height},
-      m_HistoryDirty(m_Columns * m_Rows, true) {
+      m_HistoryDirty(m_Columns * m_Rows, true), m_TileCoverage(m_Columns * m_Rows, -1) {
     const auto size = static_cast<std::size_t>(width) * height * channels;
-    if (m_Pixels.empty()) m_Pixels.resize(size);
+    if (m_Pixels.empty()) {
+        m_Pixels.resize(size);
+        std::fill(m_TileCoverage.begin(), m_TileCoverage.end(), 0);
+    }
     if (m_Pixels.size() != size) throw std::invalid_argument("Invalid raster size");
 }
 
@@ -51,9 +56,32 @@ void Raster::Changed(Rect bounds) {
     bounds = Intersect(bounds, {0, 0, m_Width, m_Height});
     if (bounds.Empty()) return;
     m_UploadDirty = Unite(m_UploadDirty, bounds);
-    for (int y = bounds.y / TileSize; y <= (bounds.y + bounds.h - 1) / TileSize; ++y)
-        for (int x = bounds.x / TileSize; x <= (bounds.x + bounds.w - 1) / TileSize; ++x)
-            m_HistoryDirty[y * m_Columns + x] = true;
+    for (int y = bounds.y / TileSize; y <= (bounds.y + bounds.h - 1) / TileSize; ++y) {
+        for (int x = bounds.x / TileSize; x <= (bounds.x + bounds.w - 1) / TileSize; ++x) {
+            const int index = y * m_Columns + x;
+            m_HistoryDirty[index] = true;
+            m_TileCoverage[index] = -1;
+        }
+    }
+}
+
+bool Raster::HasCoverage() const {
+    if (std::find(m_TileCoverage.begin(), m_TileCoverage.end(), 1) != m_TileCoverage.end()) return true;
+    for (int index = 0; index < m_Columns * m_Rows; ++index) {
+        if (m_TileCoverage[index] == 0) continue;
+        const auto tile = TileBounds(index);
+        for (int y = tile.y; y < tile.y + tile.h; ++y) {
+            const auto* row = m_Pixels.data() + (std::size_t(y) * m_Width + tile.x) * m_Channels + m_Channels - 1;
+            for (int x = 0; x < tile.w; ++x) {
+                if (row[x * m_Channels]) {
+                    m_TileCoverage[index] = 1;
+                    return true;
+                }
+            }
+        }
+        m_TileCoverage[index] = 0;
+    }
+    return false;
 }
 
 GLuint Raster::Texture() const {
@@ -129,6 +157,7 @@ void Raster::Restore(const RasterSnapshot& snapshot) {
         }
         m_UploadDirty = Unite(m_UploadDirty, rect);
         m_HistoryDirty[index] = false;
+        m_TileCoverage[index] = -1;
     }
     m_Snapshot = snapshot;
 }

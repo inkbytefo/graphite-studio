@@ -83,6 +83,7 @@ bool Application::Init() {
 
     m_Workspace = std::make_unique<gui::Workspace>();
     if (!m_Workspace->Init()) return false;
+    if (!dir.empty()) m_Workspace->EnableRecovery(dir / "recovery");
     glfwSetWindowUserPointer(m_Window, m_Workspace.get());
     glfwSetDropCallback(m_Window, Drop);
     return true;
@@ -90,6 +91,21 @@ bool Application::Init() {
 
 void Application::OpenAtStartup(const std::filesystem::path& path) {
     m_Workspace->QueueOpen(path);
+}
+
+bool Application::EnableAgent(const std::filesystem::path& path) {
+#ifdef GRAPHITE_LIVE_AGENT
+    try {
+        m_Workspace->EnableAgent(path);
+        return true;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+    }
+#else
+    (void)path;
+    std::cerr << "Live agent support is disabled in this build.\n";
+#endif
+    return false;
 }
 
 void Application::Run() {

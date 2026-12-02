@@ -27,6 +27,9 @@ layout(location=3) uniform bool masked;
 layout(location=4) uniform ivec2 offset;
 layout(location=5) uniform vec2 tone;
 layout(location=6) uniform vec3 levels;
+layout(location=7) uniform vec3 channelWeights;
+layout(location=8) uniform int curveCount;
+layout(location=9) uniform vec2 curve[16];
 out vec4 result;
 
 vec3 blend(vec3 dst, vec3 src) {
@@ -46,6 +49,24 @@ vec3 blend(vec3 dst, vec3 src) {
     }
 }
 
+float curveValue(float value) {
+    for (int i = 1; i < curveCount; ++i) {
+        if (value > curve[i].x) continue;
+        vec2 a = curve[i - 1];
+        vec2 b = curve[i];
+        return mix(a.y, b.y, (value - a.x) / (b.x - a.x));
+    }
+    return curve[curveCount - 1].y;
+}
+
+vec3 adjust(vec3 color) {
+    if (layerKind == 2)
+        return pow(clamp((color - levels.x) / (levels.y - levels.x), 0.0, 1.0), vec3(1.0 / levels.z));
+    if (layerKind == 3) return vec3(curveValue(color.r), curveValue(color.g), curveValue(color.b));
+    if (layerKind == 4) return vec3(dot(color, channelWeights) / dot(channelWeights, vec3(1.0)));
+    return clamp((color - 0.5) * exp2(tone.y * 2.0) + 0.5 + tone.x, 0.0, 1.0);
+}
+
 void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     vec4 dst = texelFetch(below, p, 0);
@@ -56,10 +77,7 @@ void main() {
     }
     float amount = opacity * (masked ? texelFetch(maskImage, local, 0).r : 1.0);
     if (layerKind != 0) {
-        vec3 revised = layerKind == 2
-            ? pow(clamp((dst.rgb - levels.x) / (levels.y - levels.x), 0.0, 1.0), vec3(1.0 / levels.z))
-            : clamp((dst.rgb - 0.5) * exp2(tone.y * 2.0) + 0.5 + tone.x, 0.0, 1.0);
-        result = dst.a > 0.0 ? vec4(mix(dst.rgb, revised, amount), dst.a) : dst;
+        result = dst.a > 0.0 ? vec4(mix(dst.rgb, adjust(dst.rgb), amount), dst.a) : dst;
         return;
     }
     vec4 src = texelFetch(content, local, 0);
@@ -184,7 +202,8 @@ GLuint Compositor::Compose(const LayerStack& stack, int first, int last) {
     for (int i = first; i < last; ++i) {
         const auto* layer = stack.At(i);
         const auto& props = layer->props;
-        if (!props.visible || props.opacity <= 0) continue;
+        if (!props.visible || props.opacity <= 0 || (layer->image && !layer->image->HasCoverage()) ||
+            (layer->mask && !layer->mask->HasCoverage())) continue;
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_Framebuffers[1 - front].GetId());
         glBindTextureUnit(0, m_Targets[front].GetId());
         glBindTextureUnit(1, layer->image ? layer->image->Texture() : 0);
@@ -195,7 +214,13 @@ GLuint Compositor::Compose(const LayerStack& stack, int first, int last) {
         glUniform1i(3, !!layer->mask);
         glUniform2i(4, props.x, props.y);
         glUniform2f(5, props.brightness, props.contrast);
-        glUniform3f(6, props.blackPoint, props.whitePoint, props.gamma);
+        if (props.kind == LayerKind::Levels) glUniform3f(6, props.blackPoint, props.whitePoint, props.gamma);
+        if (props.kind == LayerKind::BlackWhite) glUniform3fv(7, 1, props.mix.data());
+        if (props.kind == LayerKind::Curves) {
+            const auto count = static_cast<GLsizei>(props.curve.size());
+            glUniform1i(8, count);
+            for (GLsizei i = 0; i < count; ++i) glUniform2fv(9 + i, 1, props.curve[i].data());
+        }
         glDrawArrays(GL_TRIANGLES, 0, 3);
         front = 1 - front;
     }
@@ -259,13 +284,60 @@ Bytes Compositor::ReadPixels(const LayerStack& stack, int first, int last) {
     return pixels;
 }
 
+CompositePreview Compositor::ReadPreview(const LayerStack& stack, int maxSide) {
+    if (maxSide <= 0) return {};
+    const int width = stack.Width(), height = stack.Height();
+    const double scale = std::min(1.0, double(maxSide) / std::max(width, height));
+    if (scale == 1.0) return {width, height, ReadPixels(stack)};
+    const int smallWidth = std::max(1, int(width * scale));
+    const int smallHeight = std::max(1, int(height * scale));
+    const auto source = Render(stack);
+    if (!source) return {};
+    if (smallWidth != m_PreviewWidth || smallHeight != m_PreviewHeight) {
+        m_PreviewWidth = 0;
+        m_PreviewHeight = 0;
+        m_PreviewTarget.Create(GL_TEXTURE_2D);
+        m_PreviewTarget.AllocateStorage2D(1, GL_RGBA8, smallWidth, smallHeight);
+        m_PreviewFramebuffer.Create();
+        m_PreviewFramebuffer.AttachTexture(GL_COLOR_ATTACHMENT0, m_PreviewTarget, 0);
+        if (!m_PreviewFramebuffer.CheckStatus(GL_FRAMEBUFFER)) return {};
+        m_PreviewWidth = smallWidth;
+        m_PreviewHeight = smallHeight;
+    }
+    const int framebuffer = source == m_Targets[0].GetId() ? 0 : 1;
+    const auto scissor = glIsEnabled(GL_SCISSOR_TEST);
+    const auto srgb = glIsEnabled(GL_FRAMEBUFFER_SRGB);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_FRAMEBUFFER_SRGB);
+    glBlitNamedFramebuffer(m_Framebuffers[framebuffer].GetId(), m_PreviewFramebuffer.GetId(), 0, 0, width, height,
+        0, 0, smallWidth, smallHeight, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    if (scissor) glEnable(GL_SCISSOR_TEST);
+    if (srgb) glEnable(GL_FRAMEBUFFER_SRGB);
+    Bytes pixels(std::size_t(smallWidth) * smallHeight * 4);
+    ReadbackState state;
+    glGetTextureImage(m_PreviewTarget.GetId(), 0, GL_RGBA, GL_UNSIGNED_BYTE, static_cast<GLsizei>(pixels.size()), pixels.data());
+    return {smallWidth, smallHeight, std::move(pixels)};
+}
+
+std::array<std::uint32_t, 256> Compositor::Histogram(const LayerStack& stack) {
+    const auto preview = ReadPreview(stack, 512);
+    std::array<std::uint32_t, 256> bins{};
+    for (std::size_t i = 0; i < preview.pixels.size(); i += 4) {
+        const auto* pixel = preview.pixels.data() + i;
+        if (!pixel[3]) continue;
+        const int luma = (54 * pixel[0] + 183 * pixel[1] + 19 * pixel[2] + 128) / 256;
+        ++bins[luma];
+    }
+    return bins;
+}
+
 bool Compositor::Export(const LayerStack& stack, const std::filesystem::path& path, bool replace) {
     const auto pixels = ReadPixels(stack);
     if (pixels.empty()) return false;
     Image image(stack.Width(), stack.Height());
     std::copy(pixels.begin(), pixels.end(), image.GetPixels());
     StagedFile staging(path);
-    if (!image.SaveToFile(PathText(staging.Temporary()))) return false;
+    if (!image.SaveToFile(PathText(staging.Temporary()), stack.ResolutionPpi())) return false;
     staging.Publish(replace);
     return true;
 }

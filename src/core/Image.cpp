@@ -2,6 +2,7 @@
 #include "platform/FileDialogs.h"
 #include "core/Document.h"
 #include <cctype>
+#include <cmath>
 #include <memory>
 #include <iostream>
 #include <algorithm>
@@ -49,6 +50,22 @@ bool Image::LoadFromFile(const std::string& filepath) {
     return true;
 }
 
+bool Image::LoadFromMemory(const std::vector<unsigned char>& bytes) {
+    if (bytes.empty() || bytes.size() > 16 * 1024 * 1024) return false;
+    int width, height, channels;
+    const int size = static_cast<int>(bytes.size());
+    if (!stbi_info_from_memory(bytes.data(), size, &width, &height, &channels) ||
+        !Document::ValidDimensions(width, height)) return false;
+    std::unique_ptr<unsigned char, decltype(&stbi_image_free)> pixels(
+        stbi_load_from_memory(bytes.data(), size, &width, &height, &channels, 4), stbi_image_free);
+    if (!pixels || !Document::ValidDimensions(width, height)) return false;
+    m_Pixels.assign(pixels.get(), pixels.get() + std::size_t(width) * height * 4);
+    m_Width = width;
+    m_Height = height;
+    m_Channels = 4;
+    return true;
+}
+
 std::vector<unsigned char> Image::EncodePng() const {
     if (!IsLoaded()) return {};
     int size = 0;
@@ -69,7 +86,31 @@ static void stbi_write_func_file(void* context, void* data, int size) {
     if (size > 0) output.ok = fwrite(data, 1, size, output.file) == static_cast<std::size_t>(size) && output.ok;
 }
 
-bool Image::SaveToFile(const std::string& filepath) const {
+namespace {
+void WriteBigEndian(unsigned char* target, std::uint32_t value) {
+    for (int i = 3; i >= 0; --i) {
+        target[i] = static_cast<unsigned char>(value);
+        value >>= 8;
+    }
+}
+
+bool WritePrintPng(ImageOutput& out, const std::vector<unsigned char>& png, int ppi) {
+    constexpr int AfterHeader = 33;
+    if (png.size() < AfterHeader) return false;
+    unsigned char chunk[21]{0, 0, 0, 9, 'p', 'H', 'Y', 's'};
+    const auto pixelsPerMeter = static_cast<std::uint32_t>(std::lround(ppi / 0.0254));
+    WriteBigEndian(chunk + 8, pixelsPerMeter);
+    WriteBigEndian(chunk + 12, pixelsPerMeter);
+    chunk[16] = 1;
+    WriteBigEndian(chunk + 17, stbiw__crc32(chunk + 4, 13));
+    out.ok = fwrite(png.data(), 1, AfterHeader, out.file) == AfterHeader &&
+        fwrite(chunk, 1, sizeof(chunk), out.file) == sizeof(chunk) &&
+        fwrite(png.data() + AfterHeader, 1, png.size() - AfterHeader, out.file) == png.size() - AfterHeader;
+    return out.ok;
+}
+}
+
+bool Image::SaveToFile(const std::string& filepath, int resolutionPpi) const {
     if (!IsLoaded()) {
         std::cerr << "Cannot save empty image!" << std::endl;
         return false;
@@ -100,7 +141,9 @@ bool Image::SaveToFile(const std::string& filepath) const {
 
     ImageOutput output{f};
     int result = 0;
-    if (ext == "png") {
+    if (ext == "png" && resolutionPpi > 0) {
+        result = WritePrintPng(output, EncodePng(), resolutionPpi);
+    } else if (ext == "png") {
         result = stbi_write_png_to_func(stbi_write_func_file, &output, m_Width, m_Height, m_Channels, m_Pixels.data(), m_Width * m_Channels);
     } else if (ext == "jpg" || ext == "jpeg") {
         result = stbi_write_jpg_to_func(stbi_write_func_file, &output, m_Width, m_Height, m_Channels, m_Pixels.data(), 90);

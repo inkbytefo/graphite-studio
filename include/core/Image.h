@@ -13,11 +13,12 @@ public:
     ~Image();
 
     // Load from disk (PNG, JPG, TGA, BMP, PSD)
+    bool LoadFromMemory(const std::vector<unsigned char>& bytes);
     bool LoadFromFile(const std::string& filepath);
     
     // Save to disk (detects format from extension: png, jpg, bmp, tga)
     std::vector<unsigned char> EncodePng() const;
-    bool SaveToFile(const std::string& filepath) const;
+    bool SaveToFile(const std::string& filepath, int resolutionPpi = 0) const;
 
     // Create a blank image
     void CreateEmpty(int width, int height, int channels = 4, unsigned char fillValue = 255);

@@ -1,6 +1,6 @@
 # Graphite Studio CLI ve MCP
 
-`graphite-agent` tek belge açık tutan yerel bir düzenleme oturumudur. Masaüstü uygulamasıyla aynı belge modelini, fırça motorunu, geçmişi ve OpenGL kompozitini kullanır. Ajan, masaüstünde zaten açık olan bellekteki belgeye bu sürümde bağlanmaz. Bir dosya açabilir ve sonucu ikinci bir GSP olarak kaydedip masaüstünde açabilir.
+`graphite-agent` tek belge açık tutan yerel bir düzenleme oturumudur. Masaüstü uygulamasıyla aynı belge modelini, fırça motorunu, geçmişi ve OpenGL kompozitini kullanır. Bağımsız oturuma ek olarak ajan, aşağıdaki canlı bağlantıyla masaüstünde açık olan belgeyi de kullanabilir.
 
 ## Çalıştırma
 
@@ -49,3 +49,25 @@ MCP girişinde `initialize`, `ping`, `tools/list` ve `tools/call` kullanılır. 
 ```sh
 python3 tests/AgentTests.py build/graphite-agent --gpu
 ```
+
+## Canlı belge ve masaüstü onayı
+
+Aynı yerel hesapta, yeni bir oturum diziniyle masaüstünü başlatın. Dizin, yerel dosya sisteminde mevcut bir üst dizin altında olmalıdır. Linux’ta uygulama dizin erişimini oluşturucu hesapla sınırlar. Windows’ta üst dizinin erişim izinleri kullanılır.
+
+```sh
+./build/GraphiteStudio --agent-session /absolute/path/to/new-session reference.gsp
+./build/graphite-agent --jsonl-live /absolute/path/to/new-session
+```
+
+Bir MCP istemcisi için aynı dizinle `--mcp-live` kullanın. Canlı bağlantı ağ dinleyicisi açmaz ve masaüstünün açık olduğu sürece çalışır. Canlı oturum araçları
+
+| Araç | Davranış |
+| --- | --- |
+| `inspect_document` | Aktif belge kimliğini, revizyonu, seçim ve katman bilgilerini verir |
+| `preview_document`, `sample_pixel`, `inspect_histogram` | Görünür kompoziti okur |
+| `propose_edit` | İşlem grubunu geçici olarak uygular, PNG taslağı alır ve değişiklikleri geri sarar |
+| `proposal_status` | Önerinin beklediğini, onaylandığını, reddedildiğini veya eskidiğini belirtir |
+
+`propose_edit`, bağımsız oturumdaki `edit_document` ile aynı parametreleri alır. Masaüstünde **Agent review** önce/sonra görüntüsünü gösterir. **Approve** işlemi tek bir geçmiş adımı olarak uygular. **Decline** belgeyi korur. Onayı beklerken katman, seçim veya belge değişirse ajan güncel revizyonu okuyup yeni öneri hazırlamalıdır. Kaydetme ve dışa aktarma masaüstü komutlarıyla veya bağımsız ajan oturumunda yapılır.
+
+Yeni işlem örnekleri `layer.add` için `curves` ve `black_white`, `layer.update` için `curve_points` ve `channel_mix`, `selection.polygon`, `selection.color_range`, `selection.feather` ve `document.set_print_resolution`. Argümanlar `list_tools` veya MCP `tools/list` ile keşfedilebilir.

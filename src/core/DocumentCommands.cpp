@@ -26,8 +26,28 @@ bool AddLayer(Document& document, LayerKind kind, std::string name) {
     LayerProperties props{std::move(name)};
     props.kind = kind;
     if (!stack.Insert(stack.SelectedIndex() + 1, std::move(props))) return false;
-    Commit(document, kind == LayerKind::Raster ? "New layer" : kind == LayerKind::Levels ? "New levels" : "New adjustment");
+    Commit(document, kind == LayerKind::Raster ? "New layer" : "New adjustment");
     return true;
+}
+
+bool ValidTone(const LayerProperties& props) {
+    const auto between = [](float value, float lo, float hi) { return value >= lo && value <= hi; };
+    if (!between(props.brightness, -1, 1) || !between(props.contrast, -1, 1) ||
+        !between(props.blackPoint, 0, 1) || !between(props.whitePoint, 0, 1) ||
+        props.whitePoint - props.blackPoint < 0.001f || !between(props.gamma, 0.1f, 10.0f)) return false;
+    if (props.curve.size() < 2 || props.curve.size() > MaxCurvePoints ||
+        props.curve.front()[0] != 0.0f || props.curve.back()[0] != 1.0f) return false;
+    float previous = -1.0f;
+    for (const auto& [x, y] : props.curve) {
+        if (!between(x, 0, 1) || !between(y, 0, 1) || x - previous < 0.001f) return false;
+        previous = x;
+    }
+    float total = 0;
+    for (const auto weight : props.mix) {
+        if (!between(weight, 0, 1)) return false;
+        total += weight;
+    }
+    return total >= 0.001f;
 }
 
 bool UpdateLayer(Document& document, std::uint64_t id, const LayerProperties& props, const char* historyLabel) {
@@ -35,10 +55,7 @@ bool UpdateLayer(Document& document, std::uint64_t id, const LayerProperties& pr
     const auto between = [](float value, float lo, float hi) { return value >= lo && value <= hi; };
     if (!layer || props.kind != layer->props.kind || props.name.empty() || props.name.size() > 1024 ||
         props.name.find('\0') != std::string::npos || !between(props.opacity, 0, 1) ||
-        !between(props.brightness, -1, 1) || !between(props.contrast, -1, 1) ||
-        !between(props.blackPoint, 0, 1) || !between(props.whitePoint, 0, 1) ||
-        props.whitePoint - props.blackPoint < 0.001f || !between(props.gamma, 0.1f, 10.0f) ||
-        props.x < -Document::MaxDimension || props.x > Document::MaxDimension ||
+        !ValidTone(props) || props.x < -Document::MaxDimension || props.x > Document::MaxDimension ||
         props.y < -Document::MaxDimension || props.y > Document::MaxDimension ||
         static_cast<unsigned>(props.blend) >= static_cast<unsigned>(BlendMode::Count)) return false;
     auto locked = layer->props;
@@ -52,6 +69,12 @@ bool UpdateLayer(Document& document, std::uint64_t id, const LayerProperties& pr
     return true;
 }
 
+bool SetPrintResolution(Document& document, int ppi) {
+    if (!document.layers.SetResolutionPpi(ppi)) return false;
+    document.history.Commit(document.layers, "Print resolution");
+    return true;
+}
+
 bool SetSelection(Document& document, Rect bounds) {
     // Intersect with 64-bit endpoints so external coordinates cannot overflow.
     const auto right = std::clamp<std::int64_t>(std::int64_t(bounds.x) + bounds.w, 0, document.layers.Width());
@@ -60,6 +83,7 @@ bool SetSelection(Document& document, Rect bounds) {
     const int top = std::clamp(bounds.y, 0, document.layers.Height());
     const Rect clipped = right > left && bottom > top ? Rect{left, top, int(right) - left, int(bottom) - top} : Rect{};
     document.selection = clipped;
+    document.selectionPixels.reset();
     return true;
 }
 
@@ -67,6 +91,7 @@ bool RunBatch(Document& document, const std::string& name, const std::function<b
     if (document.history.Suspended()) return false;
     const auto before = document.layers.Capture();
     const auto selection = document.selection;
+    const auto coverage = document.selectionPixels;
     document.history.Suspend();
     try {
         const bool succeeded = apply();
@@ -79,10 +104,12 @@ bool RunBatch(Document& document, const std::string& name, const std::function<b
         document.history.Resume();
         document.layers.Restore(before);
         document.selection = selection;
+        document.selectionPixels = coverage;
         throw;
     }
     document.layers.Restore(before);
     document.selection = selection;
+    document.selectionPixels = coverage;
     return false;
 }
 
@@ -113,7 +140,8 @@ bool AddMask(Document& document) {
     if (!document.selection.Empty()) {
         const Rect area = AreaOnLayer(document, *layer);
         for (int y = area.y; y < area.y + area.h; ++y)
-            std::fill_n(pixels.data() + std::size_t(y) * stack.Width() + area.x, area.w, 255);
+            for (int x = area.x; x < area.x + area.w; ++x)
+                pixels[std::size_t(y) * stack.Width() + x] = document.SelectionCoverage(x + layer->props.x, y + layer->props.y);
     }
     layer->mask = std::make_unique<Raster>(stack.Width(), stack.Height(), 1, std::move(pixels));
     stack.Select(layer->id, true);
@@ -153,9 +181,14 @@ bool ClearSelectionPixels(Document& document) {
     const auto area = AreaOnLayer(document, layer);
     if (area.Empty()) return false;
     const int channels = raster.Channels();
-    for (int y = area.y; y < area.y + area.h; ++y)
-        std::fill_n(raster.Pixels().data() + (std::size_t(y) * stack.Width() + area.x) * channels,
-            area.w * channels, 0);
+    for (int y = area.y; y < area.y + area.h; ++y) {
+        for (int x = area.x; x < area.x + area.w; ++x) {
+            const auto coverage = document.SelectionCoverage(x + layer.props.x, y + layer.props.y);
+            auto* pixel = raster.Pixels().data() + (std::size_t(y) * stack.Width() + x) * channels;
+            if (coverage == 255) std::fill_n(pixel, channels, 0);
+            else pixel[channels - 1] = static_cast<unsigned char>((pixel[channels - 1] * (255 - coverage) + 127) / 255);
+        }
+    }
     raster.Changed(area);
     Commit(document, "Clear selected pixels");
     return true;

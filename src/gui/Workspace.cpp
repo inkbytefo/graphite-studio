@@ -24,8 +24,10 @@ const char* Workspace::GroupName(Group group) {
 const Workspace::Command Workspace::Commands[] = {
     {Action::New, Group::File, "New document", "Ctrl+N", Ctrl | ImGuiKey_N},
     {Action::Open, Group::File, "Open project or image", "Ctrl+O", Ctrl | ImGuiKey_O},
+    {Action::Recover, Group::File, "Recover document", nullptr},
     {Action::Save, Group::File, "Save project", "Ctrl+S", Ctrl | ImGuiKey_S},
     {Action::SaveAs, Group::File, "Save project as", "Ctrl+Shift+S", Ctrl | Shift | ImGuiKey_S},
+    {Action::PrintSize, Group::File, "Print size", nullptr},
     {Action::Export, Group::File, "Export image", "Ctrl+Alt+S", Ctrl | Alt | ImGuiKey_S},
     {Action::Close, Group::File, "Close document", "Ctrl+W", Ctrl | ImGuiKey_W},
     {Action::Quit, Group::File, "Quit Graphite Studio", "Ctrl+Q", Ctrl | ImGuiKey_Q},
@@ -33,10 +35,14 @@ const Workspace::Command Workspace::Commands[] = {
     {Action::Redo, Group::Edit, "Redo", "Ctrl+Shift+Z", Ctrl | Shift | ImGuiKey_Z},
     {Action::SelectAll, Group::Select, "Select all pixels", "Ctrl+A", Ctrl | ImGuiKey_A},
     {Action::Deselect, Group::Select, "Deselect", "Ctrl+D", Ctrl | ImGuiKey_D},
+    {Action::ColorRange, Group::Select, "Color range", nullptr},
+    {Action::Feather, Group::Select, "Feather selection", nullptr},
     {Action::ClearPixels, Group::Select, "Clear selected pixels", "Delete", ImGuiKey_Delete},
     {Action::RasterLayer, Group::Layer, "New raster layer", "Ctrl+Shift+N", Ctrl | Shift | ImGuiKey_N},
     {Action::Adjustment, Group::Layer, "New brightness / contrast adjustment", nullptr},
     {Action::Levels, Group::Layer, "New levels adjustment", nullptr},
+    {Action::Curves, Group::Layer, "New curves adjustment", nullptr},
+    {Action::BlackWhite, Group::Layer, "New black & white adjustment", nullptr},
     {Action::Duplicate, Group::Layer, "Duplicate layer", "Ctrl+J", Ctrl | ImGuiKey_J},
     {Action::Delete, Group::Layer, "Delete layer", "Ctrl+Delete", Ctrl | ImGuiKey_Delete},
     {Action::AddMask, Group::Layer, "Add layer mask", nullptr},
@@ -75,7 +81,7 @@ const core::Document* Workspace::Active() const {
 
 void Workspace::Add(std::unique_ptr<core::Document> document) {
     const auto id = m_NextId++;
-    m_Tabs.push_back({id, std::move(document), std::make_unique<ViewState>()});
+    m_Tabs.push_back({id, std::move(document), std::make_unique<ViewState>(), {}, 0, ImGui::GetTime() + 20.0});
     Activate(id);
 }
 
@@ -128,6 +134,7 @@ bool Workspace::Enabled(Action action) const {
     const auto* layer = doc ? doc->layers.Selected() : nullptr;
     switch (action) {
     case Action::New: return m_Tabs.size() < 8;
+    case Action::Recover: return !m_RecoveryDirectory.empty();
     case Action::Open: case Action::Quit: case Action::Focus: case Action::PixelGrid:
     case Action::ResetLayout: case Action::Palette: return true;
     default: break;
@@ -137,11 +144,13 @@ bool Workspace::Enabled(Action action) const {
     switch (action) {
     case Action::Undo: return doc->history.CanUndo() || m_Canvas.Busy() || m_Property.layer;
     case Action::Redo: return doc->history.CanRedo() && !m_Canvas.Busy() && !m_Property.layer;
-    case Action::Deselect: return !doc->selection.Empty();
+    case Action::Deselect: case Action::Feather: return !doc->selection.Empty();
     case Action::ClearPixels: return !doc->selection.Empty() && core::commands::CanPaint(*doc);
     case Action::RasterLayer: return layers.HasCapacity(core::LayerKind::Raster);
     case Action::Adjustment: return layers.HasCapacity(core::LayerKind::BrightnessContrast);
     case Action::Levels: return layers.HasCapacity(core::LayerKind::Levels);
+    case Action::Curves: return layers.HasCapacity(core::LayerKind::Curves);
+    case Action::BlackWhite: return layers.HasCapacity(core::LayerKind::BlackWhite);
     case Action::Duplicate: return layer && layers.HasCapacity(layer->props.kind, !!layer->mask);
     case Action::Delete: return layer && !layer->props.locked && layers.Count() > 1;
     case Action::AddMask: return layer && !layer->props.locked && !layer->mask && layers.HasMaskCapacity();
@@ -163,6 +172,8 @@ void Workspace::Execute(Action action) {
     switch (action) {
     case Action::New: m_ShowNew = true; break;
     case Action::Open: AskPath(PathMode::Open); break;
+    case Action::Recover: ScanRecovery(); m_ShowRecovery = true; break;
+    case Action::PrintSize: m_PrintPpi = doc->layers.ResolutionPpi(); m_ShowPrint = true; break;
     case Action::Save:
         if (doc->Path().empty()) AskPath(PathMode::Save, m_Current);
         else HandlePath(PathMode::Save, m_Current, doc->Path());
@@ -175,13 +186,22 @@ void Workspace::Execute(Action action) {
     case Action::Redo: doc->history.Redo(doc->layers); break;
     case Action::SelectAll: SetSelection(*doc, {0, 0, doc->layers.Width(), doc->layers.Height()}); break;
     case Action::Deselect: SetSelection(*doc, {}); break;
+    case Action::ColorRange:
+        std::copy_n(m_Canvas.Brush().color.begin(), 3, m_RangeColor.begin());
+        m_ShowColorRange = true;
+        break;
+    case Action::Feather: m_ShowFeather = true; break;
     case Action::ClearPixels: ClearSelectionPixels(*doc); break;
     case Action::RasterLayer: AddLayer(*doc, core::LayerKind::Raster); break;
-    case Action::Adjustment: case Action::Levels:
-        AddLayer(*doc, action == Action::Levels ? core::LayerKind::Levels : core::LayerKind::BrightnessContrast);
+    case Action::Adjustment: case Action::Levels: case Action::Curves: case Action::BlackWhite: {
+        const auto kind = action == Action::Levels ? core::LayerKind::Levels
+            : action == Action::Curves ? core::LayerKind::Curves
+            : action == Action::BlackWhite ? core::LayerKind::BlackWhite : core::LayerKind::BrightnessContrast;
+        AddLayer(*doc, kind);
         m_Docks.properties = true;
         if (!m_Focus) ImGui::SetWindowFocus("Properties");
         break;
+    }
     case Action::Duplicate: Duplicate(*doc); break;
     case Action::Delete: DeleteLayer(*doc); break;
     case Action::MergeDown: case Action::MergeVisible:
@@ -250,9 +270,28 @@ void Workspace::Tick() {
         }
         if (std::exchange(m_Create, false)) {
             constexpr std::array<unsigned char, 4> colors[] = {{0, 0, 0, 0}, {255, 255, 255, 255}, {0, 0, 0, 255}};
-            if (auto doc = core::Document::Create(m_NewName.data(), m_Width, m_Height, colors[m_Background]))
+            if (auto doc = core::Document::Create(m_NewName.data(), m_Width, m_Height, colors[m_Background], m_Ppi))
                 Add(std::move(doc));
             else Report("Enter a document name and supported dimensions.", true);
+        }
+        if (m_SelectionJob) {
+            const auto [action, tabId] = *std::exchange(m_SelectionJob, {});
+            if (auto* tab = FindTab(tabId)) {
+                auto& doc = *tab->document;
+                if (action == Action::Feather) {
+                    if (!core::commands::FeatherSelection(doc, m_FeatherRadius)) Report("The feather did not produce a selection.", true);
+                } else {
+                    std::array<unsigned char, 3> rgb{};
+                    for (int i = 0; i < 3; ++i)
+                        rgb[i] = static_cast<unsigned char>(std::clamp(m_RangeColor[i], 0.0f, 1.0f) * 255 + 0.5f);
+                    if (!core::commands::SelectColor(doc, m_Canvas.Composite().ReadPixels(doc.layers), rgb, m_ColorTolerance))
+                        Report("No opaque pixels matched the selected color.", true);
+                }
+            }
+        }
+        if (m_PrintJob) {
+            const auto [tabId, ppi] = *std::exchange(m_PrintJob, {});
+            if (auto* tab = FindTab(tabId)) core::commands::SetPrintResolution(*tab->document, ppi);
         }
         if (m_PathJob) {
             const auto job = *std::exchange(m_PathJob, {});
@@ -265,7 +304,11 @@ void Workspace::Tick() {
         if (!m_ClosePrompt && !m_PathMode && !m_QuitRequested && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
             for (const auto& path : std::exchange(m_Open, {})) Open(path);
         }
+        TickRecovery();
         if (m_QuitRequested && !m_ClosePrompt && !m_SaveThenClose && !m_PathMode) ContinueQuit();
+#ifdef GRAPHITE_LIVE_AGENT
+        if (!m_Quit) TickAgent();
+#endif
     } catch (const std::exception& exception) {
         Report(exception.what(), true);
     }
@@ -395,6 +438,9 @@ void Workspace::Render() {
         if (m_Docks.history) RenderHistory();
     }
     if (m_Property.layer && !ImGui::IsAnyItemActive()) FinishProperty();
+#ifdef GRAPHITE_LIVE_AGENT
+    RenderAgent();
+#endif
     RenderDialogs();
 }
 
@@ -514,6 +560,7 @@ bool Workspace::HandlePath(PathMode mode, std::uint64_t id, const std::filesyste
             }
         }
         success = doc.Save(path, error);
+        if (success) RemoveCheckpoint(*tab);
     } else {
         success = m_Canvas.Composite().Export(doc.layers, path);
         error = "Could not export. Check the path and image extension.";
@@ -546,6 +593,7 @@ void Workspace::Close(std::uint64_t id) {
         const auto next = std::next(it);
         Activate(next != m_Tabs.end() ? next->id : it != m_Tabs.begin() ? std::prev(it)->id : 0);
     }
+    RemoveCheckpoint(*it);
     m_Tabs.erase(it);
 }
 

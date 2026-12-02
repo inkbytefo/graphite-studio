@@ -107,7 +107,15 @@ void CanvasView::EndGesture(bool cancel) {
     if (!m_Document) return;
     auto& stack = m_Document->layers;
     if (m_Gesture == Gesture::Paint) m_Paint.End(cancel);
-    if (m_Gesture == Gesture::Marquee && cancel) core::commands::SetSelection(*m_Document, m_SelectionBefore);
+    if (m_Gesture == Gesture::Marquee && cancel) {
+        m_Document->selection = m_SelectionBefore;
+        m_Document->selectionPixels = std::move(m_SelectionPixelsBefore);
+    }
+    m_SelectionPixelsBefore.reset();
+    if (m_Gesture == Gesture::Lasso) {
+        if (!cancel && m_Lasso.size() >= 3) core::commands::SelectPolygon(*m_Document, m_Lasso);
+        m_Lasso.clear();
+    }
     if (m_Gesture == Gesture::Move) {
         if (auto* layer = stack.Find(m_MoveLayer)) {
             if (cancel) {
@@ -187,6 +195,10 @@ void CanvasView::HandleInput(bool hovered) {
                 m_Gesture = Gesture::Marquee;
                 m_DragStart = pixel;
                 m_SelectionBefore = m_Document->selection;
+                m_SelectionPixelsBefore = m_Document->selectionPixels;
+            } else if (m_Tool == Tool::Lasso) {
+                m_Gesture = Gesture::Lasso;
+                m_Lasso = {{pixel.x, pixel.y}};
             } else if (m_Tool == Tool::Eyedropper) {
                 Sample(static_cast<int>(pixel.x), static_cast<int>(pixel.y));
             }
@@ -227,6 +239,12 @@ void CanvasView::HandleInput(bool hovered) {
                 core::commands::UpdateLayer(*m_Document, layer->id, props);
             }
         }
+    } else if (m_Gesture == Gesture::Lasso) {
+        const std::array<float, 2> point{std::clamp(pixel.x, 0.0f, float(stack.Width())),
+            std::clamp(pixel.y, 0.0f, float(stack.Height()))};
+        const auto& previous = m_Lasso.back();
+        if (m_Lasso.size() < 4096 && std::hypot(point[0] - previous[0], point[1] - previous[1]) * zoom >= 2.0f)
+            m_Lasso.push_back(point);
     } else if (m_Gesture == Gesture::Marquee) {
         const int x = int(std::floor(std::min(pixel.x, m_DragStart.x)));
         const int y = int(std::floor(std::min(pixel.y, m_DragStart.y)));
@@ -259,7 +277,28 @@ void CanvasView::DrawImage(ImDrawList* draw) {
     }
 
     const auto selection = m_Document->selection;
-    if (!selection.Empty()) {
+    if (!selection.Empty() && m_Document->selectionPixels) {
+        const int step = std::max(1, int(std::ceil(1.5f / zoom)));
+        const auto lo = draw->GetClipRectMin(), hi = draw->GetClipRectMax();
+        const int x0 = std::max(selection.x, int(std::floor((lo.x - top.x) / zoom)) - step);
+        const int y0 = std::max(selection.y, int(std::floor((lo.y - top.y) / zoom)) - step);
+        const int x1 = std::min(selection.x + selection.w, int(std::ceil((hi.x - top.x) / zoom)) + step);
+        const int y1 = std::min(selection.y + selection.h, int(std::ceil((hi.y - top.y) / zoom)) + step);
+        const auto covered = [&](int x, int y) { return m_Document->SelectionCoverage(x, y) >= 32; };
+        const auto line = [&](int x, int y, int a, int b) {
+            draw->AddLine({top.x + x * zoom, top.y + y * zoom}, {top.x + a * zoom, top.y + b * zoom},
+                ((x / step + y / step) & 1) ? IM_COL32_WHITE : IM_COL32_BLACK);
+        };
+        for (int y = y0; y < y1; y += step) {
+            for (int x = x0; x < x1; x += step) {
+                if (!covered(x, y)) continue;
+                if (!covered(x - step, y)) line(x, y, x, y + step);
+                if (!covered(x + step, y)) line(x + step, y, x + step, y + step);
+                if (!covered(x, y - step)) line(x, y, x + step, y);
+                if (!covered(x, y + step)) line(x, y + step, x + step, y + step);
+            }
+        }
+    } else if (!selection.Empty()) {
         const ImVec2 a{top.x + selection.x * zoom, top.y + selection.y * zoom};
         const ImVec2 b{a.x + selection.w * zoom, a.y + selection.h * zoom};
         const float phase = std::fmod(static_cast<float>(ImGui::GetTime()) * 12.0f, 10.0f);
@@ -267,6 +306,13 @@ void CanvasView::DrawImage(ImDrawList* draw) {
         SelectionEdge(draw, {b.x, a.y}, b, phase);
         SelectionEdge(draw, {a.x, b.y}, b, phase);
         SelectionEdge(draw, a, {a.x, b.y}, phase);
+    }
+    if (m_Lasso.size() > 1) {
+        const auto point = [&](const auto& at) { return ImVec2{top.x + at[0] * zoom, top.y + at[1] * zoom}; };
+        for (std::size_t i = 1; i < m_Lasso.size(); ++i) {
+            draw->AddLine(point(m_Lasso[i - 1]), point(m_Lasso[i]), IM_COL32_BLACK, 3.0f);
+            draw->AddLine(point(m_Lasso[i - 1]), point(m_Lasso[i]), IM_COL32_WHITE);
+        }
     }
 }
 

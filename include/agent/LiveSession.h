@@ -1,0 +1,32 @@
+#pragma once
+#include "core/Compositor.h"
+#include <array>
+
+namespace agent {
+
+class LiveSession {
+public:
+    struct Review {
+        std::string label;
+        GLuint before = 0, after = 0;
+        int width = 0, height = 0;
+        bool stale = false;
+        std::size_t operations = 0;
+    };
+
+    explicit LiveSession(const std::filesystem::path& path);
+    ~LiveSession();
+    LiveSession(const LiveSession&) = delete;
+    LiveSession& operator=(const LiveSession&) = delete;
+    void Tick(core::Document* document, std::uint64_t tab, core::Compositor& compositor,
+              bool stable, bool canApprove);
+    const Review* Pending() const;
+    void Decide(bool apply);
+    std::string TakeStatus();
+
+private:
+    struct State;
+    std::unique_ptr<State> m_State;
+};
+
+} // namespace agent

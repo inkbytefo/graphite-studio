@@ -98,7 +98,7 @@ def test_mcp(binary, workspace, new, gpu):
     responses = {item["id"]: item["result"] for item in run(binary, "--mcp", workspace, requests)}
     assert responses[1]["protocolVersion"] == "2025-11-25"
     tools = {entry["name"]: entry for entry in responses[2]["tools"]}
-    assert len(tools["edit_document"]["inputSchema"]["properties"]["operations"]["items"]["oneOf"]) == 16
+    assert len(tools["edit_document"]["inputSchema"]["properties"]["operations"]["items"]["oneOf"]) == 20
     assert responses[3]["structuredContent"]["revision"] == 1
     if not gpu:
         return
@@ -107,7 +107,9 @@ def test_mcp(binary, workspace, new, gpu):
     assert responses[6]["structuredContent"]["revision"] == 2
     proposed = base64.b64decode(responses[4]["content"][1]["data"])
     final = base64.b64decode(responses[7]["content"][1]["data"])
-    assert proposed == final == (workspace / "out.png").read_bytes()
+    exported = (workspace / "out.png").read_bytes()
+    assert exported[37:41] == b"pHYs"
+    assert proposed == final == exported[:33] + exported[54:]
     assert responses[9]["isError"] and responses[10]["isError"]
     assert responses[12]["structuredContent"]["layers"][-1]["kind"] == "levels"
     assert base64.b64decode(responses[13]["content"][1]["data"]) != final

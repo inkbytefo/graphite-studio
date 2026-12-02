@@ -27,6 +27,9 @@ void Workspace::RenderDialogs() {
     RenderPath();
     RenderPalette();
     RenderClose();
+    RenderRecovery();
+    RenderPrintSize();
+    RenderSelectionDialogs();
 }
 
 void Workspace::RenderNew() {
@@ -37,6 +40,7 @@ void Workspace::RenderNew() {
     ImGui::SetNextItemWidth(235);
     if (ImGui::Combo("Preset", &m_Preset, presets, IM_ARRAYSIZE(presets)) && m_Preset) {
         m_Width = widths[m_Preset]; m_Height = heights[m_Preset];
+        m_Ppi = m_Preset == 3 || m_Preset == 4 ? 300 : core::LayerStack::DefaultPpi;
     }
     ImGui::SetNextItemWidth(235);
     ImGui::InputText("Name", m_NewName.data(), m_NewName.size());
@@ -46,7 +50,10 @@ void Workspace::RenderNew() {
     if (ImGui::InputInt("Height (px)", &m_Height, 0)) m_Preset = 0;
     ImGui::SetNextItemWidth(235);
     ImGui::Combo("Background", &m_Background, "Transparent\0White\0Black\0");
-    const bool valid = core::Document::ValidDimensions(m_Width, m_Height) && m_NewName[0];
+    ImGui::SetNextItemWidth(235);
+    ImGui::InputInt("Print PPI", &m_Ppi);
+    const bool valid = core::Document::ValidDimensions(m_Width, m_Height) && m_NewName[0] &&
+        m_Ppi >= core::LayerStack::MinPpi && m_Ppi <= core::LayerStack::MaxPpi;
     if (!valid) ImGui::TextDisabled("Use 1–8192 px per side and at most 32 Mi pixels.");
     ImGui::Separator();
     ImGui::BeginDisabled(!valid);
@@ -58,6 +65,61 @@ void Workspace::RenderNew() {
     ImGui::SameLine();
     if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
+}
+
+void Workspace::RenderPrintSize() {
+    if (std::exchange(m_ShowPrint, false)) ImGui::OpenPopup("Print size");
+    CenterModal(430);
+    if (!ImGui::BeginPopupModal("Print size", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    if (const auto* doc = Active()) {
+        ImGui::Text("%d × %d pixels", doc->layers.Width(), doc->layers.Height());
+        ImGui::SetNextItemWidth(135);
+        ImGui::InputInt("Pixels per inch", &m_PrintPpi);
+        const bool valid = m_PrintPpi >= core::LayerStack::MinPpi && m_PrintPpi <= core::LayerStack::MaxPpi;
+        if (valid) {
+            const double width = double(doc->layers.Width()) / m_PrintPpi, height = double(doc->layers.Height()) / m_PrintPpi;
+            ImGui::Text("%.2f × %.2f in    %.1f × %.1f mm", width, height, width * 25.4, height * 25.4);
+        }
+        ImGui::TextDisabled("Pixel dimensions are preserved. PNG exports include the print resolution.");
+        ImGui::BeginDisabled(!valid);
+        if (ImGui::Button("Apply")) {
+            m_PrintJob = {m_Current, m_PrintPpi};
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+    }
+    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+}
+
+void Workspace::RenderSelectionDialogs() {
+    if (std::exchange(m_ShowColorRange, false)) ImGui::OpenPopup("Color range");
+    CenterModal(390);
+    if (ImGui::BeginPopupModal("Color range", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::SetNextItemWidth(185);
+        ImGui::ColorEdit3("Color", m_RangeColor.data(), ImGuiColorEditFlags_NoInputs);
+        ImGui::SliderInt("Tolerance", &m_ColorTolerance, 0, 255);
+        if (ImGui::Button("Select")) {
+            m_SelectionJob = {Action::ColorRange, m_Current};
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+    if (std::exchange(m_ShowFeather, false)) ImGui::OpenPopup("Feather selection");
+    CenterModal(390);
+    if (ImGui::BeginPopupModal("Feather selection", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::SliderInt("Radius (px)", &m_FeatherRadius, 1, 128);
+        if (ImGui::Button("Apply")) {
+            m_SelectionJob = {Action::Feather, m_Current};
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
 }
 
 void Workspace::RenderPath() {

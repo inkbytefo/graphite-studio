@@ -2,6 +2,12 @@
 #include "core/Compositor.h"
 #include "core/DocumentCommands.h"
 #include "core/Image.h"
+#ifdef GRAPHITE_LIVE_AGENT
+#include "agent/LiveSession.h"
+#include "LiveTransport.h"
+#include <future>
+#include <thread>
+#endif
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 #include <filesystem>
@@ -123,6 +129,64 @@ void TestBatch() {
         reopened->layers.Selected()->mask->Pixels() == stack.Selected()->mask->Pixels(), "Levels project round trip");
 }
 
+void TestCoverage() {
+    Raster raster(65, 65, 4);
+    Check(!raster.HasCoverage(), "Empty raster coverage");
+    const auto empty = raster.Capture();
+    raster.Pixels().back() = 255;
+    raster.Changed({64, 64, 1, 1});
+    Check(raster.HasCoverage(), "Dirty last tile coverage");
+    auto painted = raster.Capture();
+    raster.Restore(empty);
+    Check(!raster.HasCoverage(), "Undo restored empty coverage");
+    raster.Restore(painted);
+    Check(raster.HasCoverage(), "Redo restored painted coverage");
+}
+
+void TestSelectionAndRecovery() {
+    auto doc = Document::Create("Test", 20, 20, {6, 20, 180, 255});
+    auto& stack = doc->layers;
+    const std::array<CurvePoint, 3> triangle{{{3, 3}, {16, 3}, {3, 16}}};
+    Check(commands::SelectPolygon(*doc, triangle), "Select polygon");
+    Check(doc->SelectionCoverage(4, 4) == 255 && doc->SelectionCoverage(13, 13) == 0, "Polygon boundaries");
+    Check(commands::FeatherSelection(*doc, 2), "Feather polygon");
+    Check(doc->SelectionCoverage(2, 4) > 0 && doc->SelectionCoverage(2, 4) < 255, "Feather coverage");
+    const auto selected = doc->selectionPixels;
+    Check(!commands::RunBatch(*doc, "Rollback coverage", [&] {
+        commands::SetSelection(*doc, {});
+        return false;
+    }) && doc->selectionPixels == selected, "Rollback selection coverage");
+    Check(commands::AddMask(*doc) && stack.Selected()->mask->Pixels()[4 * 20 + 2] == doc->SelectionCoverage(2, 4),
+        "Feathered selection to mask");
+    Bytes pixels(20 * 20 * 4);
+    pixels[3] = 255;
+    pixels[0] = 42;
+    Check(commands::SelectColor(*doc, pixels, {42, 0, 0}, 0) && doc->selection == Rect{0, 0, 1, 1},
+        "Single opaque color match");
+    Check(!commands::SelectColor(*doc, pixels, {90, 0, 0}, 0) && doc->selection == Rect{0, 0, 1, 1},
+        "Unmatched selection preserves previous scope");
+
+    Check(commands::SetPrintResolution(*doc, 300), "Set 300 PPI");
+    Check(doc->history.Undo(stack) && stack.ResolutionPpi() == LayerStack::DefaultPpi, "Undo print resolution");
+    Check(doc->history.Redo(stack) && stack.ResolutionPpi() == 300, "Redo print resolution");
+    Check(commands::AddLayer(*doc, LayerKind::Curves), "Add Curves");
+    auto props = stack.Selected()->props;
+    props.curve = {{0.0f, 0.0f}, {0.45f, 0.7f}, {1.0f, 1.0f}};
+    Check(commands::UpdateLayer(*doc, stack.Selected()->id, props, "Curve"), "Set curve");
+    Check(commands::AddLayer(*doc, LayerKind::BlackWhite), "Add channel mix");
+    auto mix = stack.Selected()->props;
+    mix.mix = {1, 0, 0};
+    Check(commands::UpdateLayer(*doc, stack.Selected()->id, mix, "Black & White"), "Set channel weights");
+    Temp temp;
+    const auto path = temp.path / "recovery.gsp";
+    std::string error;
+    Check(doc->SaveCopy(path, error) && doc->Dirty() && doc->Path().empty(), "Recovery should not mark document saved");
+    auto restored = Document::Recover(path, error);
+    Check(restored && restored->Dirty() && restored->Path().empty(), "Recover opens untitled dirty copy");
+    Check(restored->layers.ResolutionPpi() == 300 && restored->layers.At(1)->props == props &&
+        restored->layers.At(2)->props == mix, "Recovery round trip for print and tone metadata");
+}
+
 void TestProject() {
     Temp temp;
     auto doc = Document::Create("Katmanlı çalışma", 7, 3, {100, 150, 220, 255});
@@ -226,6 +290,87 @@ void TestCompositor() {
     Check(doc->history.Undo(stack) && stack.Count() == 4, "Undo merge");
 }
 
+void TestToneGpu() {
+    auto doc = Document::Create("Tone GPU", 128, 96, {64, 128, 192, 255}, 300);
+    auto& stack = doc->layers;
+    Compositor compositor;
+    Check(compositor.Init(), "Compile new tone shader");
+    Check(commands::AddLayer(*doc, LayerKind::Curves), "New Curves");
+    auto curve = stack.Selected()->props;
+    curve.curve = {{0, 0}, {0.5f, 0.75f}, {1, 1}};
+    Check(commands::UpdateLayer(*doc, stack.Selected()->id, curve, "Curve"), "Set tone curve");
+    Check(commands::SetSelection(*doc, {0, 0, 64, 96}) && commands::AddMask(*doc), "Mask Curves");
+    auto changed = compositor.Sample(stack, 0, 0), unchanged = compositor.Sample(stack, 100, 0);
+    Check(changed && unchanged && (*changed)[0] == 96 && (*unchanged)[0] == 64, "Curve should affect the masked half");
+    Check(commands::AddLayer(*doc, LayerKind::BlackWhite), "New Black & White");
+    auto mix = stack.Selected()->props;
+    mix.mix = {1, 0, 0};
+    Check(commands::UpdateLayer(*doc, stack.Selected()->id, mix, "Mixer"), "Set RGB mixer");
+    changed = compositor.Sample(stack, 0, 0);
+    Check(changed && *changed == std::array<unsigned char, 4>{96, 96, 96, 255}, "Grayscale weight");
+    const auto histogram = compositor.Histogram(stack);
+    Check(histogram[64] == 64 * 96 && histogram[96] == 64 * 96, "Histogram counts");
+    const auto preview = compositor.ReadPreview(stack, 64);
+    Check(preview.width == 64 && preview.height == 48 && preview.pixels[0] == 96, "Scaled GPU preview");
+    Temp temp;
+    const auto path = temp.path / "print.png";
+    Check(compositor.Export(stack, path), "Export print PNG");
+    std::ifstream png(path, std::ios::binary);
+    png.seekg(37);
+    std::array<unsigned char, 8> header{};
+    png.read(reinterpret_cast<char*>(header.data()), header.size());
+    Check(header == std::array<unsigned char, 8>{'p', 'H', 'Y', 's', 0, 0, 46, 35}, "PNG 300 PPI");
+}
+
+#ifdef GRAPHITE_LIVE_AGENT
+void TestLiveAgent() {
+    using namespace std::chrono_literals;
+    Temp temp;
+    const auto path = temp.path / "session";
+    auto doc = Document::Create("Live", 16, 16, {150, 150, 150, 255});
+    Compositor compositor;
+    Check(compositor.Init(), "Initialize live test GPU");
+    agent::LiveSession live(path);
+    agent::LiveTransport client(path, false);
+    const auto tick = [&] { live.Tick(doc.get(), 1, compositor, true, true); };
+    const auto ask = [&](const std::string& name, const agent::Json& args) {
+        auto response = std::async(std::launch::async, [&] { return client.Call(name, args); });
+        const auto deadline = std::chrono::steady_clock::now() + 3s;
+        while (response.wait_for(5ms) != std::future_status::ready && std::chrono::steady_clock::now() < deadline) tick();
+        return response.get();
+    };
+    const auto submit = [&] {
+        const auto revision = ask("inspect_document", agent::Json::object()).data.at("revision");
+        return agent::Json{{"document_id", 1}, {"expected_revision", revision}, {"label", "Live test"},
+            {"operations", agent::Json::array({{{"op", "layer.add"}, {"kind", "curves"}}})}};
+    };
+    auto args = submit();
+    bool refused = false;
+    try { ask("edit_document", args); } catch (const std::runtime_error&) { refused = true; }
+    Check(refused && doc->layers.Count() == 1, "A client must not bypass review");
+    auto first = ask("propose_edit", args).data;
+    Check(live.Pending() && doc->layers.Count() == 1, "Pending proposal should preserve live layers");
+    commands::SetSelection(*doc, {0, 0, 5, 5});
+    tick();
+    Check(live.Pending()->stale, "Selection change should stale the proposal");
+    live.Decide(true);
+    tick();
+    Check(ask("proposal_status", {{"proposal_id", first["proposal_id"]}}).data["status"] == "stale" &&
+        doc->layers.Count() == 1, "Stale proposal must not apply");
+    auto fresh = ask("propose_edit", submit()).data;
+    live.Decide(true);
+    tick();
+    Check(ask("proposal_status", {{"proposal_id", fresh["proposal_id"]}}).data["status"] == "applied", "Apply live proposal");
+    Check(doc->layers.Count() == 2 && doc->history.Entries().size() == 2 && doc->history.Undo(doc->layers) &&
+        doc->layers.Count() == 1, "Live edit undo");
+    auto decline = ask("propose_edit", submit()).data;
+    live.Decide(false);
+    tick();
+    Check(ask("proposal_status", {{"proposal_id", decline["proposal_id"]}}).data["status"] == "declined" &&
+        doc->layers.Count() == 1, "Decline restores unchanged document");
+}
+#endif
+
 int GpuTests() {
     if (!glfwInit()) {
         glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_NULL);
@@ -236,7 +381,7 @@ int GpuTests() {
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 5);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     if (glfwGetPlatform() == GLFW_PLATFORM_NULL)
-        glfwWindowHint(GLFW_CONTEXT_CREATION_API, GLFW_EGL_CONTEXT_API);
+        glfwWindowHint(GLFW_CONTEXT_CREATION_API, GLFW_OSMESA_CONTEXT_API);
     auto* window = glfwCreateWindow(32, 32, "Graphite GPU tests", nullptr, nullptr);
     if (!window) {
         const char* error = nullptr;
@@ -252,6 +397,10 @@ int GpuTests() {
     } cleanup{window};
     Check(gladLoadGL(glfwGetProcAddress) != 0, "Load OpenGL");
     TestCompositor();
+    TestToneGpu();
+#ifdef GRAPHITE_LIVE_AGENT
+    TestLiveAgent();
+#endif
     return 0;
 }
 }
@@ -262,6 +411,8 @@ int main(int argc, char** argv) {
         TestHistory();
         TestProject();
         TestBatch();
+        TestSelectionAndRecovery();
+        TestCoverage();
         return 0;
     } catch (const std::exception& exception) {
         std::cerr << exception.what() << '\n';

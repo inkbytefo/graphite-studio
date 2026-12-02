@@ -3,6 +3,15 @@
 
 namespace core {
 
+bool LayerStack::SetResolutionPpi(int ppi) {
+    if (ppi < MinPpi || ppi > MaxPpi) return false;
+    if (m_ResolutionPpi != ppi) {
+        m_ResolutionPpi = ppi;
+        Touch();
+    }
+    return true;
+}
+
 Layer* LayerStack::At(int index) const {
     return index >= 0 && index < Count() ? m_Layers[index].get() : nullptr;
 }
@@ -94,7 +103,7 @@ bool LayerStack::Move(std::uint64_t id, int to) {
 }
 
 LayerStackSnapshot LayerStack::Capture() const {
-    LayerStackSnapshot result{{}, m_Selected, m_EditMask};
+    LayerStackSnapshot result{{}, m_Selected, m_EditMask, m_ResolutionPpi};
     result.layers.reserve(m_Layers.size());
     for (const auto& layer : m_Layers)
         result.layers.push_back({layer->id, layer->props,
@@ -126,6 +135,7 @@ void LayerStack::Restore(const LayerStackSnapshot& snapshot) {
     m_Layers = std::move(restored);
     m_Selected = snapshot.selected;
     m_EditMask = snapshot.editMask;
+    m_ResolutionPpi = snapshot.resolutionPpi;
     Touch();
 }
 

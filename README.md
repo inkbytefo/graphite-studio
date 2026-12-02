@@ -6,7 +6,7 @@ C++20, Dear ImGui ve OpenGL 4.5 ile geliştirilen yerel, katmanlı görüntü d�
 - Fırça, silgi, damlalık, dikdörtgen seçim, katman taşıma, pan, zoom ve piksel ızgarası.
 - Raster katmanlar, görünürlük, kilit, opaklık, altı karışım modu, boyanabilir maskeler ve tahribatsız parlaklık/kontrast katmanı.
 - Belge başına katman geçmişi, katmanlı `.gsp` kayıt ve PNG/JPEG/BMP/TGA görüntü aktarımı.
-- Yerel ajan süreçleri için JSONL CLI ve MCP. Ortak katman, maske, fırça ve Levels düzenlemeleri.
+- Yerel ajan süreçleri için JSONL CLI ve MCP. Canlı belgeye bağlanma, masaüstünde önce/sonra onayı ve ortak katman, maske, fırça ve ton düzenlemeleri.
 
 ## Başlangıç
 

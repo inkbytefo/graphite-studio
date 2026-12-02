@@ -14,6 +14,8 @@ bool BrushEngine::Begin(Document& document, const BrushParams& params, float x, 
     m_Target = stack.EditingMask() ? layer.mask.get() : layer.image.get();
     m_Before = m_Target->Capture();
     m_Params = params;
+    m_OffsetX = layer.props.x;
+    m_OffsetY = layer.props.y;
     m_Clip = {0, 0, stack.Width(), stack.Height()};
     if (!document.selection.Empty()) {
         auto area = document.selection;
@@ -92,7 +94,8 @@ Rect BrushEngine::Stamp(float x, float y) {
             const float hardness = radius * m_Params.hardness;
             const float falloff = distanceSquared <= hardness * hardness ? 1.0f
                 : (radius - std::sqrt(distanceSquared)) / (radius - hardness);
-            const float alpha = falloff * m_Params.opacity;
+            const float coverage = ByteToFloat(m_Document->SelectionCoverage(px + m_OffsetX, py + m_OffsetY));
+            const float alpha = falloff * m_Params.opacity * coverage;
             auto* dest = m_Target->Pixels().data() + (std::size_t(py) * width + px) * channels;
             if (channels == 1) {
                 const auto value = FloatToByte(std::lerp(ByteToFloat(*dest), gray,

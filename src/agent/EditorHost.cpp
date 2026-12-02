@@ -74,6 +74,17 @@ std::array<unsigned char, 4> Background(const Json& args) {
     return color;
 }
 
+const char* KindId(LayerKind kind) {
+    switch (kind) {
+    case LayerKind::Raster: return "raster";
+    case LayerKind::BrightnessContrast: return "brightness_contrast";
+    case LayerKind::Levels: return "levels";
+    case LayerKind::Curves: return "curves";
+    case LayerKind::BlackWhite: return "black_white";
+    }
+    throw std::runtime_error("Unknown layer kind.");
+}
+
 Json RectData(core::Rect area) {
     if (area.Empty()) return nullptr;
     return {{"x", area.x}, {"y", area.y}, {"width", area.w}, {"height", area.h}};
@@ -97,6 +108,13 @@ EditorHost::EditorHost(std::filesystem::path workspace) : m_Workspace(std::files
     Require(std::filesystem::is_directory(m_Workspace), "Workspace must be an existing directory.");
 }
 
+EditorHost::EditorHost(core::Document& document, core::Compositor& compositor, std::uint64_t id, std::uint64_t revision)
+    : m_LiveDocument(&document), m_LiveCompositor(&compositor), m_Id(id), m_Revision(revision) {}
+
+core::Compositor& EditorHost::Compositor() {
+    return m_LiveCompositor ? *m_LiveCompositor : m_Graphics.Get();
+}
+
 std::filesystem::path EditorHost::Resolve(const Json& args, bool input) const {
     const auto relative = core::PathFromText(String(Field(args, "path"), 4096));
     Require(relative.is_relative() && !relative.has_root_name(), "Use a workspace-relative path.");
@@ -112,6 +130,7 @@ std::filesystem::path EditorHost::Resolve(const Json& args, bool input) const {
 }
 
 core::Document& EditorHost::Document() const {
+    if (m_LiveDocument) return *m_LiveDocument;
     Require(m_Document != nullptr, "No document is open.");
     return *m_Document;
 }
@@ -130,18 +149,18 @@ Json EditorHost::Describe() const {
         const auto* layer = doc.layers.At(i);
         const auto& p = layer->props;
         layers.push_back({{"id", layer->id}, {"index", i}, {"name", p.name},
-            {"kind", p.kind == LayerKind::Raster ? "raster" : p.kind == LayerKind::Levels ? "levels" : "brightness_contrast"},
+            {"kind", KindId(p.kind)},
             {"visible", p.visible}, {"locked", p.locked}, {"opacity", p.opacity}, {"blend", static_cast<int>(p.blend)},
             {"x", p.x}, {"y", p.y}, {"brightness", p.brightness}, {"contrast", p.contrast},
-            {"black_point", p.blackPoint}, {"white_point", p.whitePoint}, {"gamma", p.gamma}, {"has_mask", !!layer->mask}});
+            {"black_point", p.blackPoint}, {"white_point", p.whitePoint}, {"gamma", p.gamma}, {"curve_points", p.curve}, {"channel_mix", p.mix}, {"has_mask", !!layer->mask}});
     }
     Json history = Json::array();
     for (const auto& entry : doc.history.Entries()) history.push_back(entry.name);
     const auto* selected = doc.layers.Selected();
     return {{"document_id", m_Id}, {"revision", m_Revision}, {"name", doc.Name()},
-        {"path", doc.Path().empty() ? "" : core::PathText(doc.Path().lexically_relative(m_Workspace))},
-        {"width", doc.layers.Width()}, {"height", doc.layers.Height()}, {"dirty", doc.Dirty()},
-        {"selection", RectData(doc.selection)}, {"selected_layer_id", selected ? selected->id : 0},
+        {"path", doc.Path().empty() || m_LiveDocument ? "" : core::PathText(doc.Path().lexically_relative(m_Workspace))},
+        {"width", doc.layers.Width()}, {"height", doc.layers.Height()}, {"ppi", doc.layers.ResolutionPpi()}, {"dirty", doc.Dirty()},
+        {"selection", RectData(doc.selection)}, {"selection_has_coverage", !!doc.selectionPixels}, {"selected_layer_id", selected ? selected->id : 0},
         {"target", doc.layers.EditingMask() ? "mask" : "pixels"}, {"layers", std::move(layers)},
         {"history", std::move(history)}, {"history_index", doc.history.CurrentIndex()},
         {"can_undo", doc.history.CanUndo()}, {"can_redo", doc.history.CanRedo()}};
@@ -157,11 +176,40 @@ void EditorHost::Replace(std::unique_ptr<core::Document> document) {
 bool EditorHost::Edit(core::Document& doc, const Json& edit) {
     using namespace core::commands;
     const auto operation = String(Field(edit, "op"), 64);
+    if (operation == "document.set_print_resolution") {
+        Fields(edit, {"op", "ppi"});
+        return SetPrintResolution(doc, Int(Field(edit, "ppi"), core::LayerStack::MinPpi, core::LayerStack::MaxPpi));
+    }
     if (operation == "selection.rectangle") {
         Fields(edit, {"op", "x", "y", "width", "height"});
         constexpr auto Lo = std::numeric_limits<int>::min(), Hi = std::numeric_limits<int>::max();
         return SetSelection(doc, {Int(Field(edit, "x"), Lo, Hi), Int(Field(edit, "y"), Lo, Hi),
             Int(Field(edit, "width"), 1, Hi), Int(Field(edit, "height"), 1, Hi)});
+    }
+    if (operation == "selection.polygon") {
+        Fields(edit, {"op", "points"});
+        const auto& raw = Field(edit, "points");
+        Require(raw.is_array() && raw.size() >= 3 && raw.size() <= 4096, "Use 3 to 4096 polygon points.");
+        std::vector<std::array<float, 2>> points;
+        points.reserve(raw.size());
+        for (const auto& item : raw) {
+            Require(item.is_array() && item.size() == 2, "Polygon points must be [x,y].");
+            points.push_back({Number(item.at(0), 0, float(doc.layers.Width())),
+                Number(item.at(1), 0, float(doc.layers.Height()))});
+        }
+        return SelectPolygon(doc, points);
+    }
+    if (operation == "selection.color_range") {
+        Fields(edit, {"op", "color", "tolerance"});
+        const auto& values = Field(edit, "color");
+        Require(values.is_array() && values.size() == 3, "Use RGB bytes [r,g,b].");
+        std::array<unsigned char, 3> color{};
+        for (int i = 0; i < 3; ++i) color[i] = static_cast<unsigned char>(Int(values.at(i), 0, 255));
+        return SelectColor(doc, Compositor().ReadPixels(doc.layers), color, Int(Field(edit, "tolerance"), 0, 255));
+    }
+    if (operation == "selection.feather") {
+        Fields(edit, {"op", "radius"});
+        return FeatherSelection(doc, Int(Field(edit, "radius"), 1, 128));
     }
     if (operation == "selection.clear" || operation == "selection.all") {
         Fields(edit, {"op"});
@@ -170,21 +218,24 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
     }
     if (operation == "layer.merge_visible") {
         Fields(edit, {"op"});
-        return m_Graphics.Get().Merge(doc, true);
+        return Compositor().Merge(doc, true);
     }
     if (operation == "layer.add") {
         Fields(edit, {"op", "kind", "name"});
         const auto kind = String(Field(edit, "kind"), 64);
-        Require(kind == "raster" || kind == "levels" || kind == "brightness_contrast", "Unknown layer kind.");
-        return AddLayer(doc, kind == "raster" ? LayerKind::Raster : kind == "levels" ? LayerKind::Levels : LayerKind::BrightnessContrast,
-            edit.contains("name") ? String(edit.at("name"), 1024) : "");
+        for (const auto type : {LayerKind::Raster, LayerKind::BrightnessContrast, LayerKind::Levels,
+                                LayerKind::Curves, LayerKind::BlackWhite}) {
+            if (kind == KindId(type))
+                return AddLayer(doc, type, edit.contains("name") ? String(edit.at("name"), 1024) : "");
+        }
+        throw std::runtime_error("Unknown layer kind.");
     }
     auto& stack = doc.layers;
     auto* layer = edit.contains("layer_id") ? stack.Find(Id(edit, "layer_id")) : stack.Selected();
     Require(layer != nullptr, "Layer ID was not found.");
     if (operation == "layer.update") {
         Fields(edit, {"op", "layer_id", "name", "opacity", "visible", "locked", "blend", "x", "y",
-            "brightness", "contrast", "black_point", "white_point", "gamma"});
+            "brightness", "contrast", "black_point", "white_point", "gamma", "curve_points", "channel_mix"});
         auto props = layer->props;
         if (edit.contains("name")) props.name = String(edit.at("name"), 1024);
         if (edit.contains("opacity")) props.opacity = Number(edit.at("opacity"), 0, 1);
@@ -204,6 +255,23 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
             if (edit.contains("black_point")) props.blackPoint = Number(edit.at("black_point"), 0, 1);
             if (edit.contains("white_point")) props.whitePoint = Number(edit.at("white_point"), 0, 1);
             if (edit.contains("gamma")) props.gamma = Number(edit.at("gamma"), 0.1f, 10);
+        }
+        if (edit.contains("curve_points")) {
+            Require(layer->props.kind == LayerKind::Curves, "Curve points require a Curves layer.");
+            const auto& points = edit.at("curve_points");
+            Require(points.is_array() && points.size() >= 2 && points.size() <= core::MaxCurvePoints,
+                "Use 2 to 16 ordered curve points.");
+            props.curve.clear();
+            for (const auto& point : points) {
+                Require(point.is_array() && point.size() == 2, "Curve points must be [x,y].");
+                props.curve.push_back({Number(point.at(0), 0, 1), Number(point.at(1), 0, 1)});
+            }
+        }
+        if (edit.contains("channel_mix")) {
+            Require(layer->props.kind == LayerKind::BlackWhite, "Channel mix requires a Black & White layer.");
+            const auto& weights = edit.at("channel_mix");
+            Require(weights.is_array() && weights.size() == 3, "Use three RGB channel weights.");
+            for (int i = 0; i < 3; ++i) props.mix[i] = Number(weights.at(i), 0, 1);
         }
         return UpdateLayer(doc, layer->id, props, "Layer properties");
     }
@@ -259,7 +327,7 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
     }
     Fields(edit, {"op", "layer_id"});
     stack.Select(layer->id);
-    if (operation == "layer.merge_down") return m_Graphics.Get().Merge(doc, false);
+    if (operation == "layer.merge_down") return Compositor().Merge(doc, false);
     if (operation == "layer.duplicate") return Duplicate(doc);
     if (operation == "layer.delete") return DeleteLayer(doc);
     if (operation == "mask.add") return AddMask(doc);
@@ -272,18 +340,10 @@ Result EditorHost::Preview(const Json& args) {
     Fields(args, {"max_side"});
     auto& doc = Document();
     const int limit = args.contains("max_side") ? Int(args.at("max_side"), 64, 768) : 512;
-    const auto pixels = m_Graphics.Get().ReadPixels(doc.layers);
-    Require(!pixels.empty(), "Composite could not be rendered.");
-    const int width = doc.layers.Width(), height = doc.layers.Height();
-    const double scale = std::min(1.0, double(limit) / std::max(width, height));
-    core::Image preview(std::max(1, int(width * scale)), std::max(1, int(height * scale)));
-    for (int y = 0; y < preview.GetHeight(); ++y) {
-        for (int x = 0; x < preview.GetWidth(); ++x) {
-            const auto source = (std::size_t(y * height / preview.GetHeight()) * width + x * width / preview.GetWidth()) * 4;
-            const auto dest = (std::size_t(y) * preview.GetWidth() + x) * 4;
-            std::copy_n(pixels.data() + source, 4, preview.GetPixels() + dest);
-        }
-    }
+    const auto image = Compositor().ReadPreview(doc.layers, limit);
+    Require(!image.pixels.empty(), "Composite could not be rendered.");
+    core::Image preview(image.width, image.height);
+    std::copy(image.pixels.begin(), image.pixels.end(), preview.GetPixels());
     auto png = preview.EncodePng();
     Require(!png.empty(), "Preview could not be encoded.");
     return {{{"document_id", m_Id}, {"revision", m_Revision}, {"width", preview.GetWidth()},
@@ -292,17 +352,25 @@ Result EditorHost::Preview(const Json& args) {
 
 Result EditorHost::Call(const std::string& tool, const Json& args) {
     Require(args.is_object(), "Tool arguments must be an object.");
+    if (m_LiveDocument)
+        Require(tool == "inspect_document" || tool == "preview_document" || tool == "sample_pixel" || tool == "inspect_histogram" ||
+            tool == "preview_edit" || tool == "edit_document", "Tool is unavailable in a live document.");
     if (tool == "inspect_document") {
         Fields(args, {});
         return {Describe(), {}};
     }
     if (tool == "preview_document") return Preview(args);
+    if (tool == "inspect_histogram") {
+        Fields(args, {});
+        return {{{"document_id", m_Id}, {"revision", m_Revision},
+            {"bins", Compositor().Histogram(Document().layers)}}, {}};
+    }
     if (tool == "sample_pixel") {
         Fields(args, {"x", "y"});
         const auto& stack = Document().layers;
         const int x = Int(Field(args, "x"), 0, stack.Width() - 1);
         const int y = Int(Field(args, "y"), 0, stack.Height() - 1);
-        const auto color = m_Graphics.Get().Sample(stack, x, y);
+        const auto color = Compositor().Sample(stack, x, y);
         Require(color.has_value(), "Composite pixel could not be read.");
         return {{{"document_id", m_Id}, {"revision", m_Revision}, {"rgba", *color}}, {}};
     }
@@ -315,10 +383,11 @@ Result EditorHost::Call(const std::string& tool, const Json& args) {
             doc = core::Document::Open(Resolve(args, true), error);
             Require(bool(doc), error);
         } else {
-            Fields(args, {"name", "width", "height", "background"});
+            Fields(args, {"name", "width", "height", "background", "ppi"});
             doc = core::Document::Create(String(Field(args, "name"), 1024),
                 Int(Field(args, "width"), 1, Document::MaxDimension),
-                Int(Field(args, "height"), 1, Document::MaxDimension), Background(args));
+                Int(Field(args, "height"), 1, Document::MaxDimension), Background(args),
+                args.contains("ppi") ? Int(args.at("ppi"), core::LayerStack::MinPpi, core::LayerStack::MaxPpi) : core::LayerStack::DefaultPpi);
             Require(bool(doc), "Invalid document dimensions.");
         }
         Replace(std::move(doc));
@@ -374,7 +443,7 @@ Result EditorHost::Call(const std::string& tool, const Json& args) {
             const bool saved = doc.Save(path, error, overwrite);
             Require(saved, error);
         } else {
-            Require(m_Graphics.Get().Export(doc.layers, path, overwrite), "Export failed. Use PNG, JPEG, BMP or TGA.");
+            Require(Compositor().Export(doc.layers, path, overwrite), "Export failed. Use PNG, JPEG, BMP or TGA.");
         }
         return {{{"path", core::PathText(path.lexically_relative(m_Workspace))}, {"document_id", m_Id},
             {"revision", m_Revision}, {"dirty", doc.Dirty()}}, {}};
@@ -404,12 +473,18 @@ Json EditorHost::Tools() {
     background["items"] = {{"type", "integer"}, {"minimum", 0}, {"maximum", 255}};
     Json color = array;
     color["items"] = unit;
+    const Json curvePoints{{"type", "array"}, {"minItems", 2}, {"maxItems", core::MaxCurvePoints},
+        {"items", {{"type", "array"}, {"minItems", 2}, {"maxItems", 2}, {"items", unit}}}};
+    const Json channelMix{{"type", "array"}, {"minItems", 3}, {"maxItems", 3}, {"items", unit}};
+    const Json ppi{{"type", "integer"}, {"minimum", core::LayerStack::MinPpi}, {"maximum", core::LayerStack::MaxPpi}};
     Json edits = Json::array({
-        Operation("layer.add", {{"kind", {{"type", "string"}, {"enum", {"raster", "brightness_contrast", "levels"}}}},
+        Operation("document.set_print_resolution", {{"ppi", ppi}}, {"ppi"}),
+        Operation("layer.add", {{"kind", {{"type", "string"}, {"enum", {"raster", "brightness_contrast", "levels", "curves", "black_white"}}}},
             {"name", text}}, {"kind"}),
         Operation("layer.update", {{"layer_id", positive}, {"name", text}, {"opacity", unit},
             {"visible", boolean}, {"locked", boolean}, {"blend", {{"type", "integer"}, {"minimum", 0}, {"maximum", 5}}},
             {"x", integer}, {"y", integer}, {"brightness", signedUnit}, {"contrast", signedUnit},
+            {"curve_points", curvePoints}, {"channel_mix", channelMix},
             {"black_point", unit}, {"white_point", unit}, {"gamma", {{"type", "number"}, {"minimum", 0.1}, {"maximum", 10}}}}, Json::array()),
         Operation("layer.select", layerTarget, Json::array()),
         Operation("layer.reorder", {{"layer_id", positive}, {"index", {{"type", "integer"}, {"minimum", 0}}}}, {"index"}),
@@ -419,6 +494,12 @@ Json EditorHost::Tools() {
         Operation("layer.merge_visible", Json::object(), Json::array()),
         Operation("selection.rectangle", {{"x", integer}, {"y", integer}, {"width", positive}, {"height", positive}},
             {"x", "y", "width", "height"}),
+        Operation("selection.polygon", {{"points", {{"type", "array"}, {"minItems", 3}, {"maxItems", 4096},
+            {"items", {{"type", "array"}, {"minItems", 2}, {"maxItems", 2}, {"items", {{"type", "number"}, {"minimum", 0}}}}}}}}, {"points"}),
+        Operation("selection.color_range", {{"color", {{"type", "array"}, {"minItems", 3}, {"maxItems", 3},
+            {"items", {{"type", "integer"}, {"minimum", 0}, {"maximum", 255}}}}},
+            {"tolerance", {{"type", "integer"}, {"minimum", 0}, {"maximum", 255}}}}, {"color", "tolerance"}),
+        Operation("selection.feather", {{"radius", {{"type", "integer"}, {"minimum", 1}, {"maximum", 128}}}}, {"radius"}),
         Operation("selection.clear", Json::object(), Json::array()),
         Operation("selection.all", Json::object(), Json::array()),
         Operation("selection.clear_pixels", layerTarget, Json::array()),
@@ -438,7 +519,7 @@ Json EditorHost::Tools() {
     return Json::array({
         Tool("open_document", "Open a layered GSP or raster image from a workspace-relative path.", {{"path", text}}, {"path"}),
         Tool("new_document", "Create a raster document with an optional RGBA background in [0,255].",
-            {{"name", text}, {"width", positive}, {"height", positive}, {"background", background}}, {"name", "width", "height"}),
+            {{"name", text}, {"width", positive}, {"height", positive}, {"background", background}, {"ppi", ppi}}, {"name", "width", "height"}),
         Tool("inspect_document", "Read the document revision, layers in bottom-to-top order, selection and history.", Json::object()),
         Tool("edit_document", "Apply ordered operations as one reversible history entry. Omit layer_id to act on the currently selected layer. A new layer becomes selected. Brush points are top-left-origin document pixels; tone values are -1 to 1.", batch,
             {"document_id", "expected_revision", "operations"}),
@@ -447,6 +528,7 @@ Json EditorHost::Tools() {
         Tool("undo_document", "Undo a committed edit group.", revision, revisionKeys),
         Tool("redo_document", "Redo a committed edit group.", revision, revisionKeys),
         Tool("preview_document", "Return a PNG preview of the current composite.", {{"max_side", {{"type", "integer"}, {"minimum", 64}, {"maximum", 768}}}}),
+        Tool("inspect_histogram", "Read 256 luminance bins over the visible, nontransparent composite.", Json::object()),
         Tool("sample_pixel", "Read a composite pixel as RGBA bytes at top-left-origin document coordinates.",
             {{"x", integer}, {"y", integer}}, {"x", "y"}),
         Tool("save_document", "Save as a layered .gsp project. Existing output requires overwrite=true.", output,

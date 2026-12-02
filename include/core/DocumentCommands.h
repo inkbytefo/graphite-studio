@@ -1,14 +1,20 @@
 #pragma once
 #include "core/Document.h"
 #include <functional>
+#include <span>
 
 namespace core::commands {
 
 void Commit(Document& document, const char* action);
 bool AddLayer(Document& document, LayerKind kind, std::string name = {});
+bool ValidTone(const LayerProperties& props);
 bool UpdateLayer(Document& document, std::uint64_t id, const LayerProperties& props,
                  const char* historyLabel = nullptr);
+bool SetPrintResolution(Document& document, int ppi);
 bool SetSelection(Document& document, Rect bounds);
+bool SelectPolygon(Document& document, std::span<const std::array<float, 2>> points);
+bool SelectColor(Document& document, std::span<const unsigned char> rgba, std::array<unsigned char, 3> color, int tolerance);
+bool FeatherSelection(Document& document, int radius);
 bool RunBatch(Document& document, const std::string& name, const std::function<bool()>& apply);
 bool Duplicate(Document& document);
 bool DeleteLayer(Document& document);

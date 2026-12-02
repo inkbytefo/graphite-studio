@@ -29,6 +29,7 @@ private:
     RasterSnapshot m_Before;
     BrushParams m_Params;
     Rect m_Clip;
+    int m_OffsetX = 0, m_OffsetY = 0;
     float m_LastX = 0, m_LastY = 0, m_UntilNext = 0;
     bool m_Changed = false;
 };

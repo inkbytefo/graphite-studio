@@ -1,5 +1,6 @@
 #include "core/Document.h"
 #include "core/Image.h"
+#include "core/DocumentCommands.h"
 #include "core/StagedFile.h"
 #include <algorithm>
 #include <bit>
@@ -11,7 +12,7 @@
 namespace core {
 namespace {
 constexpr std::array<char, 8> Magic{'G', 'R', 'A', 'P', 'H', 'I', 'T', 'E'};
-constexpr std::uint32_t Version = 2;
+constexpr std::uint32_t Version = 4;
 constexpr std::uint32_t NameLimit = 1024;
 
 void Write(std::ostream& out, std::uint32_t value) {
@@ -67,15 +68,22 @@ std::string PathText(const std::filesystem::path& path) {
 Document::Document(std::string name, int width, int height)
     : layers(width, height), m_Name(std::move(name)) {}
 
+unsigned char Document::SelectionCoverage(int x, int y) const {
+    if (selection.Empty()) return 255;
+    if (x < selection.x || y < selection.y || x >= selection.x + selection.w || y >= selection.y + selection.h) return 0;
+    return selectionPixels ? (*selectionPixels)[std::size_t(y) * layers.Width() + x] : 255;
+}
+
 bool Document::ValidDimensions(int width, int height) {
     return width > 0 && height > 0 && width <= MaxDimension && height <= MaxDimension &&
         std::size_t(width) * height <= MaxPixels;
 }
 
 std::unique_ptr<Document> Document::Create(std::string name, int width, int height,
-                                           const std::array<unsigned char, 4>& color) {
+                                           const std::array<unsigned char, 4>& color, int ppi) {
     if (!ValidDimensions(width, height) || name.empty() || name.size() > NameLimit) return {};
     auto doc = std::unique_ptr<Document>(new Document(std::move(name), width, height));
+    if (!doc->layers.SetResolutionPpi(ppi)) return {};
     Bytes pixels(std::size_t(width) * height * 4);
     for (std::size_t i = 0; i < pixels.size(); i += 4)
         std::copy(color.begin(), color.end(), pixels.begin() + i);
@@ -119,6 +127,11 @@ std::unique_ptr<Document> Document::OpenProject(const std::filesystem::path& pat
     const auto count = Read(in), selected = Read(in);
     Require(count > 0 && count <= LayerStack::LayerLimit && selected < count, "Invalid project layer stack.");
     auto doc = std::unique_ptr<Document>(new Document(ReadName(in), width, height));
+    if (version >= 4) {
+        const auto ppi = Read(in);
+        Require(ppi <= LayerStack::MaxPpi && doc->layers.SetResolutionPpi(static_cast<int>(ppi)),
+            "Invalid print resolution.");
+    }
     const auto pixels = std::size_t(width) * height;
     auto readRaster = [&](std::size_t size) {
         Bytes bytes(size);
@@ -128,7 +141,7 @@ std::unique_ptr<Document> Document::OpenProject(const std::filesystem::path& pat
     for (std::uint32_t i = 0; i < count; ++i) {
         LayerProperties props{ReadName(in)};
         const auto kind = Read(in), flags = Read(in), blend = Read(in);
-        Require(kind <= (version == 1 ? 1u : 2u) && flags <= 7 && blend < std::uint32_t(BlendMode::Count), "Invalid layer metadata.");
+        Require(kind <= (version == 1 ? 1u : version == 2 ? 2u : 4u) && flags <= 7 && blend < std::uint32_t(BlendMode::Count), "Invalid layer metadata.");
         props.kind = static_cast<LayerKind>(kind);
         props.visible = flags & 1;
         props.locked = flags & 2;
@@ -143,11 +156,20 @@ std::unique_ptr<Document> Document::OpenProject(const std::filesystem::path& pat
             props.whitePoint = std::bit_cast<float>(Read(in));
             props.gamma = std::bit_cast<float>(Read(in));
         }
+        if (version >= 3 && props.kind == LayerKind::Curves) {
+            const auto count = Read(in);
+            Require(count >= 2 && count <= MaxCurvePoints, "Invalid curve point count.");
+            props.curve.resize(count);
+            for (auto& [x, y] : props.curve) {
+                x = std::bit_cast<float>(Read(in));
+                y = std::bit_cast<float>(Read(in));
+            }
+        }
+        if (version >= 3 && props.kind == LayerKind::BlackWhite)
+            for (auto& weight : props.mix) weight = std::bit_cast<float>(Read(in));
         Require(props.opacity >= 0 && props.opacity <= 1 && props.x >= -MaxDimension && props.x <= MaxDimension &&
             props.y >= -MaxDimension && props.y <= MaxDimension &&
-            props.brightness >= -1 && props.brightness <= 1 && props.contrast >= -1 && props.contrast <= 1 &&
-            props.blackPoint >= 0 && props.whitePoint <= 1 && props.whitePoint - props.blackPoint >= 0.001f &&
-            props.gamma >= 0.1f && props.gamma <= 10.0f,
+            commands::ValidTone(props),
             "Invalid layer properties.");
         const bool masked = flags & 4;
         Require(doc->layers.HasCapacity(props.kind, masked), "Project exceeds the layer storage limit.");
@@ -163,7 +185,7 @@ std::unique_ptr<Document> Document::OpenProject(const std::filesystem::path& pat
     return doc;
 }
 
-bool Document::Save(const std::filesystem::path& path, std::string& error, bool replace) {
+bool Document::SaveCopy(const std::filesystem::path& path, std::string& error, bool replace) const {
     try {
         Require(IsProject(path), "Use a .gsp extension for projects.");
         StagedFile staging(path);
@@ -171,17 +193,20 @@ bool Document::Save(const std::filesystem::path& path, std::string& error, bool 
         out.exceptions(std::ios::badbit | std::ios::failbit);
         out.open(staging.Temporary(), std::ios::binary);
         out.write(Magic.data(), Magic.size());
-        const bool hasLevels = [&] {
-            for (int i = 0; i < layers.Count(); ++i)
-                if (layers.At(i)->props.kind == LayerKind::Levels) return true;
-            return false;
-        }();
-        Write(out, hasLevels ? Version : 1);
+        std::uint32_t version = 1;
+        for (int i = 0; i < layers.Count(); ++i) {
+            const auto kind = layers.At(i)->props.kind;
+            if (kind == LayerKind::Curves || kind == LayerKind::BlackWhite) version = std::max(version, 3u);
+            if (kind == LayerKind::Levels) version = std::max(version, 2u);
+        }
+        if (layers.ResolutionPpi() != LayerStack::DefaultPpi) version = Version;
+        Write(out, version);
         Write(out, layers.Width());
         Write(out, layers.Height());
         Write(out, layers.Count());
         Write(out, layers.SelectedIndex());
         WriteName(out, m_Name);
+        if (version >= 4) Write(out, layers.ResolutionPpi());
         for (int i = 0; i < layers.Count(); ++i) {
             const auto* layer = layers.At(i);
             const auto& props = layer->props;
@@ -194,25 +219,52 @@ bool Document::Save(const std::filesystem::path& path, std::string& error, bool 
             Write(out, std::bit_cast<std::uint32_t>(std::int32_t(props.y)));
             Write(out, std::bit_cast<std::uint32_t>(props.brightness));
             Write(out, std::bit_cast<std::uint32_t>(props.contrast));
-            if (hasLevels) {
+            if (version >= 2) {
                 Write(out, std::bit_cast<std::uint32_t>(props.blackPoint));
                 Write(out, std::bit_cast<std::uint32_t>(props.whitePoint));
                 Write(out, std::bit_cast<std::uint32_t>(props.gamma));
             }
+            if (props.kind == LayerKind::Curves) {
+                Write(out, static_cast<std::uint32_t>(props.curve.size()));
+                for (const auto& [x, y] : props.curve) {
+                    Write(out, std::bit_cast<std::uint32_t>(x));
+                    Write(out, std::bit_cast<std::uint32_t>(y));
+                }
+            }
+            if (props.kind == LayerKind::BlackWhite)
+                for (const auto weight : props.mix) Write(out, std::bit_cast<std::uint32_t>(weight));
             for (auto* raster : {layer->image.get(), layer->mask.get()}) {
                 if (raster) out.write(reinterpret_cast<const char*>(raster->Pixels().data()), raster->Pixels().size());
             }
         }
         out.close();
-        auto savedPath = path;
         staging.Publish(replace);
-        m_Path = std::move(savedPath);
-        m_SavedRevision = history.CurrentRevision();
         return true;
     } catch (const std::exception& exception) {
         error = exception.what();
         return false;
     }
+}
+
+bool Document::Save(const std::filesystem::path& path, std::string& error, bool replace) {
+    auto savedPath = path;
+    if (!SaveCopy(savedPath, error, replace)) return false;
+    m_Path = std::move(savedPath);
+    m_SavedRevision = history.CurrentRevision();
+    return true;
+}
+
+std::unique_ptr<Document> Document::Recover(const std::filesystem::path& path, std::string& error) {
+    if (!IsProject(path)) {
+        error = "Choose a Graphite project snapshot.";
+        return {};
+    }
+    auto document = Open(path, error);
+    if (document) {
+        document->m_Path.clear();
+        document->m_SavedRevision = 0;
+    }
+    return document;
 }
 
 } // namespace core

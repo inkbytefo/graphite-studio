@@ -1,6 +1,9 @@
 #pragma once
 
 #include "gui/CanvasView.h"
+#ifdef GRAPHITE_LIVE_AGENT
+#include "agent/LiveSession.h"
+#endif
 #include <array>
 #include <optional>
 #include <span>
@@ -15,13 +18,17 @@ public:
     void Render();
     void QueueOpen(const std::filesystem::path& path);
     void RequestQuit();
+    void EnableRecovery(const std::filesystem::path& directory);
+#ifdef GRAPHITE_LIVE_AGENT
+    void EnableAgent(const std::filesystem::path& path) { m_Live = std::make_unique<agent::LiveSession>(path); }
+#endif
     bool WantsQuit() const { return m_Quit; }
 
 private:
     enum class Action {
-        New, Open, Save, SaveAs, Export, Close, Quit,
-        Undo, Redo, SelectAll, Deselect, ClearPixels,
-        RasterLayer, Adjustment, Levels, Duplicate, Delete, MergeDown, MergeVisible, Up, Down,
+        New, Open, Recover, PrintSize, Save, SaveAs, Export, Close, Quit,
+        Undo, Redo, SelectAll, Deselect, ColorRange, Feather, ClearPixels,
+        RasterLayer, Adjustment, Levels, Curves, BlackWhite, Duplicate, Delete, MergeDown, MergeVisible, Up, Down,
         AddMask, InvertMask, RemoveMask,
         Fit, Actual, ZoomIn, ZoomOut, PixelGrid, Focus, ResetLayout, Palette
     };
@@ -38,6 +45,9 @@ private:
         std::uint64_t id;
         std::unique_ptr<core::Document> document;
         std::unique_ptr<ViewState> view;
+        std::filesystem::path checkpoint;
+        std::uint64_t savedCheckpoint = 0;
+        double recoveryDue = 0;
     };
     struct Docks {
         bool layers = true, properties = true, history = true, color = true;
@@ -66,6 +76,8 @@ private:
     void RenderToolbar();
     void RenderLayers();
     void RenderProperties();
+    void RenderCurve(core::Layer& layer);
+    void RenderHistogram(const core::Document& document);
     void RenderHistory();
     void RenderColor();
     void RenderStatus();
@@ -74,6 +86,12 @@ private:
     void RenderPath();
     void RenderPalette();
     void RenderClose();
+    void RenderRecovery();
+    void RenderPrintSize();
+    void RenderSelectionDialogs();
+    void TickRecovery();
+    void RemoveCheckpoint(Tab& tab);
+    void ScanRecovery();
     void CreateDock(ImGuiID id, ImVec2 size);
     void AskPath(PathMode mode, std::uint64_t tab = 0);
     bool HandlePath(PathMode mode, std::uint64_t tab, const std::filesystem::path& path);
@@ -87,12 +105,30 @@ private:
     void Report(std::string text, bool error = false);
 
     CanvasView m_Canvas;
+    struct RecoveryFile {
+        std::filesystem::path path;
+        std::filesystem::file_time_type date;
+    };
+    std::filesystem::path m_RecoveryDirectory;
+    std::filesystem::path m_RecoveryJob;
+    std::vector<RecoveryFile> m_RecoveryFiles;
+    std::string m_RecoveryPrefix;
+    bool m_ShowRecovery = false;
+#ifdef GRAPHITE_LIVE_AGENT
+    void TickAgent();
+    void RenderAgent();
+    std::unique_ptr<agent::LiveSession> m_Live;
+    bool m_HadAgentReview = false;
+#endif
     std::vector<Tab> m_Tabs;
     std::uint64_t m_Current = 0, m_NextId = 1, m_Activate = 0, m_LastTabDrawn = 0;
     std::uint64_t m_ClosePrompt = 0, m_SaveThenClose = 0;
     bool m_Focus = false, m_Reset = false, m_Quit = false, m_QuitRequested = false;
     Docks m_Docks;
     PropertyEdit m_Property;
+    int m_CurvePoint = -1;
+    std::uint64_t m_HistogramTab = 0, m_HistogramRevision = 0;
+    std::array<float, 256> m_Histogram{};
     std::optional<Action> m_Action;
     std::optional<Tool> m_Tool;
     std::optional<int> m_HistoryJump;
@@ -108,8 +144,14 @@ private:
     std::uint64_t m_RenameLayer = 0;
     std::uint64_t m_RenameTab = 0;
     std::array<char, 256> m_NewName{"Untitled"};
-    int m_Width = 1920, m_Height = 1080, m_Background = 1, m_Preset = 1, m_PaletteIndex = 0;
-    bool m_Create = false;
+    int m_PrintPpi = core::LayerStack::DefaultPpi;
+    int m_Width = 1920, m_Height = 1080, m_Ppi = core::LayerStack::DefaultPpi, m_Background = 1, m_Preset = 1, m_PaletteIndex = 0;
+    bool m_Create = false, m_ShowPrint = false;
+    bool m_ShowColorRange = false, m_ShowFeather = false;
+    int m_ColorTolerance = 20, m_FeatherRadius = 4;
+    std::array<float, 3> m_RangeColor{};
+    std::optional<std::pair<Action, std::uint64_t>> m_SelectionJob;
+    std::optional<std::pair<std::uint64_t, int>> m_PrintJob;
     std::string m_Message;
     std::string m_PathError;
     std::filesystem::path m_Overwrite;

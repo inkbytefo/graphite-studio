@@ -13,8 +13,10 @@ public:
     static constexpr std::size_t MaxPixels = 32ULL * 1024 * 1024;
     static bool ValidDimensions(int width, int height);
     static std::unique_ptr<Document> Create(std::string name, int width, int height,
-                                            const std::array<unsigned char, 4>& color);
+                                            const std::array<unsigned char, 4>& color, int ppi = LayerStack::DefaultPpi);
     static std::unique_ptr<Document> Open(const std::filesystem::path& path, std::string& error);
+    bool SaveCopy(const std::filesystem::path& path, std::string& error, bool replace = true) const;
+    static std::unique_ptr<Document> Recover(const std::filesystem::path& path, std::string& error);
     bool Save(const std::filesystem::path& path, std::string& error, bool replace = true);
 
     const std::string& Name() const { return m_Name; }
@@ -24,6 +26,8 @@ public:
     LayerStack layers;
     HistoryManager history;
     Rect selection;
+    std::shared_ptr<const Bytes> selectionPixels;
+    unsigned char SelectionCoverage(int x, int y) const;
 
 private:
     Document(std::string name, int width, int height);

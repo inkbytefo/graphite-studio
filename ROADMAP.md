@@ -10,15 +10,18 @@
 - [x] Değişen piksel bloklarını paylaşan undo/redo geçmişi
 - [x] Sürüm kontrollü katmanlı GSP kaydı ve atomik kompozit görüntü çıktısı
 - [x] Ortak katman, seçim ve maske işlemleri, yerel CLI/MCP, işlem grubu ve taslak önizleme
-- [x] Maskelenebilir Levels katmanı ve eski GSP belgelerini açma
+- [x] Maskelenebilir Levels, Curves ve Black & White ile kompozit histogramı
+- [x] Canlı masaüstü ajanı, önce/sonra inceleme, revizyon denetimi ve onay
+- [x] Otomatik kurtarma, kement, renk aralığı ve feather
+- [x] Baskı PPI, fiziksel ölçü ve PNG yoğunluk alanı, v1–v4 GSP okuma
 
 ## Sonraki düzenleme özellikleri
 
 - [ ] Katman grupları, clipping mask ve çoklu katman seçimi
-- [ ] Curves, Black & White, Histogram ve HSL ayarlamaları
-- [ ] Serbest seçim, yumuşak seçim kenarı ve seçim bileştirme
+- [ ] HSL ayarı ve ayrı kanal eğrileri
+- [ ] Seçim bileştirme ve gelişmiş kenar iyileştirme
 - [ ] Metin ve vektör katmanları, tahribatsız kırpma, döndürme ve ölçekleme
 - [ ] Katmanlı PSD içe/dışa aktarma, renk profilleri ve 16 bit çalışma
-- [ ] Büyük belge performans ölçümleri, otomatik kurtarma ve tablet basıncı
+- [ ] Büyük belge donanım ölçümleri, Windows çalışma testi ve tablet basıncı
 
 [Öncelikli görev listesi ve kabul ölçütleri](docs/editor-task-list.md)

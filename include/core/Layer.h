@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/GLWrappers.h"
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -31,6 +32,7 @@ public:
     Bytes& Pixels() { return m_Pixels; }
     int Channels() const { return m_Channels; }
     void Changed(Rect bounds);
+    bool HasCoverage() const;
     GLuint Texture() const;
     RasterSnapshot Capture() const;
     void Restore(const RasterSnapshot& snapshot);
@@ -44,13 +46,16 @@ private:
     mutable GLTexture m_Texture;
     mutable Rect m_UploadDirty;
     mutable std::vector<bool> m_HistoryDirty;
+    mutable std::vector<std::int8_t> m_TileCoverage;
     mutable RasterSnapshot m_Snapshot;
 };
 
 enum class BlendMode { Normal, Multiply, Screen, Overlay, SoftLight, Difference, Count };
 inline constexpr const char* kBlendNames[] = {"Normal", "Multiply", "Screen", "Overlay", "Soft Light", "Difference"};
 
-enum class LayerKind { Raster, BrightnessContrast, Levels };
+enum class LayerKind { Raster, BrightnessContrast, Levels, Curves, BlackWhite };
+inline constexpr int MaxCurvePoints = 16;
+using CurvePoint = std::array<float, 2>;
 const char* LayerKindName(LayerKind kind);
 
 struct LayerProperties {
@@ -63,6 +68,8 @@ struct LayerProperties {
     int x = 0, y = 0;
     float brightness = 0.0f, contrast = 0.0f;
     float blackPoint = 0.0f, whitePoint = 1.0f, gamma = 1.0f;
+    std::vector<CurvePoint> curve{{0.0f, 0.0f}, {1.0f, 1.0f}};
+    std::array<float, 3> mix{0.2126f, 0.7152f, 0.0722f};
     bool operator==(const LayerProperties&) const = default;
 };
 

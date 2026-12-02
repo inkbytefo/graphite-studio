@@ -24,7 +24,7 @@ flowchart TD
 
 ## Proje biçimi
 
-`.gsp` v1, `GRAPHITE` imzası ve 32 bit little-endian sürüm alanı ile başlar. Başlık tuval genişliğini, yüksekliğini, katman sayısını, seçili katman indeksini ve UTF-8 belge adını içerir. Her katman adı, tür, görünürlük, kilit, maske bayrağı, blend modu, opaklık, X/Y ofseti, parlaklık ve kontrast ile kaydedilir. Raster ve 8 bit maskeler ham ve satır sıralı tutulur. Levels içeren belgeler v2 olarak kaydedilir. v2 üç adet IEEE 754 alanı ile siyah nokta, beyaz nokta ve gamma değerlerini kontrast alanından hemen sonra saklar. v1 belgeler okunmaya devam eder ve Levels içermeyen projeler v1 olarak yazılır. Sonradan devam eden fırça hareketleri, seçim ve geçmiş oturuma aittir.
+`.gsp` v1, `GRAPHITE` imzası ve 32 bit little-endian sürüm alanı ile başlar. Başlık tuval genişliğini, yüksekliğini, katman sayısını, seçili katman indeksini ve UTF-8 belge adını içerir. Her katman adı, tür, görünürlük, kilit, maske bayrağı, blend modu, opaklık, X/Y ofseti, parlaklık ve kontrast ile kaydedilir. Raster ve 8 bit maskeler ham ve satır sıralı tutulur. Güncel yazıcı gerekli en düşük GSP sürümünü seçer. v2, siyah nokta, beyaz nokta ve gamma alanlarını ekler. v3, Curves katmanında sıralı nokta çiftleri ve Black & White katmanında RGB ağırlıklarını taşır. v4, belge adından sonra PPI alanını ekler. Okuyucu v1–v4 dosyalarını açar. Seçimin piksel kapsamı oturuma aittir, maskeye çevrildiğinde dosyaya yazılır. Sonradan devam eden fırça hareketleri, seçim ve geçmiş oturuma aittir.
 
 Kaydetme geçici dosyayı hedefle aynı dizin ağacında tamamlar ve dosya kapatıldıktan sonra hedefi değiştirir. Başarılı kayıt, belge revizyonunu kaydedildi olarak işaretler. Okuyucu dosya sürümünü, boyut sınırlarını, sıra ve özellik alanlarını doğrular. Yüklenen belge başarılı doğrulamanın ardından çalışma alanına eklenir.
 
@@ -33,3 +33,7 @@ Kaydetme geçici dosyayı hedefle aynı dizin ağacında tamamlar ve dosya kapat
 ## Ajan oturumu
 
 Masaüstü, CLI ve MCP ortak belge, katman, maske ve fırça fonksiyonlarını kullanır. Ajan oturumu bir düzenleme grubunu tek undo girdisine toplar ve hazırlanan belgenin revizyonunu kontrol eder. Önizleme PNG ürettikten sonra değişiklikleri geri alır. [CLI ve MCP kullanımı](agent-editor.md)
+
+## Kurtarma
+
+Masaüstü, hareket bittikten sonra değişmiş belgeler için yaklaşık 20 saniyelik aralıkla bir GSP kopyası yazar. Kopyanın yazılması asıl belgeyi kaydedildi olarak işaretlemez. Kaydı bitirmek veya belgeyi bilinçli olarak kapatmak oturumun kendi kopyasını kaldırır. Yeniden başlatıldığında **Recover documents** geçerli anlık görüntüleri kaydedilmemiş bağımsız kopya olarak açar.
