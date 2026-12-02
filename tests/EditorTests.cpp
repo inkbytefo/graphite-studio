@@ -1012,6 +1012,32 @@ void TestCompositorScratchBudget() {
         bounded.ScratchBytes() == 8 * 8 * 8 + 4 * 4 * 4, "Bound and account for scaled preview");
 }
 
+void TestAsyncCompositePreview() {
+    auto doc = Document::Create("Async preview", 16, 12, {27, 98, 177, 255});
+    Check(commands::SetCanvasCrop(*doc, {3, 2, 8, 4}), "Crop preview fixture");
+    Compositor compositor(8192);
+    Check(compositor.Init(), "Initialize async preview compositor");
+    const auto synchronous = compositor.ReadPreview(doc->layers, 4);
+    const auto start = std::chrono::steady_clock::now();
+    Check(compositor.BeginAsyncPreview(doc->layers, 4) && compositor.AsyncPreviewPending(),
+        "Queue cropped scale readback");
+    const auto queued = std::chrono::steady_clock::now();
+    Check(!compositor.BeginAsyncPreview(doc->layers, 4), "One PBO preview in flight");
+    glFinish();
+    auto result = compositor.PollAsyncPreview();
+    const auto finished = std::chrono::steady_clock::now();
+    Check(result && result->width == synchronous.width && result->height == synchronous.height &&
+        result->pixels == synchronous.pixels, "Async previews match synchronous cropped scaling");
+    Check(!compositor.AsyncPreviewPending(), "PBO released after readback");
+    Check(compositor.BeginAsyncPreview(doc->layers, 12), "Queue natural-size readback");
+    compositor.CancelAsyncPreview();
+    glFinish();
+    Check(!compositor.PollAsyncPreview() && !compositor.AsyncPreviewPending(), "Discard pending data safely");
+    std::cout << "Async preview queue "
+        << std::chrono::duration_cast<std::chrono::microseconds>(queued - start).count() << " us, total "
+        << std::chrono::duration_cast<std::chrono::microseconds>(finished - start).count() << " us\n";
+}
+
 int GpuTests() {
     if (!glfwInit()) {
         glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_NULL);
@@ -1041,6 +1067,7 @@ int GpuTests() {
     TestGroupMergeGpu();
     TestGroupMergeGuardsGpu();
     TestCompositorScratchBudget();
+    TestAsyncCompositePreview();
     TestCropGpu();
     TestAffineGpu();
     TestToneGpu();

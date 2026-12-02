@@ -184,6 +184,7 @@ private:
 } // namespace
 
 Compositor::~Compositor() {
+    ReleasePreviewTransfer();
     if (m_Program) glDeleteProgram(m_Program);
 }
 
@@ -205,7 +206,8 @@ bool Compositor::Init() {
 }
 
 std::size_t Compositor::ScratchBytes() const {
-    std::size_t bytes = std::size_t(m_PreviewWidth) * m_PreviewHeight * 4;
+    std::size_t bytes = std::size_t(m_PreviewWidth) * m_PreviewHeight * 4 +
+        std::size_t(m_TransferBounds.w) * m_TransferBounds.h * 4;
     for (const auto& target : m_Surfaces)
         bytes += std::size_t(target.width) * target.height * 8;
     return bytes;
@@ -435,26 +437,18 @@ Bytes Compositor::ReadTexture(GLuint texture, const LayerStack& stack) {
     return pixels;
 }
 
-CompositePreview Compositor::ReadPreview(const LayerStack& stack, int maxSide, PreviewFilter filter) {
+std::optional<Compositor::PreviewSurface> Compositor::PreparePreview(const LayerStack& stack, int maxSide, PreviewFilter filter) {
     if (maxSide <= 0) {
         m_Error = "Preview size must be positive.";
         return {};
     }
     const auto [left, top, width, height] = stack.CanvasBounds();
     const double scale = std::min(1.0, double(maxSide) / std::max(width, height));
-    if (scale == 1.0) {
-        const auto texture = Render(stack);
-        if (!texture) return {};
-        Bytes pixels(std::size_t(width) * height * 4);
-        ReadbackState state;
-        glGetTextureSubImage(texture, 0, left, top, 0, width, height, 1,
-            GL_RGBA, GL_UNSIGNED_BYTE, static_cast<GLsizei>(pixels.size()), pixels.data());
-        return {width, height, std::move(pixels)};
-    }
-    const int smallWidth = std::max(1, int(width * scale));
-    const int smallHeight = std::max(1, int(height * scale));
     const auto source = Render(stack);
     if (!source) return {};
+    if (scale == 1.0) return PreviewSurface{source, {left, top, width, height}};
+    const int smallWidth = std::max(1, int(width * scale));
+    const int smallHeight = std::max(1, int(height * scale));
     if (smallWidth != m_PreviewWidth || smallHeight != m_PreviewHeight) {
         ReleasePreview();
         if (!CanAllocateScratch(std::size_t(smallWidth) * smallHeight * 4)) {
@@ -484,10 +478,90 @@ CompositePreview Compositor::ReadPreview(const LayerStack& stack, int maxSide, P
         0, 0, smallWidth, smallHeight, GL_COLOR_BUFFER_BIT, filter == PreviewFilter::Linear ? GL_LINEAR : GL_NEAREST);
     if (scissor) glEnable(GL_SCISSOR_TEST);
     if (srgb) glEnable(GL_FRAMEBUFFER_SRGB);
-    Bytes pixels(std::size_t(smallWidth) * smallHeight * 4);
+    return PreviewSurface{m_PreviewTarget.GetId(), {0, 0, smallWidth, smallHeight}};
+}
+
+CompositePreview Compositor::ReadPreview(const LayerStack& stack, int maxSide, PreviewFilter filter) {
+    const auto surface = PreparePreview(stack, maxSide, filter);
+    if (!surface) return {};
+    const auto [x, y, w, h] = surface->bounds;
+    Bytes pixels(std::size_t(w) * h * 4);
     ReadbackState state;
-    glGetTextureImage(m_PreviewTarget.GetId(), 0, GL_RGBA, GL_UNSIGNED_BYTE, static_cast<GLsizei>(pixels.size()), pixels.data());
-    return {smallWidth, smallHeight, std::move(pixels)};
+    glGetTextureSubImage(surface->texture, 0, x, y, 0, w, h, 1, GL_RGBA, GL_UNSIGNED_BYTE,
+        static_cast<GLsizei>(pixels.size()), pixels.data());
+    return {w, h, std::move(pixels)};
+}
+
+void Compositor::ReleasePreviewTransfer() {
+    if (m_PreviewFence) glDeleteSync(m_PreviewFence);
+    m_PreviewFence = nullptr;
+    m_PreviewTransfer.Destroy();
+    m_TransferBounds = {};
+    m_DiscardPreview = false;
+}
+
+bool Compositor::BeginAsyncPreview(const LayerStack& stack, int maxSide, PreviewFilter filter) {
+    if (AsyncPreviewPending()) {
+        m_Error = "A compositor preview transfer is still pending.";
+        return false;
+    }
+    const auto surface = PreparePreview(stack, maxSide, filter);
+    if (!surface) return false;
+    const auto [x, y, w, h] = surface->bounds;
+    const auto bytes = std::size_t(w) * h * 4;
+    if (!CanAllocateScratch(bytes)) {
+        m_Error = "GPU scratch memory limit reached while preparing the preview transfer.";
+        return false;
+    }
+    m_PreviewTransfer.Create();
+    m_PreviewTransfer.AllocateStorage(static_cast<GLsizeiptr>(bytes), nullptr, GL_MAP_READ_BIT);
+    GLint64 actual = 0;
+    glGetNamedBufferParameteri64v(m_PreviewTransfer.GetId(), GL_BUFFER_SIZE, &actual);
+    if (actual != static_cast<GLint64>(bytes)) {
+        ReleasePreviewTransfer();
+        m_Error = "OpenGL could not allocate the preview transfer buffer.";
+        return false;
+    }
+    ReadbackState state;
+    m_PreviewTransfer.Bind(GL_PIXEL_PACK_BUFFER);
+    glGetTextureSubImage(surface->texture, 0, x, y, 0, w, h, 1, GL_RGBA, GL_UNSIGNED_BYTE,
+        static_cast<GLsizei>(bytes), nullptr);
+    m_PreviewFence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!m_PreviewFence) {
+        ReleasePreviewTransfer();
+        m_Error = "OpenGL could not track the preview transfer.";
+        return false;
+    }
+    m_TransferBounds = surface->bounds;
+    glFlush();
+    return true;
+}
+
+std::optional<CompositePreview> Compositor::PollAsyncPreview() {
+    if (!m_PreviewFence) return {};
+    const auto status = glClientWaitSync(m_PreviewFence, 0, 0);
+    if (status == GL_TIMEOUT_EXPIRED) return {};
+    if (status == GL_WAIT_FAILED) {
+        ReleasePreviewTransfer();
+        m_Error = "OpenGL preview transfer failed.";
+        return {};
+    }
+    if (m_DiscardPreview) {
+        ReleasePreviewTransfer();
+        m_Error = {};
+        return {};
+    }
+    const auto [x, y, w, h] = m_TransferBounds;
+    CompositePreview result{w, h, Bytes(std::size_t(w) * h * 4)};
+    const auto buffer = m_PreviewTransfer.GetId();
+    const auto* data = static_cast<const unsigned char*>(
+        glMapNamedBufferRange(buffer, 0, static_cast<GLsizeiptr>(result.pixels.size()), GL_MAP_READ_BIT));
+    if (data) std::copy_n(data, result.pixels.size(), result.pixels.begin());
+    const auto valid = data && glUnmapNamedBuffer(buffer);
+    ReleasePreviewTransfer();
+    m_Error = valid ? "" : "OpenGL preview data could not be mapped.";
+    if (!valid) return {};
+    return result;
 }
 
 HistogramBins Compositor::Histogram(const LayerStack& stack) {

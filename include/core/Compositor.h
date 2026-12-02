@@ -35,6 +35,12 @@ public:
     GLuint Render(const LayerStack& stack, const LayerTransformPreview* preview = nullptr);
     std::optional<std::array<unsigned char, 4>> Sample(const LayerStack& stack, int x, int y);
     CompositePreview ReadPreview(const LayerStack& stack, int maxSide, PreviewFilter filter = PreviewFilter::Nearest);
+    // Call from the OpenGL context thread. A discarded transfer occupies its slot
+    // until PollAsyncPreview sees the fence complete. No LayerStack is retained.
+    bool BeginAsyncPreview(const LayerStack& stack, int maxSide, PreviewFilter filter = PreviewFilter::Nearest);
+    bool AsyncPreviewPending() const { return m_PreviewFence != nullptr; }
+    void CancelAsyncPreview() { if (m_PreviewFence) m_DiscardPreview = true; }
+    std::optional<CompositePreview> PollAsyncPreview();
     HistogramBins Histogram(const LayerStack& stack);
     CompositeHistogram HistogramRgb(const LayerStack& stack);
     Bytes ReadPixels(const LayerStack& stack, int first = 0, int last = -1);
@@ -49,7 +55,10 @@ private:
         GLFramebuffer framebuffers[2];
         int width = 0, height = 0, front = 0;
     };
+    struct PreviewSurface { GLuint texture; Rect bounds; };
+    std::optional<PreviewSurface> PreparePreview(const LayerStack& stack, int maxSide, PreviewFilter filter);
     void ReleasePreview();
+    void ReleasePreviewTransfer();
     bool CanAllocateScratch(std::size_t bytes) const;
     bool BeginSurface(Surface& surface, int width, int height);
     void Draw(Surface& surface, const LayerProperties& props, GLuint content, GLuint mask, bool preserveAlpha);
@@ -67,6 +76,10 @@ private:
     GLVertexArray m_Vao;
     GLTexture m_PreviewTarget;
     GLFramebuffer m_PreviewFramebuffer;
+    GLBuffer m_PreviewTransfer;
+    GLsync m_PreviewFence = nullptr;
+    Rect m_TransferBounds;
+    bool m_DiscardPreview = false;
     int m_PreviewWidth = 0, m_PreviewHeight = 0;
     GLuint m_Program = 0, m_Rendered = 0;
     const LayerStack* m_LastStack = nullptr;
