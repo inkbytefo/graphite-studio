@@ -1,5 +1,6 @@
 #pragma once
 #include "core/Document.h"
+#include <optional>
 
 namespace core {
 
@@ -9,8 +10,9 @@ public:
     bool Init();
     void Invalidate() { m_LastStack = nullptr; }
     GLuint Render(const LayerStack& stack);
+    std::optional<std::array<unsigned char, 4>> Sample(const LayerStack& stack, int x, int y);
     Bytes ReadPixels(const LayerStack& stack, int first = 0, int last = -1);
-    bool Export(const LayerStack& stack, const std::filesystem::path& path);
+    bool Export(const LayerStack& stack, const std::filesystem::path& path, bool replace = true);
     bool Merge(Document& document, bool visible);
 
 private:

@@ -1,0 +1,132 @@
+import argparse
+import base64
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+
+
+def run(binary, mode, workspace, requests):
+    result = subprocess.run(
+        [binary, mode, str(workspace)],
+        input="\n".join(json.dumps(item) for item in requests) + "\n",
+        text=True, encoding="utf-8", capture_output=True, check=True, timeout=30
+    )
+    return [json.loads(line) for line in result.stdout.splitlines()]
+
+
+def request(tool, **kwargs):
+    return {"tool": tool, "arguments": kwargs}
+
+
+def test_cli(binary, workspace):
+    first = {"document_id": 1, "expected_revision": 1}
+    second = {"document_id": 1, "expected_revision": 2}
+    third = {"document_id": 1, "expected_revision": 3}
+    operations = [
+        {"op": "layer.add", "kind": "levels"},
+        {"op": "layer.update", "black_point": 0.1, "white_point": 0.9, "gamma": 1.25},
+        {"op": "selection.rectangle", "x": 0, "y": 0, "width": 16, "height": 12},
+        {"op": "mask.add"},
+        {"op": "brush.stroke", "target": "mask", "points": [[8, 5]], "size": 3, "color": [0, 0, 0, 1]},
+    ]
+    new = request("new_document", name="Çalışma", width=32, height=20, background=[80, 110, 140, 255])
+    responses = run(binary, "--jsonl", workspace, [
+        new,
+        request("edit_document", **first, operations=[
+            {"op": "selection.rectangle", "x": 1, "y": 2, "width": 8, "height": 9},
+            {"op": "layer.add", "kind": "raster"},
+            {"op": "layer.update", "layer_id": 999, "opacity": 0.5},
+        ]),
+        request("inspect_document"),
+        request("edit_document", **first, label="Masked Levels", operations=operations),
+        request("edit_document", **first, operations=[{"op": "mask.invert"}]),
+        request("undo_document", **second),
+        request("redo_document", **third),
+        request("save_document", document_id=1, expected_revision=4, path="document.gsp"),
+        request("save_document", document_id=1, expected_revision=4, path="document.gsp"),
+        request("export_image", document_id=1, expected_revision=4, path="../out.png"),
+    ])
+    assert responses[0]["ok"] and not responses[1]["ok"]
+    assert "Operation 3" in responses[1]["error"]
+    assert responses[2]["result"] == responses[0]["result"], "Failed batch changed the document"
+    assert responses[3]["ok"] and responses[3]["result"]["history"] == ["New document", "Masked Levels"]
+    assert responses[3]["result"]["target"] == "mask"
+    assert not responses[4]["ok"] and "Revision conflict" in responses[4]["error"]
+    assert len(responses[5]["result"]["layers"]) == 1 and responses[5]["result"]["can_redo"]
+    assert responses[6]["result"]["layers"] == responses[3]["result"]["layers"]
+    assert responses[7]["ok"] and not responses[7]["result"]["dirty"]
+    assert not responses[8]["ok"] and not responses[9]["ok"]
+    assert (workspace / "document.gsp").read_bytes()[:12] == b"GRAPHITE\x02\x00\x00\x00"
+    return new
+
+
+def test_mcp(binary, workspace, new, gpu):
+    operations = [
+        {"op": "layer.add", "kind": "brightness_contrast"},
+        {"op": "layer.update", "brightness": -0.25},
+        {"op": "selection.rectangle", "x": 0, "y": 0, "width": 16, "height": 12},
+        {"op": "mask.add"},
+    ]
+    def rpc(id, method, params=None):
+        return {"jsonrpc": "2.0", "id": id, "method": method, "params": params or {}}
+
+    def tool(id, operation_name, **args):
+        return rpc(id, "tools/call", {"name": operation_name, "arguments": args})
+
+    rev = {"document_id": 1, "expected_revision": 1}
+    requests = [
+        rpc(1, "initialize", {"protocolVersion": "2025-11-25", "capabilities": {}}),
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        rpc(2, "tools/list"),
+        tool(3, "new_document", **new["arguments"]),
+    ]
+    if gpu:
+        requests.extend([
+            tool(4, "preview_edit", **rev, operations=operations),
+            tool(5, "inspect_document"),
+            tool(6, "edit_document", **rev, operations=operations),
+            tool(7, "preview_document"),
+            tool(8, "export_image", document_id=1, expected_revision=2, path="out.png"),
+            tool(9, "export_image", document_id=1, expected_revision=2, path="out.png"),
+            tool(10, "open_document", path="document.gsp"),
+            tool(11, "close_document", document_id=1, expected_revision=2, discard=True),
+            tool(12, "open_document", path="document.gsp"),
+            tool(13, "preview_document"),
+            tool(14, "sample_pixel", x=20, y=15),
+        ])
+    responses = {item["id"]: item["result"] for item in run(binary, "--mcp", workspace, requests)}
+    assert responses[1]["protocolVersion"] == "2025-11-25"
+    tools = {entry["name"]: entry for entry in responses[2]["tools"]}
+    assert len(tools["edit_document"]["inputSchema"]["properties"]["operations"]["items"]["oneOf"]) == 16
+    assert responses[3]["structuredContent"]["revision"] == 1
+    if not gpu:
+        return
+    assert responses[4]["structuredContent"]["draft"]
+    assert responses[5]["structuredContent"] == responses[3]["structuredContent"], "Preview changed document"
+    assert responses[6]["structuredContent"]["revision"] == 2
+    proposed = base64.b64decode(responses[4]["content"][1]["data"])
+    final = base64.b64decode(responses[7]["content"][1]["data"])
+    assert proposed == final == (workspace / "out.png").read_bytes()
+    assert responses[9]["isError"] and responses[10]["isError"]
+    assert responses[12]["structuredContent"]["layers"][-1]["kind"] == "levels"
+    assert base64.b64decode(responses[13]["content"][1]["data"]) != final
+    assert responses[14]["structuredContent"]["rgba"] == [80, 110, 140, 255]
+
+    cli = run(binary, "--jsonl", workspace, [
+        new,
+        request("edit_document", **rev, operations=operations),
+        request("preview_document"),
+    ])
+    assert base64.b64decode(cli[2]["result"]["image_base64"]) == final
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("binary")
+    parser.add_argument("--gpu", action="store_true")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="graphite-agent-") as directory:
+        workspace = Path(directory)
+        new = test_cli(args.binary, workspace)
+        test_mcp(args.binary, workspace, new, args.gpu)

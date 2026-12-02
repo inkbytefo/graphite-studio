@@ -36,6 +36,7 @@ const Workspace::Command Workspace::Commands[] = {
     {Action::ClearPixels, Group::Select, "Clear selected pixels", "Delete", ImGuiKey_Delete},
     {Action::RasterLayer, Group::Layer, "New raster layer", "Ctrl+Shift+N", Ctrl | Shift | ImGuiKey_N},
     {Action::Adjustment, Group::Layer, "New brightness / contrast adjustment", nullptr},
+    {Action::Levels, Group::Layer, "New levels adjustment", nullptr},
     {Action::Duplicate, Group::Layer, "Duplicate layer", "Ctrl+J", Ctrl | ImGuiKey_J},
     {Action::Delete, Group::Layer, "Delete layer", "Ctrl+Delete", Ctrl | ImGuiKey_Delete},
     {Action::AddMask, Group::Layer, "Add layer mask", nullptr},
@@ -140,6 +141,7 @@ bool Workspace::Enabled(Action action) const {
     case Action::ClearPixels: return !doc->selection.Empty() && core::commands::CanPaint(*doc);
     case Action::RasterLayer: return layers.HasCapacity(core::LayerKind::Raster);
     case Action::Adjustment: return layers.HasCapacity(core::LayerKind::BrightnessContrast);
+    case Action::Levels: return layers.HasCapacity(core::LayerKind::Levels);
     case Action::Duplicate: return layer && layers.HasCapacity(layer->props.kind, !!layer->mask);
     case Action::Delete: return layer && !layer->props.locked && layers.Count() > 1;
     case Action::AddMask: return layer && !layer->props.locked && !layer->mask && layers.HasMaskCapacity();
@@ -171,12 +173,12 @@ void Workspace::Execute(Action action) {
     case Action::Quit: RequestQuit(); break;
     case Action::Undo: doc->history.Undo(doc->layers); break;
     case Action::Redo: doc->history.Redo(doc->layers); break;
-    case Action::SelectAll: doc->selection = {0, 0, doc->layers.Width(), doc->layers.Height()}; break;
-    case Action::Deselect: doc->selection = {}; break;
+    case Action::SelectAll: SetSelection(*doc, {0, 0, doc->layers.Width(), doc->layers.Height()}); break;
+    case Action::Deselect: SetSelection(*doc, {}); break;
     case Action::ClearPixels: ClearSelectionPixels(*doc); break;
     case Action::RasterLayer: AddLayer(*doc, core::LayerKind::Raster); break;
-    case Action::Adjustment:
-        AddLayer(*doc, core::LayerKind::BrightnessContrast);
+    case Action::Adjustment: case Action::Levels:
+        AddLayer(*doc, action == Action::Levels ? core::LayerKind::Levels : core::LayerKind::BrightnessContrast);
         m_Docks.properties = true;
         if (!m_Focus) ImGui::SetWindowFocus("Properties");
         break;

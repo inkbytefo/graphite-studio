@@ -8,13 +8,17 @@
 - [x] Fırça, silgi, damlalık ve dikdörtgen seçim
 - [x] Boyanabilir maskeler ve Brightness/Contrast ayarlama katmanı
 - [x] Değişen piksel bloklarını paylaşan undo/redo geçmişi
-- [x] Sürüm kontrollü katmanlı GSP kaydı ve kompozit görüntü çıktısı
+- [x] Sürüm kontrollü katmanlı GSP kaydı ve atomik kompozit görüntü çıktısı
+- [x] Ortak katman, seçim ve maske işlemleri, yerel CLI/MCP, işlem grubu ve taslak önizleme
+- [x] Maskelenebilir Levels katmanı ve eski GSP belgelerini açma
 
 ## Sonraki düzenleme özellikleri
 
 - [ ] Katman grupları, clipping mask ve çoklu katman seçimi
-- [ ] Curves, Levels ve HSL ayarlamaları
+- [ ] Curves, Black & White, Histogram ve HSL ayarlamaları
 - [ ] Serbest seçim, yumuşak seçim kenarı ve seçim bileştirme
 - [ ] Metin ve vektör katmanları, tahribatsız kırpma, döndürme ve ölçekleme
 - [ ] Katmanlı PSD içe/dışa aktarma, renk profilleri ve 16 bit çalışma
 - [ ] Büyük belge performans ölçümleri, otomatik kurtarma ve tablet basıncı
+
+[Öncelikli görev listesi ve kabul ölçütleri](docs/editor-task-list.md)

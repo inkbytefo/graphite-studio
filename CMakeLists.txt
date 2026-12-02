@@ -48,6 +48,7 @@ target_link_libraries(graphite_imgui PUBLIC glfw)
 target_compile_definitions(graphite_imgui PRIVATE GLFW_INCLUDE_NONE)
 
 add_library(graphite_core STATIC
+    src/core/StagedFile.cpp
     src/core/Image.cpp
     src/core/Layer.cpp
     src/core/LayerStack.cpp
@@ -78,10 +79,30 @@ if(MINGW)
     target_link_options(GraphiteStudio PRIVATE -municode)
 endif()
 
+option(GRAPHITE_BUILD_AGENT "Build the local CLI and MCP server" ON)
+if(GRAPHITE_BUILD_AGENT)
+    set(JSON_BuildTests OFF CACHE BOOL "")
+    FetchContent_Declare(nlohmann_json
+        GIT_REPOSITORY https://github.com/nlohmann/json.git
+        GIT_TAG v3.12.0
+        GIT_SHALLOW ON)
+    FetchContent_MakeAvailable(nlohmann_json)
+    add_executable(graphite-agent src/agent/Main.cpp src/agent/EditorHost.cpp src/agent/Graphics.cpp)
+    target_link_libraries(graphite-agent PRIVATE graphite_core glfw nlohmann_json::nlohmann_json)
+    if(MINGW)
+        target_link_options(graphite-agent PRIVATE -municode)
+    endif()
+endif()
+
 if(BUILD_TESTING)
     add_executable(graphite_tests tests/EditorTests.cpp)
     target_link_libraries(graphite_tests PRIVATE graphite_core glfw)
     add_test(NAME editor-core COMMAND graphite_tests)
     add_test(NAME editor-opengl COMMAND graphite_tests --gpu)
     set_tests_properties(editor-opengl PROPERTIES SKIP_RETURN_CODE 77)
+    if(GRAPHITE_BUILD_AGENT)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        add_test(NAME agent-protocol COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/AgentTests.py $<TARGET_FILE:graphite-agent>)
+    endif()
 endif()

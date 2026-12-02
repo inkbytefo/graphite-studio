@@ -1,17 +1,17 @@
 #include "core/Document.h"
 #include "core/Image.h"
+#include "core/StagedFile.h"
 #include <algorithm>
 #include <bit>
 #include <cctype>
 #include <cmath>
 #include <fstream>
-#include <random>
 #include <stdexcept>
 
 namespace core {
 namespace {
 constexpr std::array<char, 8> Magic{'G', 'R', 'A', 'P', 'H', 'I', 'T', 'E'};
-constexpr std::uint32_t Version = 1;
+constexpr std::uint32_t Version = 2;
 constexpr std::uint32_t NameLimit = 1024;
 
 void Write(std::ostream& out, std::uint32_t value) {
@@ -53,25 +53,6 @@ bool IsProject(const std::filesystem::path& path) {
     return extension == ".gsp";
 }
 
-class StagingDirectory {
-public:
-    explicit StagingDirectory(const std::filesystem::path& parent) {
-        std::random_device random;
-        for (int attempt = 0; attempt < 16; ++attempt) {
-            auto candidate = parent / (".graphite-save-" + std::to_string(random()));
-            if (std::filesystem::create_directory(candidate)) {
-                path = std::move(candidate);
-                return;
-            }
-        }
-        throw std::runtime_error("Could not stage the project save.");
-    }
-    ~StagingDirectory() {
-        std::error_code ignored;
-        std::filesystem::remove_all(path, ignored);
-    }
-    std::filesystem::path path;
-};
 } // namespace
 
 std::filesystem::path PathFromText(std::string_view text) {
@@ -130,7 +111,8 @@ std::unique_ptr<Document> Document::OpenProject(const std::filesystem::path& pat
     std::array<char, Magic.size()> signature{};
     in.read(signature.data(), signature.size());
     Require(signature == Magic, "This is not a Graphite Studio project.");
-    Require(Read(in) == Version, "This Graphite Studio project uses an unsupported version.");
+    const auto version = Read(in);
+    Require(version >= 1 && version <= Version, "This Graphite Studio project uses an unsupported version.");
     const auto width = Read(in), height = Read(in);
     Require(width <= MaxDimension && height <= MaxDimension && ValidDimensions(width, height),
         "Invalid project dimensions.");
@@ -146,7 +128,7 @@ std::unique_ptr<Document> Document::OpenProject(const std::filesystem::path& pat
     for (std::uint32_t i = 0; i < count; ++i) {
         LayerProperties props{ReadName(in)};
         const auto kind = Read(in), flags = Read(in), blend = Read(in);
-        Require(kind <= 1 && flags <= 7 && blend < std::uint32_t(BlendMode::Count), "Invalid layer metadata.");
+        Require(kind <= (version == 1 ? 1u : 2u) && flags <= 7 && blend < std::uint32_t(BlendMode::Count), "Invalid layer metadata.");
         props.kind = static_cast<LayerKind>(kind);
         props.visible = flags & 1;
         props.locked = flags & 2;
@@ -156,9 +138,16 @@ std::unique_ptr<Document> Document::OpenProject(const std::filesystem::path& pat
         props.y = std::bit_cast<std::int32_t>(Read(in));
         props.brightness = std::bit_cast<float>(Read(in));
         props.contrast = std::bit_cast<float>(Read(in));
+        if (version >= 2) {
+            props.blackPoint = std::bit_cast<float>(Read(in));
+            props.whitePoint = std::bit_cast<float>(Read(in));
+            props.gamma = std::bit_cast<float>(Read(in));
+        }
         Require(props.opacity >= 0 && props.opacity <= 1 && props.x >= -MaxDimension && props.x <= MaxDimension &&
             props.y >= -MaxDimension && props.y <= MaxDimension &&
-            props.brightness >= -1 && props.brightness <= 1 && props.contrast >= -1 && props.contrast <= 1,
+            props.brightness >= -1 && props.brightness <= 1 && props.contrast >= -1 && props.contrast <= 1 &&
+            props.blackPoint >= 0 && props.whitePoint <= 1 && props.whitePoint - props.blackPoint >= 0.001f &&
+            props.gamma >= 0.1f && props.gamma <= 10.0f,
             "Invalid layer properties.");
         const bool masked = flags & 4;
         Require(doc->layers.HasCapacity(props.kind, masked), "Project exceeds the layer storage limit.");
@@ -174,16 +163,20 @@ std::unique_ptr<Document> Document::OpenProject(const std::filesystem::path& pat
     return doc;
 }
 
-bool Document::Save(const std::filesystem::path& path, std::string& error) {
+bool Document::Save(const std::filesystem::path& path, std::string& error, bool replace) {
     try {
         Require(IsProject(path), "Use a .gsp extension for projects.");
-        StagingDirectory staging(path.parent_path().empty() ? std::filesystem::path(".") : path.parent_path());
-        const auto temporary = staging.path / "document.gsp";
+        StagedFile staging(path);
         std::ofstream out;
         out.exceptions(std::ios::badbit | std::ios::failbit);
-        out.open(temporary, std::ios::binary);
+        out.open(staging.Temporary(), std::ios::binary);
         out.write(Magic.data(), Magic.size());
-        Write(out, Version);
+        const bool hasLevels = [&] {
+            for (int i = 0; i < layers.Count(); ++i)
+                if (layers.At(i)->props.kind == LayerKind::Levels) return true;
+            return false;
+        }();
+        Write(out, hasLevels ? Version : 1);
         Write(out, layers.Width());
         Write(out, layers.Height());
         Write(out, layers.Count());
@@ -201,13 +194,18 @@ bool Document::Save(const std::filesystem::path& path, std::string& error) {
             Write(out, std::bit_cast<std::uint32_t>(std::int32_t(props.y)));
             Write(out, std::bit_cast<std::uint32_t>(props.brightness));
             Write(out, std::bit_cast<std::uint32_t>(props.contrast));
+            if (hasLevels) {
+                Write(out, std::bit_cast<std::uint32_t>(props.blackPoint));
+                Write(out, std::bit_cast<std::uint32_t>(props.whitePoint));
+                Write(out, std::bit_cast<std::uint32_t>(props.gamma));
+            }
             for (auto* raster : {layer->image.get(), layer->mask.get()}) {
                 if (raster) out.write(reinterpret_cast<const char*>(raster->Pixels().data()), raster->Pixels().size());
             }
         }
         out.close();
         auto savedPath = path;
-        std::filesystem::rename(temporary, path);
+        staging.Publish(replace);
         m_Path = std::move(savedPath);
         m_SavedRevision = history.CurrentRevision();
         return true;

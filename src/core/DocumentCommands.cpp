@@ -18,14 +18,72 @@ void Commit(Document& document, const char* action) {
     document.history.Commit(document.layers, action);
 }
 
-bool AddLayer(Document& document, LayerKind kind) {
+bool AddLayer(Document& document, LayerKind kind, std::string name) {
     auto& stack = document.layers;
-    LayerProperties props{kind == LayerKind::Raster ? "Layer " + std::to_string(stack.Count() + 1)
-                                                     : "Brightness / Contrast"};
+    if (name.empty()) name = kind == LayerKind::Raster ? "Layer " + std::to_string(stack.Count() + 1)
+                                                       : LayerKindName(kind);
+    if (name.size() > 1024 || name.find('\0') != std::string::npos) return false;
+    LayerProperties props{std::move(name)};
     props.kind = kind;
     if (!stack.Insert(stack.SelectedIndex() + 1, std::move(props))) return false;
-    Commit(document, kind == LayerKind::Raster ? "New layer" : "New adjustment");
+    Commit(document, kind == LayerKind::Raster ? "New layer" : kind == LayerKind::Levels ? "New levels" : "New adjustment");
     return true;
+}
+
+bool UpdateLayer(Document& document, std::uint64_t id, const LayerProperties& props, const char* historyLabel) {
+    auto* layer = document.layers.Find(id);
+    const auto between = [](float value, float lo, float hi) { return value >= lo && value <= hi; };
+    if (!layer || props.kind != layer->props.kind || props.name.empty() || props.name.size() > 1024 ||
+        props.name.find('\0') != std::string::npos || !between(props.opacity, 0, 1) ||
+        !between(props.brightness, -1, 1) || !between(props.contrast, -1, 1) ||
+        !between(props.blackPoint, 0, 1) || !between(props.whitePoint, 0, 1) ||
+        props.whitePoint - props.blackPoint < 0.001f || !between(props.gamma, 0.1f, 10.0f) ||
+        props.x < -Document::MaxDimension || props.x > Document::MaxDimension ||
+        props.y < -Document::MaxDimension || props.y > Document::MaxDimension ||
+        static_cast<unsigned>(props.blend) >= static_cast<unsigned>(BlendMode::Count)) return false;
+    auto locked = layer->props;
+    locked.locked = props.locked;
+    locked.visible = props.visible;
+    if (layer->props.locked && locked != props) return false;
+    if (layer->props == props) return true;
+    layer->props = props;
+    if (historyLabel) Commit(document, historyLabel);
+    else document.layers.Touch();
+    return true;
+}
+
+bool SetSelection(Document& document, Rect bounds) {
+    // Intersect with 64-bit endpoints so external coordinates cannot overflow.
+    const auto right = std::clamp<std::int64_t>(std::int64_t(bounds.x) + bounds.w, 0, document.layers.Width());
+    const auto bottom = std::clamp<std::int64_t>(std::int64_t(bounds.y) + bounds.h, 0, document.layers.Height());
+    const int left = std::clamp(bounds.x, 0, document.layers.Width());
+    const int top = std::clamp(bounds.y, 0, document.layers.Height());
+    const Rect clipped = right > left && bottom > top ? Rect{left, top, int(right) - left, int(bottom) - top} : Rect{};
+    document.selection = clipped;
+    return true;
+}
+
+bool RunBatch(Document& document, const std::string& name, const std::function<bool()>& apply) {
+    if (document.history.Suspended()) return false;
+    const auto before = document.layers.Capture();
+    const auto selection = document.selection;
+    document.history.Suspend();
+    try {
+        const bool succeeded = apply();
+        document.history.Resume();
+        if (succeeded) {
+            document.history.Commit(document.layers, name);
+            return true;
+        }
+    } catch (...) {
+        document.history.Resume();
+        document.layers.Restore(before);
+        document.selection = selection;
+        throw;
+    }
+    document.layers.Restore(before);
+    document.selection = selection;
+    return false;
 }
 
 bool Duplicate(Document& document) {

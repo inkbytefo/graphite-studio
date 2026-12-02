@@ -60,8 +60,7 @@ void Workspace::FinishProperty(bool cancel) {
     if (auto* doc = Active()) {
         if (auto* layer = doc->layers.Find(edit.layer)) {
             if (cancel) {
-                layer->props = std::move(edit.before);
-                doc->layers.Touch();
+                core::commands::UpdateLayer(*doc, layer->id, edit.before);
             } else if (layer->props != edit.before) {
                 core::commands::Commit(*doc, edit.label);
             }
@@ -70,12 +69,12 @@ void Workspace::FinishProperty(bool cancel) {
 }
 
 void Workspace::TrackProperty(core::Layer& layer, const core::LayerProperties& before,
-                              const char* label, bool changed) {
-    if (ImGui::IsItemActivated()) m_Property = {layer.id, before, label};
-    if (changed) {
-        Active()->layers.Touch();
-        if (!m_Property.layer) core::commands::Commit(*Active(), label);
+                              const char* label, const core::LayerProperties& proposed, bool changed) {
+    if (ImGui::IsItemActivated()) {
+        FinishProperty();
+        m_Property = {layer.id, before, label};
     }
+    if (changed) core::commands::UpdateLayer(*Active(), layer.id, proposed, m_Property.layer ? nullptr : label);
     if (ImGui::IsItemDeactivated() && m_Property.label == label) FinishProperty();
 }
 
@@ -102,7 +101,12 @@ void Workspace::RenderLayers() {
     ImGui::SameLine();
     actionButton("+ Mask", Action::AddMask, "Add editable layer mask");
     ImGui::SameLine();
-    actionButton("+ Tone", Action::Adjustment, "New brightness / contrast adjustment");
+    if (ImGui::Button("+ Tone")) ImGui::OpenPopup("##Adjustments");
+    if (ImGui::BeginPopup("##Adjustments")) {
+        if (ImGui::MenuItem("Brightness / Contrast", nullptr, false, Enabled(Action::Adjustment))) Queue(Action::Adjustment);
+        if (ImGui::MenuItem("Levels", nullptr, false, Enabled(Action::Levels))) Queue(Action::Levels);
+        ImGui::EndPopup();
+    }
 
     ImGui::Separator();
     const float height = std::max(38.0f, ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() - 7);
@@ -118,8 +122,9 @@ void Workspace::RenderLayers() {
                 ImGui::GetColorU32(ImGuiCol_Header), 3);
         if (ImGui::Button("##Visibility", {23, 29})) {
             FinishProperty();
-            layer.props.visible = !layer.props.visible;
-            core::commands::Commit(*doc, layer.props.visible ? "Show layer" : "Hide layer");
+            auto props = layer.props;
+            props.visible = !props.visible;
+            core::commands::UpdateLayer(*doc, layer.id, props, props.visible ? "Show layer" : "Hide layer");
         }
         IconState(layer.props.visible ? "Hide layer" : "Show layer", layer.props.visible, false);
         ImGui::SameLine();
@@ -140,8 +145,9 @@ void Workspace::RenderLayers() {
         }
         if (ImGui::Button("##Lock", {21, 29})) {
             FinishProperty();
-            layer.props.locked = !layer.props.locked;
-            core::commands::Commit(*doc, layer.props.locked ? "Lock layer" : "Unlock layer");
+            auto props = layer.props;
+            props.locked = !props.locked;
+            core::commands::UpdateLayer(*doc, layer.id, props, props.locked ? "Lock layer" : "Unlock layer");
         }
         IconState("", layer.props.locked, true);
         ImGui::SameLine();
@@ -209,8 +215,9 @@ void Workspace::RenderLayers() {
         const bool submitted = ImGui::InputText("##LayerName", m_LayerName.data(), m_LayerName.size(),
             ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
         if (submitted && m_LayerName[0] && layer && !layer->props.locked) {
-            layer->props.name = m_LayerName.data();
-            core::commands::Commit(*doc, "Rename layer");
+            auto props = layer->props;
+            props.name = m_LayerName.data();
+            core::commands::UpdateLayer(*doc, layer->id, props, "Rename layer");
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
@@ -247,39 +254,49 @@ void Workspace::RenderProperties() {
     ImGui::Separator();
     ImGui::BeginDisabled(props.locked || m_Canvas.Busy());
     const float width = std::max(70.0f, ImGui::GetContentRegionAvail().x - 94);
-    const auto slider = [&](const char* label, float& field, float min, float max, const char* action) {
+    const auto slider = [&](const char* label, float core::LayerProperties::* field, float min, float max, const char* action) {
         const auto before = props;
-        float displayed = field * 100.0f;
+        float displayed = props.*field * 100.0f;
         ImGui::SetNextItemWidth(width);
         const bool changed = ImGui::SliderFloat(label, &displayed, min, max, "%.0f%%", ImGuiSliderFlags_AlwaysClamp);
-        if (ImGui::IsItemActivated()) FinishProperty();
-        if (changed) field = displayed / 100.0f;
-        TrackProperty(*layer, before, action, changed);
+        auto proposed = before;
+        proposed.*field = displayed / 100.0f;
+        TrackProperty(*layer, before, action, proposed, changed);
     };
-    slider("Opacity", props.opacity, 0, 100, "Layer opacity");
+    slider("Opacity", &core::LayerProperties::opacity, 0, 100, "Layer opacity");
     if (layer->image) {
         ImGui::SetNextItemWidth(width);
         int blend = static_cast<int>(props.blend);
         if (ImGui::Combo("Blend", &blend, core::kBlendNames, IM_ARRAYSIZE(core::kBlendNames))) {
             FinishProperty();
-            props.blend = static_cast<core::BlendMode>(blend);
-            core::commands::Commit(*doc, "Layer blend mode");
+            auto proposed = props;
+            proposed.blend = static_cast<core::BlendMode>(blend);
+            core::commands::UpdateLayer(*doc, layer->id, proposed, "Layer blend mode");
         }
-        const auto offset = [&](const char* label, int& value) {
+        const auto offset = [&](const char* label, int core::LayerProperties::* field) {
             const auto before = props;
             ImGui::SetNextItemWidth(width);
-            int displayed = value;
+            int displayed = props.*field;
             const bool changed = ImGui::DragInt(label, &displayed, 1, -core::Document::MaxDimension,
                 core::Document::MaxDimension, "%d px", ImGuiSliderFlags_AlwaysClamp);
-            if (ImGui::IsItemActivated()) FinishProperty();
-            if (changed) value = displayed;
-            TrackProperty(*layer, before, label, changed);
+            auto proposed = before;
+            proposed.*field = displayed;
+            TrackProperty(*layer, before, label, proposed, changed);
         };
-        offset("Position X", props.x);
-        offset("Position Y", props.y);
+        offset("Position X", &core::LayerProperties::x);
+        offset("Position Y", &core::LayerProperties::y);
+    } else if (props.kind == core::LayerKind::Levels) {
+        slider("Black point", &core::LayerProperties::blackPoint, 0.0f, std::max(0.0f, (props.whitePoint - 0.002f) * 100.0f), "Levels black point");
+        slider("White point", &core::LayerProperties::whitePoint, std::min(100.0f, (props.blackPoint + 0.002f) * 100.0f), 100.0f, "Levels white point");
+        const auto before = props;
+        auto proposed = before;
+        ImGui::SetNextItemWidth(width);
+        const bool changed = ImGui::SliderFloat("Gamma", &proposed.gamma, 0.1f, 10.0f, "%.2f",
+            ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+        TrackProperty(*layer, before, "Levels gamma", proposed, changed);
     } else {
-        slider("Brightness", props.brightness, -100, 100, "Brightness");
-        slider("Contrast", props.contrast, -100, 100, "Contrast");
+        slider("Brightness", &core::LayerProperties::brightness, -100, 100, "Brightness");
+        slider("Contrast", &core::LayerProperties::contrast, -100, 100, "Contrast");
     }
     ImGui::EndDisabled();
     ImGui::PopID();

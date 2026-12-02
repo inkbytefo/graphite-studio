@@ -86,6 +86,43 @@ void TestHistory() {
     Check(history.Entries().size() == HistoryManager::StateLimit, "History state cap");
 }
 
+void TestBatch() {
+    auto doc = Document::Create("Batch", 16, 16, {100, 120, 140, 255});
+    auto& stack = doc->layers;
+    const auto original = stack.Capture();
+    Check(!commands::RunBatch(*doc, "Discard", [&] {
+        commands::SetSelection(*doc, {2, 3, 5, 6});
+        commands::AddLayer(*doc, LayerKind::Raster);
+        commands::AddMask(*doc);
+        Check(!doc->history.Undo(stack), "Undo inside transaction");
+        return false;
+    }), "Failed batch should report rollback");
+    Check(original.layers == stack.Capture().layers && doc->selection.Empty() &&
+        doc->history.Entries().size() == 1, "Rolled back layers, selection and history");
+    Check(commands::RunBatch(*doc, "Levels with mask", [&] {
+        if (!commands::AddLayer(*doc, LayerKind::Levels)) return false;
+        auto* layer = stack.Selected();
+        auto props = layer->props;
+        props.blackPoint = 0.2f;
+        props.whitePoint = 0.8f;
+        props.gamma = 1.25f;
+        return commands::UpdateLayer(*doc, layer->id, props, "Levels") && commands::AddMask(*doc);
+    }), "Commit batch");
+    Check(doc->history.Entries().size() == 2 && doc->history.Entries().back().name == "Levels with mask",
+        "Batch should create exactly one history entry");
+    Check(doc->history.Undo(stack) && stack.Count() == 1, "Undo batch");
+    Check(doc->history.Redo(stack) && stack.Count() == 2 && stack.Selected()->mask &&
+        stack.Selected()->props.gamma == 1.25f, "Redo batch");
+    Temp temp;
+    const auto path = temp.path / "levels.gsp";
+    std::string error;
+    Check(doc->Save(path, error, false), "Save v2");
+    Check(!doc->Save(path, error, false), "No-clobber save");
+    auto reopened = Document::Open(path, error);
+    Check(reopened && reopened->layers.Selected()->props == stack.Selected()->props &&
+        reopened->layers.Selected()->mask->Pixels() == stack.Selected()->mask->Pixels(), "Levels project round trip");
+}
+
 void TestProject() {
     Temp temp;
     auto doc = Document::Create("Katmanlı çalışma", 7, 3, {100, 150, 220, 255});
@@ -224,6 +261,7 @@ int main(int argc, char** argv) {
         if (argc > 1 && std::string_view(argv[1]) == "--gpu") return GpuTests();
         TestHistory();
         TestProject();
+        TestBatch();
         return 0;
     } catch (const std::exception& exception) {
         std::cerr << exception.what() << '\n';

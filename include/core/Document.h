@@ -15,7 +15,7 @@ public:
     static std::unique_ptr<Document> Create(std::string name, int width, int height,
                                             const std::array<unsigned char, 4>& color);
     static std::unique_ptr<Document> Open(const std::filesystem::path& path, std::string& error);
-    bool Save(const std::filesystem::path& path, std::string& error);
+    bool Save(const std::filesystem::path& path, std::string& error, bool replace = true);
 
     const std::string& Name() const { return m_Name; }
     const std::filesystem::path& Path() const { return m_Path; }

@@ -10,6 +10,7 @@ namespace core {
 
 struct Rect {
     int x = 0, y = 0, w = 0, h = 0;
+    bool operator==(const Rect&) const = default;
     bool Empty() const { return w <= 0 || h <= 0; }
 };
 
@@ -49,7 +50,8 @@ private:
 enum class BlendMode { Normal, Multiply, Screen, Overlay, SoftLight, Difference, Count };
 inline constexpr const char* kBlendNames[] = {"Normal", "Multiply", "Screen", "Overlay", "Soft Light", "Difference"};
 
-enum class LayerKind { Raster, BrightnessContrast };
+enum class LayerKind { Raster, BrightnessContrast, Levels };
+const char* LayerKindName(LayerKind kind);
 
 struct LayerProperties {
     std::string name;
@@ -60,6 +62,7 @@ struct LayerProperties {
     bool locked = false;
     int x = 0, y = 0;
     float brightness = 0.0f, contrast = 0.0f;
+    float blackPoint = 0.0f, whitePoint = 1.0f, gamma = 1.0f;
     bool operator==(const LayerProperties&) const = default;
 };
 

@@ -21,7 +21,7 @@ private:
     enum class Action {
         New, Open, Save, SaveAs, Export, Close, Quit,
         Undo, Redo, SelectAll, Deselect, ClearPixels,
-        RasterLayer, Adjustment, Duplicate, Delete, MergeDown, MergeVisible, Up, Down,
+        RasterLayer, Adjustment, Levels, Duplicate, Delete, MergeDown, MergeVisible, Up, Down,
         AddMask, InvertMask, RemoveMask,
         Fit, Actual, ZoomIn, ZoomOut, PixelGrid, Focus, ResetLayout, Palette
     };
@@ -83,7 +83,7 @@ private:
     void ContinueQuit();
     void FinishProperty(bool cancel = false);
     void TrackProperty(core::Layer& layer, const core::LayerProperties& before,
-                       const char* label, bool changed);
+                       const char* label, const core::LayerProperties& proposed, bool changed);
     void Report(std::string text, bool error = false);
 
     CanvasView m_Canvas;

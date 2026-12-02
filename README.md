@@ -6,10 +6,11 @@ C++20, Dear ImGui ve OpenGL 4.5 ile geliştirilen yerel, katmanlı görüntü d�
 - Fırça, silgi, damlalık, dikdörtgen seçim, katman taşıma, pan, zoom ve piksel ızgarası.
 - Raster katmanlar, görünürlük, kilit, opaklık, altı karışım modu, boyanabilir maskeler ve tahribatsız parlaklık/kontrast katmanı.
 - Belge başına katman geçmişi, katmanlı `.gsp` kayıt ve PNG/JPEG/BMP/TGA görüntü aktarımı.
+- Yerel ajan süreçleri için JSONL CLI ve MCP. Ortak katman, maske, fırça ve Levels düzenlemeleri.
 
 ## Başlangıç
 
-[Derleme ve kullanım](docs/getting_started.md) · [Editör mimarisi](docs/architecture.md) · [OpenGL kompozit](docs/gpu_subsystem.md) · [ArmorPaint 1.1 kaynak incelemesi](docs/armorpaint-1.1-editor-analysis.md)
+[Derleme ve kullanım](docs/getting_started.md) · [Editör mimarisi](docs/architecture.md) · [OpenGL kompozit](docs/gpu_subsystem.md) · [ArmorPaint 1.1 kaynak incelemesi](docs/armorpaint-1.1-editor-analysis.md) · [CLI ve MCP](docs/agent-editor.md) · [Görev listesi](docs/editor-task-list.md)
 
 ## Geçerli kapsam
 

@@ -16,6 +16,9 @@ public:
         LayerStackSnapshot stack;
     };
 
+    void Suspend() { m_Suspended = true; }
+    void Resume() { m_Suspended = false; }
+    bool Suspended() const { return m_Suspended; }
     void Commit(const LayerStack& stack, std::string name);
     bool Jump(int index, LayerStack& stack);
     bool Undo(LayerStack& stack) { return Jump(m_Current - 1, stack); }
@@ -28,11 +31,12 @@ public:
     std::size_t RetainedBytes() const { return m_RetainedBytes; }
 
 private:
-    void Trim();
+    static std::size_t Trim(std::vector<Entry>& entries);
     std::vector<Entry> m_Entries;
     std::uint64_t m_NextRevision = 1;
     int m_Current = -1;
     std::size_t m_RetainedBytes = 0;
+    bool m_Suspended = false;
 };
 
 } // namespace core

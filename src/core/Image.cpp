@@ -49,6 +49,16 @@ bool Image::LoadFromFile(const std::string& filepath) {
     return true;
 }
 
+std::vector<unsigned char> Image::EncodePng() const {
+    if (!IsLoaded()) return {};
+    int size = 0;
+    const auto release = [](unsigned char* data) { STBIW_FREE(data); };
+    std::unique_ptr<unsigned char, decltype(release)> bytes(
+        stbi_write_png_to_mem(m_Pixels.data(), m_Width * m_Channels, m_Width, m_Height, m_Channels, &size),
+        release);
+    return bytes && size > 0 ? std::vector<unsigned char>(bytes.get(), bytes.get() + size) : std::vector<unsigned char>{};
+}
+
 struct ImageOutput {
     FILE* file;
     bool ok = true;

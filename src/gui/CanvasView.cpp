@@ -107,13 +107,14 @@ void CanvasView::EndGesture(bool cancel) {
     if (!m_Document) return;
     auto& stack = m_Document->layers;
     if (m_Gesture == Gesture::Paint) m_Paint.End(cancel);
-    if (m_Gesture == Gesture::Marquee && cancel) m_Document->selection = m_SelectionBefore;
+    if (m_Gesture == Gesture::Marquee && cancel) core::commands::SetSelection(*m_Document, m_SelectionBefore);
     if (m_Gesture == Gesture::Move) {
         if (auto* layer = stack.Find(m_MoveLayer)) {
             if (cancel) {
-                layer->props.x = m_MoveX;
-                layer->props.y = m_MoveY;
-                stack.Touch();
+                auto props = layer->props;
+                props.x = m_MoveX;
+                props.y = m_MoveY;
+                core::commands::UpdateLayer(*m_Document, layer->id, props);
             } else {
                 core::commands::Commit(*m_Document, "Move layer");
             }
@@ -123,12 +124,9 @@ void CanvasView::EndGesture(bool cancel) {
 }
 
 void CanvasView::Sample(int x, int y) {
-    auto& stack = m_Document->layers;
-    const auto texture = m_Compositor.Render(stack);
-    if (!texture) return;
-    unsigned char pixel[4]{};
-    glGetTextureSubImage(texture, 0, x, y, 0, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, sizeof(pixel), pixel);
-    for (int i = 0; i < 3; ++i) m_Brush.color[i] = pixel[i] / 255.0f;
+    const auto pixel = m_Compositor.Sample(m_Document->layers, x, y);
+    if (!pixel) return;
+    for (int i = 0; i < 3; ++i) m_Brush.color[i] = (*pixel)[i] / 255.0f;
     m_Brush.color[3] = 1.0f;
 }
 
@@ -223,9 +221,10 @@ void CanvasView::HandleInput(bool hovered) {
             const int x = std::lround(std::clamp(m_MoveX + pixel.x - m_DragStart.x, -limit, limit));
             const int y = std::lround(std::clamp(m_MoveY + pixel.y - m_DragStart.y, -limit, limit));
             if (x != layer->props.x || y != layer->props.y) {
-                layer->props.x = x;
-                layer->props.y = y;
-                stack.Touch();
+                auto props = layer->props;
+                props.x = x;
+                props.y = y;
+                core::commands::UpdateLayer(*m_Document, layer->id, props);
             }
         }
     } else if (m_Gesture == Gesture::Marquee) {
@@ -233,8 +232,8 @@ void CanvasView::HandleInput(bool hovered) {
         const int y = int(std::floor(std::min(pixel.y, m_DragStart.y)));
         const int right = int(std::ceil(std::max(pixel.x, m_DragStart.x)));
         const int bottom = int(std::ceil(std::max(pixel.y, m_DragStart.y)));
-        m_Document->selection = core::Intersect({x, y, right - x, bottom - y}, {0, 0, stack.Width(), stack.Height()});
-        if (!down && !m_Dragged) m_Document->selection = {};
+        core::commands::SetSelection(*m_Document, {x, y, right - x, bottom - y});
+        if (!down && !m_Dragged) core::commands::SetSelection(*m_Document, {});
     }
     if (!down) EndGesture();
 }

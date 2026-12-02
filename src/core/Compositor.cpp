@@ -1,6 +1,7 @@
 #include "core/Compositor.h"
 #include "core/DocumentCommands.h"
 #include "core/Image.h"
+#include "core/StagedFile.h"
 #include <algorithm>
 #include <iostream>
 
@@ -21,10 +22,11 @@ layout(binding=1) uniform sampler2D content;
 layout(binding=2) uniform sampler2D maskImage;
 layout(location=0) uniform float opacity;
 layout(location=1) uniform int blendMode;
-layout(location=2) uniform bool adjustment;
+layout(location=2) uniform int layerKind;
 layout(location=3) uniform bool masked;
 layout(location=4) uniform ivec2 offset;
 layout(location=5) uniform vec2 tone;
+layout(location=6) uniform vec3 levels;
 out vec4 result;
 
 vec3 blend(vec3 dst, vec3 src) {
@@ -53,8 +55,10 @@ void main() {
         return;
     }
     float amount = opacity * (masked ? texelFetch(maskImage, local, 0).r : 1.0);
-    if (adjustment) {
-        vec3 revised = clamp((dst.rgb - 0.5) * exp2(tone.y * 2.0) + 0.5 + tone.x, 0.0, 1.0);
+    if (layerKind != 0) {
+        vec3 revised = layerKind == 2
+            ? pow(clamp((dst.rgb - levels.x) / (levels.y - levels.x), 0.0, 1.0), vec3(1.0 / levels.z))
+            : clamp((dst.rgb - 0.5) * exp2(tone.y * 2.0) + 0.5 + tone.x, 0.0, 1.0);
         result = dst.a > 0.0 ? vec4(mix(dst.rgb, revised, amount), dst.a) : dst;
         return;
     }
@@ -187,10 +191,11 @@ GLuint Compositor::Compose(const LayerStack& stack, int first, int last) {
         glBindTextureUnit(2, layer->mask ? layer->mask->Texture() : 0);
         glUniform1f(0, props.opacity);
         glUniform1i(1, static_cast<int>(props.blend));
-        glUniform1i(2, props.kind == LayerKind::BrightnessContrast);
+        glUniform1i(2, static_cast<int>(props.kind));
         glUniform1i(3, !!layer->mask);
         glUniform2i(4, props.x, props.y);
         glUniform2f(5, props.brightness, props.contrast);
+        glUniform3f(6, props.blackPoint, props.whitePoint, props.gamma);
         glDrawArrays(GL_TRIANGLES, 0, 3);
         front = 1 - front;
     }
@@ -207,31 +212,62 @@ GLuint Compositor::Render(const LayerStack& stack) {
     return m_Rendered;
 }
 
+namespace {
+class ReadbackState {
+public:
+    ReadbackState() {
+        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &buffer);
+        glGetIntegerv(GL_PACK_ROW_LENGTH, &rowLength);
+        glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
+        glGetIntegerv(GL_PACK_SKIP_PIXELS, &skipPixels);
+        glGetIntegerv(GL_PACK_SKIP_ROWS, &skipRows);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
+        glPixelStorei(GL_PACK_SKIP_ROWS, 0);
+    }
+    ~ReadbackState() {
+        glPixelStorei(GL_PACK_ROW_LENGTH, rowLength);
+        glPixelStorei(GL_PACK_ALIGNMENT, alignment);
+        glPixelStorei(GL_PACK_SKIP_PIXELS, skipPixels);
+        glPixelStorei(GL_PACK_SKIP_ROWS, skipRows);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
+    }
+private:
+    GLint buffer, rowLength, alignment, skipPixels, skipRows;
+};
+}
+
+std::optional<std::array<unsigned char, 4>> Compositor::Sample(const LayerStack& stack, int x, int y) {
+    if (x < 0 || y < 0 || x >= stack.Width() || y >= stack.Height()) return {};
+    const auto texture = Render(stack);
+    if (!texture) return {};
+    ReadbackState state;
+    std::array<unsigned char, 4> pixel{};
+    glGetTextureSubImage(texture, 0, x, y, 0, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel.size(), pixel.data());
+    return pixel;
+}
+
 Bytes Compositor::ReadPixels(const LayerStack& stack, int first, int last) {
     const GLuint texture = last < 0 ? Render(stack) : Compose(stack, first, last);
     if (last >= 0) Invalidate();
     if (!texture) return {};
     Bytes pixels(std::size_t(stack.Width()) * stack.Height() * 4);
-    GLint buffer = 0, rowLength = 0, alignment = 0;
-    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &buffer);
-    glGetIntegerv(GL_PACK_ROW_LENGTH, &rowLength);
-    glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
-    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-    glPixelStorei(GL_PACK_ROW_LENGTH, 0);
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    ReadbackState state;
     glGetTextureImage(texture, 0, GL_RGBA, GL_UNSIGNED_BYTE, static_cast<GLsizei>(pixels.size()), pixels.data());
-    glPixelStorei(GL_PACK_ALIGNMENT, alignment);
-    glPixelStorei(GL_PACK_ROW_LENGTH, rowLength);
-    glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
     return pixels;
 }
 
-bool Compositor::Export(const LayerStack& stack, const std::filesystem::path& path) {
+bool Compositor::Export(const LayerStack& stack, const std::filesystem::path& path, bool replace) {
     const auto pixels = ReadPixels(stack);
     if (pixels.empty()) return false;
     Image image(stack.Width(), stack.Height());
     std::copy(pixels.begin(), pixels.end(), image.GetPixels());
-    return image.SaveToFile(PathText(path));
+    StagedFile staging(path);
+    if (!image.SaveToFile(PathText(staging.Temporary()))) return false;
+    staging.Publish(replace);
+    return true;
 }
 
 bool Compositor::Merge(Document& document, bool visible) {

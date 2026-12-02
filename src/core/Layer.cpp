@@ -7,6 +7,15 @@ namespace {
 constexpr int TileSize = 64;
 }
 
+const char* LayerKindName(LayerKind kind) {
+    switch (kind) {
+    case LayerKind::Raster: return "Raster";
+    case LayerKind::BrightnessContrast: return "Brightness / Contrast";
+    case LayerKind::Levels: return "Levels";
+    }
+    return "Unknown";
+}
+
 Rect Intersect(Rect a, Rect b) {
     const int x = std::max(a.x, b.x);
     const int y = std::max(a.y, b.y);

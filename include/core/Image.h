@@ -16,6 +16,7 @@ public:
     bool LoadFromFile(const std::string& filepath);
     
     // Save to disk (detects format from extension: png, jpg, bmp, tga)
+    std::vector<unsigned char> EncodePng() const;
     bool SaveToFile(const std::string& filepath) const;
 
     // Create a blank image

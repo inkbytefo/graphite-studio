@@ -1,0 +1,126 @@
+#include "EditorHost.h"
+#include <iostream>
+#include <optional>
+
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
+
+namespace {
+using agent::Json;
+using agent::EditorHost;
+using agent::Result;
+
+void Send(const Json& message) {
+    std::cout << message.dump(-1, ' ', false, Json::error_handler_t::replace) << '\n' << std::flush;
+}
+
+Json RpcError(Json id, int code, const std::string& message) {
+    return {{"jsonrpc", "2.0"}, {"id", std::move(id)}, {"error", {{"code", code}, {"message", message}}}};
+}
+
+Json ToolOutput(Result result) {
+    Json content = Json::array({{{"type", "text"}, {"text", result.data.dump(-1, ' ', false, Json::error_handler_t::replace)}}});
+    if (!result.png.empty())
+        content.push_back({{"type", "image"}, {"data", agent::Base64(result.png)}, {"mimeType", "image/png"}});
+    return {{"content", std::move(content)}, {"structuredContent", std::move(result.data)}, {"isError", false}};
+}
+
+std::optional<Json> Mcp(EditorHost& host, const Json& request, bool& initialized) {
+    if (!request.is_object()) return RpcError(nullptr, -32600, "Invalid request");
+    const auto id = request.value("id", Json(nullptr));
+    if (request.value("jsonrpc", "") != "2.0" || !request.contains("method") || !request["method"].is_string() ||
+        (request.contains("id") && !(id.is_string() || id.is_number_integer())))
+        return RpcError(nullptr, -32600, "Invalid request");
+    const auto method = request["method"].get<std::string>();
+    if (!request.contains("id")) return std::nullopt;
+    Json result;
+    const auto params = request.value("params", Json::object());
+    if (!params.is_object()) return RpcError(id, -32602, "Parameters must be an object");
+    if (method == "initialize") {
+        const auto version = params.value("protocolVersion", "");
+        if (version.empty()) return RpcError(id, -32602, "Protocol version is required");
+        initialized = true;
+        result = {{"protocolVersion", version == "2025-06-18" ? version : "2025-11-25"},
+                  {"serverInfo", {{"name", "graphite-studio"}, {"version", "0.1.0"}}},
+                  {"capabilities", {{"tools", {{"listChanged", false}}}}}};
+    } else if (method == "ping") {
+        result = Json::object();
+    } else if (!initialized) {
+        return RpcError(id, -32002, "Initialize the connection first");
+    } else if (method == "tools/list") {
+        result = {{"tools", EditorHost::Tools()}};
+    } else if (method == "tools/call") {
+        if (!params.contains("name") || !params["name"].is_string())
+            return RpcError(id, -32602, "Tool name is required");
+        try {
+            result = ToolOutput(host.Call(params["name"].get<std::string>(), params.value("arguments", Json::object())));
+        } catch (const std::exception& error) {
+            result = {{"content", Json::array({{{"type", "text"}, {"text", error.what()}}})}, {"isError", true}};
+        }
+    } else {
+        return RpcError(id, -32601, "Unknown method");
+    }
+    return Json{{"jsonrpc", "2.0"}, {"id", id}, {"result", std::move(result)}};
+}
+
+Json Cli(EditorHost& host, const Json& request) {
+    const auto result = request.at("tool") == "list_tools"
+        ? Result{{{"tools", EditorHost::Tools()}}, {}}
+        : host.Call(request.at("tool").get<std::string>(), request.value("arguments", Json::object()));
+    auto data = result.data;
+    if (!result.png.empty()) data["image_base64"] = agent::Base64(result.png);
+    return {{"ok", true}, {"result", std::move(data)}};
+}
+
+int Run(std::string_view mode, const std::filesystem::path& workspace) {
+    if (mode != "--jsonl" && mode != "--mcp") {
+        std::cerr << "Usage: graphite-agent --jsonl|--mcp WORKSPACE\n";
+        return 2;
+    }
+#ifdef _WIN32
+    _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
+    const bool mcp = mode == "--mcp";
+    bool initialized = false;
+    EditorHost host(workspace);
+    std::string line;
+    while (std::getline(std::cin, line)) {
+        Json request;
+        try {
+            if (line.size() > 1024 * 1024) throw std::runtime_error("Request exceeds 1 MiB.");
+            request = Json::parse(line);
+            if (mcp) {
+                if (auto response = Mcp(host, request, initialized)) Send(*response);
+            } else {
+                Send(Cli(host, request));
+            }
+        } catch (const Json::parse_error&) {
+            if (mcp) Send(RpcError(nullptr, -32700, "Parse error"));
+            else Send({{"ok", false}, {"error", "Invalid JSON request."}});
+        } catch (const std::exception& error) {
+            if (!mcp) Send({{"ok", false}, {"error", error.what()}});
+            else if (!request.is_object() || request.contains("id"))
+                Send(RpcError(request.is_object() ? request.value("id", Json(nullptr)) : Json(nullptr), -32602, error.what()));
+        }
+    }
+    return 0;
+}
+}
+
+#ifdef _WIN32
+int wmain(int argc, wchar_t** argv) {
+#else
+int main(int argc, char** argv) {
+#endif
+    try {
+        if (argc == 3) return Run(core::PathText(std::filesystem::path(argv[1])), argv[2]);
+        std::cerr << "Usage: graphite-agent --jsonl|--mcp WORKSPACE\n";
+        return 2;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}
