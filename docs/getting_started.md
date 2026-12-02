@@ -13,6 +13,8 @@ ctest --test-dir build -C Release --output-on-failure
 
 Linux’ta `./build/GraphiteStudio` ile çalıştırın. Visual Studio jeneratörü kullanıldığında uygulama `build/Release/GraphiteStudio.exe` yoluna çıkar. Windows kaynak dosyaları UTF-8 olarak derlenir. GPU testi çalışan bir OpenGL 4.5 bağlamı gerektirir.
 
+Açılış ekranı kısa süre görünür. Doğrudan editöre geçmek için Esc tuşuna basın.
+
 ## Düzenleme
 
 | İşlem | Kısayol veya yüzey |
@@ -41,3 +43,5 @@ Katmanlar listesinde piksel veya maske minyatürüne tıklayarak fırça hedefin
 **Workspace → Icon library** bütün ikonları gösterir. Soluk çizilenler yol haritasındaki araçlara aittir. Araç şeridindeki renk düğmeleri ön ve arka rengi değiştirir veya varsayılan renklere döner. **Workspace → Window** pencere işlemlerine erişim sağlar.
 
 İkon ve logo kaynakları `resources` altında SVG olarak bulunur. Kaynakları düzenledikten sonra Inkscape kurulu bir ortamda `python3 tools/render_brand_assets.py` ile PNG çıktılarını yenileyin. CMake hazır PNG dosyalarını uygulamaya gömer ve normal derleme sırasında Inkscape gerekmez.
+
+Açılış illüstrasyonu `resources/startup-study.jpg` dosyasından gömülür. Uygulama açılışta görseli yerel kaynaktan okur.

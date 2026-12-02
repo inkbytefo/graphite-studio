@@ -71,7 +71,8 @@ add_custom_command(
     OUTPUT "${brand_header}"
     COMMAND "${CMAKE_COMMAND}" "-DASSETS=${CMAKE_CURRENT_SOURCE_DIR}/resources"
         "-DOUTPUT=${brand_header}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBrandAssets.cmake"
-    DEPENDS resources/icons-atlas.png resources/graphite_logo.png resources/logo2.png cmake/EmbedBrandAssets.cmake
+    DEPENDS resources/icons-atlas.png resources/graphite_logo.png resources/logo2.png
+        resources/startup-study.jpg cmake/EmbedBrandAssets.cmake
     VERBATIM)
 
 add_executable(GraphiteStudio

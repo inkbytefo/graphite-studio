@@ -13,6 +13,8 @@
 namespace core {
 namespace {
 
+constexpr double SplashSeconds = 1.35;
+
 std::filesystem::path SettingsDirectory() {
 #ifdef _WIN32
     if (const auto* path = _wgetenv(L"APPDATA")) return std::filesystem::path(path) / "Graphite Studio";
@@ -36,6 +38,7 @@ Application::Application() = default;
 
 Application::~Application() {
     if (m_Window) glfwMakeContextCurrent(m_Window);
+    m_Startup.reset();
     m_Workspace.reset();
     if (m_Renderer) ImGui_ImplOpenGL3_Shutdown();
     if (m_Platform) ImGui_ImplGlfw_Shutdown();
@@ -50,6 +53,7 @@ bool Application::Init() {
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 5);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     m_Window = glfwCreateWindow(1440, 900, "Graphite Studio", nullptr, nullptr);
     if (!m_Window) {
         std::cerr << "Graphite Studio requires an OpenGL 4.5 core context.\n";
@@ -89,6 +93,15 @@ bool Application::Init() {
     if (!(m_Platform = ImGui_ImplGlfw_InitForOpenGL(m_Window, true))) return false;
     if (!(m_Renderer = ImGui_ImplOpenGL3_Init("#version 450"))) return false;
 
+    m_Startup = std::make_unique<gui::StartupScreen>();
+    if (!m_Startup->Init()) m_Startup.reset();
+    glfwShowWindow(m_Window);
+    if (m_Startup) {
+        glfwPollEvents();
+        m_StartupBegan = glfwGetTime();
+        DrawStartup();
+    }
+
     m_Workspace = std::make_unique<gui::Workspace>();
     if (!m_Workspace->Init()) return false;
     if (!dir.empty()) m_Workspace->EnableRecovery(dir / "recovery");
@@ -116,7 +129,39 @@ bool Application::EnableAgent(const std::filesystem::path& path) {
     return false;
 }
 
+void Application::BeginFrame() {
+    ImGui_ImplOpenGL3_NewFrame();
+    ImGui_ImplGlfw_NewFrame();
+    ImGui::NewFrame();
+}
+
+void Application::PresentFrame() {
+    ImGui::Render();
+    int width = 0, height = 0;
+    glfwGetFramebufferSize(m_Window, &width, &height);
+    glViewport(0, 0, width, height);
+    glClearColor(0.08f, 0.079f, 0.074f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    glfwSwapBuffers(m_Window);
+}
+
+void Application::DrawStartup() {
+    BeginFrame();
+    m_Startup->Render(static_cast<float>((glfwGetTime() - m_StartupBegan) / SplashSeconds));
+    PresentFrame();
+}
+
 void Application::Run() {
+    while (m_Startup && glfwGetTime() - m_StartupBegan < SplashSeconds) {
+        glfwPollEvents();
+        if (glfwWindowShouldClose(m_Window)) return;
+        if (glfwGetKey(m_Window, GLFW_KEY_ESCAPE) == GLFW_PRESS) break;
+        DrawStartup();
+        glfwWaitEventsTimeout(1.0 / 60.0);
+    }
+    m_Startup.reset();
+
     while (!m_Workspace->WantsQuit()) {
         glfwPollEvents();
         if (glfwWindowShouldClose(m_Window)) {
@@ -126,20 +171,10 @@ void Application::Run() {
         if (glfwGetWindowAttrib(m_Window, GLFW_ICONIFIED)) {
             glfwWaitEventsTimeout(0.08);
         }
-        ImGui_ImplOpenGL3_NewFrame();
-        ImGui_ImplGlfw_NewFrame();
-        ImGui::NewFrame();
+        BeginFrame();
         m_Workspace->Tick();
         if (!m_Workspace->WantsQuit()) m_Workspace->Render(m_Window);
-        ImGui::Render();
-
-        int width = 0, height = 0;
-        glfwGetFramebufferSize(m_Window, &width, &height);
-        glViewport(0, 0, width, height);
-        glClearColor(0.08f, 0.079f, 0.074f, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT);
-        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-        glfwSwapBuffers(m_Window);
+        PresentFrame();
     }
 }
 

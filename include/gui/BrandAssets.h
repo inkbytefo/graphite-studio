@@ -27,4 +27,13 @@ private:
     core::GLTexture m_Atlas, m_Wordmark, m_AppMark;
 };
 
+class StartupScreen {
+public:
+    bool Init();
+    void Render(float progress) const;
+
+private:
+    core::GLTexture m_Study, m_Mark;
+};
+
 } // namespace gui
