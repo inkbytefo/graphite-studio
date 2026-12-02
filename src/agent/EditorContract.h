@@ -45,11 +45,13 @@ inline nlohmann::json EditorContract(bool live) {
         {"identifiers", {{"document_id", "session_scoped"}, {"layer_id", "document_scoped"},
             {"expected_revision", "required_for_mutation"}, {"proposal_id", "live_session_scoped"}}},
         {"operations_per_batch", 64},
+        {"output_jobs", {{"available", !live}, {"concurrent_limit", live ? 0 : 1},
+            {"starts_on_first_poll", true}, {"can_cancel_before_publication", true}}},
         {"mutation", {{"atomic_batch", true}, {"preview_mutates_document", false},
             {"requires_desktop_approval", live}}},
         {"errors", Json::array({"invalid_argument", "invalid_edit", "no_document", "revision_conflict",
             "unknown_tool", "unsupported_tool", "editor_busy", "proposal_pending", "proposal_not_found",
-            "nothing_to_undo", "unsaved_changes", "io_error", "render_error", "execution_error"})}
+            "nothing_to_undo", "unsaved_changes", "output_job_not_found", "io_error", "render_error", "execution_error"})}
     };
 }
 

@@ -3,20 +3,6 @@
 
 namespace gui {
 
-bool Workspace::TransferState::Checkpoint(core::TransferProgress event) {
-    if (event.publishing) {
-        auto expected = TransferPhase::Working;
-        if (!phase.compare_exchange_strong(expected, TransferPhase::Publishing)) return false;
-    } else if (phase.load() != TransferPhase::Working) return false;
-    percent.store(event.percent);
-    return true;
-}
-
-void Workspace::TransferState::Cancel() {
-    auto expected = TransferPhase::Working;
-    phase.compare_exchange_strong(expected, TransferPhase::Cancelling);
-}
-
 bool Workspace::StartFileTransfer(PathMode mode, std::uint64_t tabId, const std::filesystem::path& path, bool replace) {
     if (m_Transfer) {
         Report("A save or export is already in progress.", true);

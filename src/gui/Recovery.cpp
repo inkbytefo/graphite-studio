@@ -45,6 +45,7 @@ void Workspace::ScanRecovery() {
 }
 
 void Workspace::RemoveCheckpoint(Tab& tab) {
+    if (m_RecoveryWrite && m_RecoveryWrite->tab == tab.id) m_RecoveryWrite->writer->Cancel();
     if (tab.checkpoint.empty()) return;
     std::error_code error;
     fs::remove(tab.checkpoint, error);
@@ -53,6 +54,18 @@ void Workspace::RemoveCheckpoint(Tab& tab) {
 }
 
 void Workspace::TickRecovery() {
+    if (m_RecoveryWrite) {
+        auto& work = *m_RecoveryWrite;
+        auto* tab = FindTab(work.tab);
+        std::string error;
+        const bool stillNeeded = tab && tab->document->Dirty() && tab->checkpoint == work.checkpoint;
+        using enum core::RecoveryWrite::Result;
+        const auto result = work.writer->Poll(stillNeeded, error);
+        if (result == Pending) return;
+        if (result == Published && tab) tab->savedCheckpoint = work.revision;
+        if (result == Failed) Report("Recovery snapshot failed. " + error, true);
+        m_RecoveryWrite.reset();
+    }
     if (m_RecoveryDirectory.empty() || m_QuitRequested || m_Transfer) return;
     if (!m_RecoveryJob.empty()) {
         const auto path = std::exchange(m_RecoveryJob, {});
@@ -77,9 +90,14 @@ void Workspace::TickRecovery() {
         if (tab.checkpoint.empty()) {
             tab.checkpoint = m_RecoveryDirectory / (core::PathFromText(FileLabel(doc.Name()) + "-" + m_RecoveryPrefix + std::to_string(tab.id) + ".gsp"));
         }
-        std::string error;
-        if (doc.SaveCopy(tab.checkpoint, error)) tab.savedCheckpoint = doc.history.CurrentRevision();
-        else Report("Recovery snapshot failed. " + error, true);
+        try {
+            auto snapshot = doc.CaptureSaveSnapshot();
+            const auto revision = snapshot.revision;
+            m_RecoveryWrite.emplace(RecoveryWork{std::make_unique<core::RecoveryWrite>(tab.checkpoint,
+                std::move(snapshot)), tab.checkpoint, tab.id, revision});
+        } catch (const std::exception& error) {
+            Report("Recovery snapshot failed. " + std::string(error.what()), true);
+        }
         break;
     }
 }

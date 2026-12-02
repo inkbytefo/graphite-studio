@@ -29,4 +29,10 @@ Masaüstünde aynı anda tek dosya işi çalışır. Kayıt, belge ve geçmişe 
 
 `editor-core` tek ve artık kenar karoları olan RGBA ve maskeyi tekrar açar, kayıt sırasında ve yayından hemen önce iptali dener, eski dosyayı/staging temizliğini ve yeni revizyonun kirli kalmasını doğrular. Linux masaüstünde kısayollar ile yeni GSP kaydı ve 1024 × 768 PNG çıktısı ayrıca sınandı.
 
-**Açık:** A08 temiz Windows/RTX 3060 temel ölçümleri, donanıma bağlı 4K/8K gecikme ve VRAM karşılaştırması, JSONL/MCP'de eşzamanlı ilerleme/iptal protokolü ve otomatik kurtarmanın arka plana alınması. PBO çıkışı geçici GPU bütçesine tabidir; çok büyük veya çok iç içe belge bu sınırda görünür biçimde hata verebilir.
+## Kurtarma ve ajan dosya işlemleri
+
+Otomatik kurtarma değişmez belge karolarını arka planda seri hale getirir. Bitmiş geçici kayıt, yalnızca kaynak sekme halen açık ve kirliyse görünür kontrol noktasına atomik olarak çevrilir. Kaydetme veya kapatma bekleyen kaydı atar. Ani kapanma bitmiş önceki kontrol noktasını korur; henüz yayımlanmamış iş bir kurtarma kopyası olarak görünmez.
+
+Bağımsız JSONL/MCP oturumları [dosya işi başlatma, durum ve iptal araçlarını](agent-editor.md#arka-planda-dosya-işleri) sunar. İş beklerken başlangıç revizyonu korunur. Eşzamanlı eski komutlar korunur ve canlı masaüstü ajanına yeni yazma yetkisi açılmaz.
+
+**Ertelendi:** A08 temiz Windows/RTX 3060 temel ölçümleri ve donanımda 4K/8K gecikme/VRAM karşılaştırması. PBO çıkışı geçici GPU bütçesine tabidir; çok büyük veya çok iç içe belge bu sınırda görünür biçimde hata verebilir.

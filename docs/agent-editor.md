@@ -111,3 +111,13 @@ Hue / Saturation veya değiştirilmiş ayrı kanal eğrileri GSP v8 gerektirir; 
 | Geri al ve yinele | Düzenleme menüsü ve kısayollar | `undo_document`, `redo_document` | Masaüstü geçmişi |
 
 Planlanan komut kapsamı, ortak GUI ve ajan kabul ölçütleri ile erişilebilirlik çalışmaları [görev listesinde](editor-task-list.md#teslim-ve-ajan-kabul-ölçütleri) yer alır.
+
+## Arka planda dosya işleri
+
+Bağımsız JSONL ve MCP oturumlarında `start_output_job`, `output_job_status` ve `cancel_output_job` desteklenir:
+
+1. `start_output_job` için `kind` (`save` veya `export`), çalışma alanına göre `path`, `document_id` ve `expected_revision` ver. Mevcut dosya için açıkça `overwrite: true` gerekir. Çağrı o revizyonun verisini yakalar ve `queued` ile `job_id` döner. Export için GPU okuma emri bu noktada verilse de henüz dosya yazılmaz.
+2. `output_job_status` ile aynı `job_id`'yi sorgula. İlk sorgu işçiyi çalıştırmaya izin verir; sonraki sorgular sonucu ilerletir ve `progress_percent` ile durumu verir. GPU okuması için sorgulamaya devam et. Terminal durumlar `completed`, `cancelled` ve `failed`'dir. `failed` sonucunda `error_code` ve mesaj bulunur.
+3. Aktif iş yayın aşamasına ulaşmadan `cancel_output_job` ile iptal edilebilir. İşçi/GL okuması sürüyorsa `cancelling` dönebilir; terminal durum için sorgulamaya devam et. `publishing` aşamasındaki atomik dosya değişimi artık geri alınamaz. Yeni yol seçilirken yoksa, daha sonra oluşan dosya açık izin olmadan üzerine yazılmaz.
+
+Aynı anda tek iş etkin olabilir; son işin sonucu bir sonraki iş başlayana kadar tutulur. Kayıt eski revizyonu yazdıysa yeni düzenlemeler kaydedilmiş sayılmaz. Bağlantı kapanırsa yayıma başlamamış bir iş iptal edilir. `save_document` ve `export_image` eşzamanlı kalır ve etkin bir iş yokken önceki sözleşmeyi korur. Canlı masaüstü ajanı bu araçlara erişemez; masaüstü onayı sözleşmesi değişmez.

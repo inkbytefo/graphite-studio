@@ -10,6 +10,7 @@ endif()
 
 include(FetchContent)
 include(CTest)
+find_package(Threads REQUIRED)
 
 FetchContent_Declare(glad
     GIT_REPOSITORY https://github.com/Dav1dde/glad.git
@@ -49,6 +50,7 @@ target_compile_definitions(graphite_imgui PRIVATE GLFW_INCLUDE_NONE)
 
 add_library(graphite_core STATIC
     src/core/StagedFile.cpp
+    src/core/RecoveryWrite.cpp
     src/core/Image.cpp
     src/core/Layer.cpp
     src/core/LayerStack.cpp
@@ -63,7 +65,7 @@ add_library(graphite_core STATIC
     src/core/GLWrappers.cpp
     src/platform/FileDialogs.cpp)
 target_include_directories(graphite_core PUBLIC include PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(graphite_core PUBLIC glad_gl_core)
+target_link_libraries(graphite_core PUBLIC glad_gl_core PRIVATE Threads::Threads)
 if(WIN32)
     target_link_libraries(graphite_core PRIVATE comdlg32)
 endif()
@@ -100,7 +102,6 @@ add_executable(GraphiteStudio
     src/gui/FileTransfers.cpp
     src/gui/Recovery.cpp)
 target_include_directories(GraphiteStudio PRIVATE resources "${CMAKE_CURRENT_BINARY_DIR}")
-find_package(Threads REQUIRED)
 target_link_libraries(GraphiteStudio PRIVATE graphite_core graphite_imgui Threads::Threads)
 if(WIN32)
     target_link_libraries(GraphiteStudio PRIVATE comctl32)
@@ -124,8 +125,8 @@ if(GRAPHITE_BUILD_AGENT)
         GIT_TAG v3.12.0
         GIT_SHALLOW ON)
     FetchContent_MakeAvailable(nlohmann_json)
-    add_library(graphite_agent_core STATIC src/agent/EditorHost.cpp src/agent/Graphics.cpp src/agent/LiveTransport.cpp src/agent/LiveSession.cpp)
-    target_link_libraries(graphite_agent_core PUBLIC graphite_core glfw nlohmann_json::nlohmann_json)
+    add_library(graphite_agent_core STATIC src/agent/OutputJobs.cpp src/agent/EditorHost.cpp src/agent/Graphics.cpp src/agent/LiveTransport.cpp src/agent/LiveSession.cpp)
+    target_link_libraries(graphite_agent_core PUBLIC graphite_core glfw nlohmann_json::nlohmann_json PRIVATE Threads::Threads)
     add_executable(graphite-agent src/agent/Main.cpp)
     target_link_libraries(graphite-agent PRIVATE graphite_agent_core)
     target_sources(GraphiteStudio PRIVATE src/gui/AgentReview.cpp)
@@ -157,6 +158,10 @@ if(BUILD_TESTING)
     if(NOT GRAPHITE_REQUIRE_OPENGL_TESTS)
         set_tests_properties(editor-opengl PROPERTIES SKIP_RETURN_CODE 77)
     endif()
+    add_executable(graphite_recovery_worker_tests tests/RecoveryWorkerTests.cpp)
+    target_link_libraries(graphite_recovery_worker_tests PRIVATE graphite_core Threads::Threads)
+    add_test(NAME recovery-worker COMMAND graphite_recovery_worker_tests)
+    set_tests_properties(recovery-worker PROPERTIES TIMEOUT 20)
     add_executable(graphite_project_integrity tests/ProjectIntegrity.cpp)
     target_link_libraries(graphite_project_integrity PRIVATE graphite_core)
     if(MINGW)
@@ -171,6 +176,14 @@ if(BUILD_TESTING)
         target_compile_definitions(graphite_tests PRIVATE GRAPHITE_LIVE_AGENT)
         add_test(NAME agent-protocol COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/AgentTests.py $<TARGET_FILE:graphite-agent>)
+        add_test(NAME agent-output-jobs COMMAND Python3::Interpreter
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/OutputJobTests.py $<TARGET_FILE:graphite-agent>)
+        set_tests_properties(agent-output-jobs PROPERTIES TIMEOUT 30)
+        if(GRAPHITE_REQUIRE_OPENGL_TESTS)
+            add_test(NAME agent-output-jobs-opengl COMMAND Python3::Interpreter
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/OutputJobTests.py $<TARGET_FILE:graphite-agent> --gpu)
+            set_tests_properties(agent-output-jobs-opengl PROPERTIES TIMEOUT 30)
+        endif()
         add_test(NAME agent-contract COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/ContractTests.py $<TARGET_FILE:graphite-agent>)
     endif()

@@ -513,6 +513,25 @@ Result EditorHost::Preview(const Json& args) {
         {"height", preview.GetHeight()}, {"mime_type", "image/png"}}, std::move(png)};
 }
 
+Result EditorHost::DescribeOutputJob(OutputJobs::Job& job) {
+    const auto& request = job.request;
+    const bool save = request.kind == OutputKind::Save;
+    const bool sameDocument = m_Document && m_Id == request.document;
+    if (save && sameDocument && !job.saveRecorded && job.status == OutputStatus::Completed) {
+        m_Document->RecordSnapshotSave(request.path, job.saveRevision);
+        job.saveRecorded = true;
+    }
+    Json result{{"job_id", job.id}, {"kind", save ? "save" : "export"}, {"status", job.StateName()},
+        {"progress_percent", job.progress->percent.load()}, {"document_id", request.document},
+        {"source_revision", request.revision}, {"path", core::PathText(request.path.lexically_relative(m_Workspace))}};
+    if (sameDocument) result["dirty"] = m_Document->Dirty();
+    if (!job.error.empty()) {
+        result["error"] = job.error;
+        result["error_code"] = job.errorCode;
+    }
+    return {std::move(result), {}};
+}
+
 Result EditorHost::Call(const std::string& tool, const Json& args) {
     Require(args.is_object(), "Tool arguments must be an object.");
     if (tool == "get_editor_contract") {
@@ -520,12 +539,33 @@ Result EditorHost::Call(const std::string& tool, const Json& args) {
         return {EditorContract(m_LiveDocument != nullptr), {}};
     }
     const bool review = tool == "preview_edit" || tool == "edit_document";
+    const bool outputJob = tool == "start_output_job" || tool == "output_job_status" || tool == "cancel_output_job";
     if (m_LiveDocument)
         Require(IsInspectionTool(tool) || review, "Tool is unavailable in a live document.", "unsupported_tool");
-    else if (!IsInspectionTool(tool) && !review &&
+    else if (!IsInspectionTool(tool) && !review && !outputJob &&
         tool != "open_document" && tool != "new_document" && tool != "close_document" &&
         tool != "undo_document" && tool != "redo_document" && tool != "save_document" && tool != "export_image")
         throw ProtocolError("unknown_tool", "Unknown tool: " + tool);
+    if (outputJob) {
+        if (tool == "start_output_job") {
+            Fields(args, {"kind", "path", "overwrite", "document_id", "expected_revision"});
+            auto& doc = RequireRevision(args);
+            Require(!m_OutputJobs.Active(), "An output job is already active. Poll or cancel it first.", "editor_busy");
+            const auto kind = String(Field(args, "kind"), 16);
+            Require(kind == "save" || kind == "export", "Output job kind must be save or export.");
+            const auto path = Resolve(args, false);
+            const bool overwrite = args.value("overwrite", false);
+            CheckWritable(path, overwrite);
+            const bool save = kind == "save";
+            return DescribeOutputJob(m_OutputJobs.Start({save ? OutputKind::Save : OutputKind::Export, m_Workspace,
+                path, m_Id, m_Revision, overwrite}, doc, save ? nullptr : &Compositor()));
+        }
+        Fields(args, {"job_id"});
+        const auto id = Id(args, "job_id");
+        auto* compositor = m_OutputJobs.NeedsGpu(id) ? &Compositor() : nullptr;
+        return DescribeOutputJob(tool == "output_job_status" ? m_OutputJobs.Poll(id, compositor) :
+            m_OutputJobs.Cancel(id, compositor));
+    }
     if (tool == "inspect_document") {
         Fields(args, {});
         return {Describe(), {}};
@@ -606,6 +646,7 @@ Result EditorHost::Call(const std::string& tool, const Json& args) {
         return {Describe(), {}};
     }
     if (tool == "save_document" || tool == "export_image") {
+        Require(!m_OutputJobs.Active(), "An output job is already active. Poll or cancel it first.", "editor_busy");
         Fields(args, {"document_id", "expected_revision", "path", "overwrite"});
         const auto path = Resolve(args, false);
         const bool overwrite = args.value("overwrite", false);
@@ -643,6 +684,9 @@ Json EditorHost::Tools() {
     Json output = revision;
     output["path"] = text;
     output["overwrite"] = boolean;
+    Json asyncOutput = output;
+    asyncOutput["kind"] = {{"type", "string"}, {"enum", {"save", "export"}}};
+    const Json job{{"job_id", positive}};
     Json close = revision;
     close["discard"] = boolean;
     const Json array = {{"type", "array"}, {"minItems", 4}, {"maxItems", 4}};
@@ -752,6 +796,10 @@ Json EditorHost::Tools() {
             {"document_id", "expected_revision", "path"}),
         Tool("export_image", "Export the composite as PNG, JPEG, BMP or TGA. Existing output requires overwrite=true.", output,
             {"document_id", "expected_revision", "path"}),
+        Tool("start_output_job", "Capture a revision for an asynchronous save or export; poll to start writing.", asyncOutput,
+            {"kind", "document_id", "expected_revision", "path"}),
+        Tool("output_job_status", "Advance and inspect the retained standalone output job.", job, {"job_id"}),
+        Tool("cancel_output_job", "Cancel the retained standalone output job before publication.", job, {"job_id"}),
         Tool("close_document", "Close the current document. Pass discard=true to discard unsaved edits.", close, revisionKeys)
     });
 }

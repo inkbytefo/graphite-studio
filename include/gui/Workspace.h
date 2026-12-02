@@ -1,6 +1,7 @@
 #pragma once
 #include <set>
 
+#include "core/RecoveryWrite.h"
 #include "gui/CanvasView.h"
 #include "gui/TabletInput.h"
 #include "gui/Accessibility.h"
@@ -50,13 +51,8 @@ private:
     };
     enum class Group { File, Edit, Select, Layer, View, Workspace };
     enum class PathMode { Open, Save, Export };
-    enum class TransferPhase { Working, Cancelling, Publishing };
-    struct TransferState {
-        std::atomic<TransferPhase> phase{TransferPhase::Working};
-        std::atomic<int> percent{0};
-        bool Checkpoint(core::TransferProgress event);
-        void Cancel();
-    };
+    using TransferPhase = core::TransferPhase;
+    using TransferState = core::BackgroundTransfer;
     struct PathJob {
         PathMode mode;
         std::uint64_t tab;
@@ -174,6 +170,12 @@ private:
     int m_AppliedAccessibilityScale = 0;
     std::size_t m_PanelFocusIndex = 0;
     std::optional<std::size_t> m_PendingPanelFocus;
+    struct RecoveryWork {
+        std::unique_ptr<core::RecoveryWrite> writer;
+        std::filesystem::path checkpoint;
+        std::uint64_t tab, revision;
+    };
+    std::optional<RecoveryWork> m_RecoveryWrite;
     struct RecoveryFile {
         std::filesystem::path path;
         std::filesystem::file_time_type date;

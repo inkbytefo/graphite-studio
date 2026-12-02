@@ -1,5 +1,6 @@
 #pragma once
 #include "Graphics.h"
+#include "OutputJobs.h"
 #include <nlohmann/json.hpp>
 
 namespace agent {
@@ -26,6 +27,7 @@ private:
     bool Edit(core::Document& doc, const Json& edit);
     std::filesystem::path Resolve(const Json& args, bool input) const;
     Result Preview(const Json& args);
+    Result DescribeOutputJob(OutputJobs::Job& job);
     void Replace(std::unique_ptr<core::Document> document);
 
     Graphics m_Graphics;
@@ -35,6 +37,7 @@ private:
     core::Compositor* m_LiveCompositor = nullptr;
     std::uint64_t m_Id = 0;
     std::uint64_t m_Revision = 0;
+    OutputJobs m_OutputJobs;
 };
 
 std::string Base64(const core::Bytes& bytes);
