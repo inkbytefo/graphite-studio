@@ -1,0 +1,74 @@
+name: Graphite CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: graphite-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux · Release · Mesa OpenGL 4.5
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      GALLIUM_DRIVER: llvmpipe
+    steps:
+      - name: Check out source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12'
+      - name: Install build and virtual display dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dri mesa-utils xvfb xauth
+          python -m pip install --requirement ci/requirements.txt
+      - name: Configure and build
+        run: |
+          python_path="$(command -v python)"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGLFW_BUILD_WAYLAND=OFF \
+            -DBUILD_TESTING=ON -DGRAPHITE_BUILD_AGENT=ON -DGRAPHITE_REQUIRE_OPENGL_TESTS=ON \
+            "-DPython_EXECUTABLE=$python_path" "-DPython3_EXECUTABLE=$python_path"
+          cmake --build build --parallel 2
+      - name: Run required core, integrity, OpenGL and protocol tests
+        run: |
+          xvfb-run -a -s '-screen 0 1280x800x24 +extension GLX' bash -ec '
+            glxinfo -B
+            ctest --test-dir build --output-on-failure --no-tests=error
+          '
+
+  windows:
+    name: Windows · Release · MSVC x64
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - name: Check out source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12'
+      - name: Install build dependencies
+        run: python -m pip install --requirement ci/requirements.txt
+      - name: Configure and build
+        shell: pwsh
+        run: |
+          $pythonPath = (Get-Command python).Source
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DBUILD_TESTING=ON -DGRAPHITE_BUILD_AGENT=ON "-DPython_EXECUTABLE=$pythonPath" "-DPython3_EXECUTABLE=$pythonPath"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build --config Release --parallel 2
+      - name: Run required portable tests
+        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error -E '^editor-opengl$'
