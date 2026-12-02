@@ -19,9 +19,7 @@
 #include <GLFW/glfw3native.h>
 #include <commctrl.h>
 #elif defined(GRAPHITE_TABLET_X11)
-#include <X11/Xlib.h>
-#include <X11/extensions/XInput2.h>
-#include <unordered_map>
+#include "X11TabletState.h"
 #endif
 
 namespace gui {
@@ -87,46 +85,25 @@ struct TabletInput::State {
         return DefSubclassProc(hwnd, message, arg, data);
     }
 #elif defined(GRAPHITE_TABLET_X11)
-    struct Axis { int number; double min, max; };
     Display* display = nullptr;
     GLFWwindow* window = nullptr;
     int opcode = 0;
     bool listening = false;
     Atom pressure = 0, alternate = 0;
-    std::unordered_map<int, Axis> axes;
     Clock::time_point refreshed{};
-    int contactDevice = -1;
-    int hoverDevice = -1;
-    std::optional<float> hoverForce;
-    Clock::time_point hoverSampled{};
+    detail::X11TabletState adapter;
 
     ~State() { if (display) XCloseDisplay(display); }
 
     void Refresh() {
         int count = 0;
         if (auto* devices = XIQueryDevice(display, XIAllDevices, &count)) {
-            axes.clear();
-            for (int i = 0; i < count; ++i) {
-                const auto& device = devices[i];
-                if (!device.enabled || (device.use != XISlavePointer && device.use != XIFloatingSlave)) continue;
-                const XIValuatorClassInfo* axis = nullptr;
-                bool touch = false;
-                for (int j = 0; j < device.num_classes; ++j) {
-                    const auto* kind = device.classes[j];
-                    touch |= kind->type == XITouchClass;
-                    if (kind->type != XIValuatorClass) continue;
-                    const auto* value = reinterpret_cast<const XIValuatorClassInfo*>(kind);
-                    if (value->label && (value->label == pressure || value->label == alternate) &&
-                        value->mode == XIModeAbsolute && value->max > value->min)
-                        axis = value;
-                }
-                if (!touch && axis)
-                    axes.emplace(device.deviceid, Axis{axis->number, axis->min, axis->max});
-            }
+            adapter.SetDevices(devices, count, pressure, alternate);
             XIFreeDeviceInfo(devices);
-            if (!axes.contains(contactDevice)) { contact = false; force.reset(); }
-            available = !axes.empty();
+        } else {
+            adapter.SetDevices(nullptr, 0, pressure, alternate);
         }
+        available = adapter.Available();
         refreshed = Clock::now();
     }
 
@@ -134,7 +111,7 @@ struct TabletInput::State {
         if (listening == enable) return;
         unsigned char mask[XIMaskLen(XI_LASTEVENT)]{};
         if (enable) {
-            // Raw root notifications are passive. Selecting XI_ButtonPress on the app
+            // Raw notifications are passive. Selecting XI_ButtonPress on the app
             // window would claim pointer input and starve GLFW of ordinary mouse clicks.
             XISetMask(mask, XI_RawMotion);
             XISetMask(mask, XI_RawButtonPress);
@@ -142,54 +119,14 @@ struct TabletInput::State {
         }
         XIEventMask events{XIAllDevices, sizeof(mask), mask};
         if (XISelectEvents(display, DefaultRootWindow(display), &events, 1) != Success) {
-            supported = available = false;
+            supported = available = listening = false;
+            adapter.SetListening(false);
             return;
         }
-        XSync(display, False);
+        // Drop events already queued under the previous focus state.
+        XSync(display, True);
         listening = enable;
-        force.reset(); hoverForce.reset();
-        contact = releasePending = false;
-    }
-
-    void Read(const XIRawEvent& event, float cursorX, float cursorY) {
-        const bool pressed = event.evtype == XI_RawButtonPress && event.detail == 1;
-        const bool released = event.evtype == XI_RawButtonRelease && event.detail == 1;
-        if (event.evtype != XI_RawMotion && !pressed && !released) return;
-        auto found = axes.find(event.deviceid);
-        if (found == axes.end()) found = axes.find(event.sourceid);
-        if (found == axes.end()) return;
-        const int id = found->first;
-        const auto now = Clock::now();
-        if (hoverDevice != id) {
-            hoverDevice = id;
-            hoverForce.reset();
-        }
-        const auto& axis = found->second;
-        if (axis.number >= 0 && axis.number / 8 < event.valuators.mask_len &&
-            XIMaskIsSet(event.valuators.mask, axis.number)) {
-            int offset = 0;
-            for (int index = 0; index < axis.number; ++index)
-                if (XIMaskIsSet(event.valuators.mask, index)) ++offset;
-            const auto value = (event.valuators.values[offset] - axis.min) / (axis.max - axis.min);
-            if (std::isfinite(value) && !released) {
-                hoverForce = static_cast<float>(std::clamp(value, 0.0, 1.0));
-                hoverSampled = now;
-            }
-        }
-        if (!contact || contactDevice != id) {
-            if (!pressed) return;
-            contactDevice = id;
-            force.reset();
-            contact = true;
-        }
-        if (pressed) releasePending = false;
-        if (releasePending && !released) return;
-        x = cursorX;
-        y = cursorY;
-        sampled = now;
-        if (hoverForce && now - hoverSampled <= 250ms && !released) force = hoverForce;
-        // Keep a quick tap available to the matching GLFW frame, not to subsequent mouse input.
-        releasePending |= released;
+        adapter.SetListening(enable);
     }
 #endif
 };
@@ -235,7 +172,7 @@ void TabletInput::Poll() {
 #if defined(GRAPHITE_TABLET_X11)
     auto& state = *m_State;
     if (!state.supported) return;
-    state.AdvanceFrame();
+    state.adapter.AdvanceFrame();
     if (Clock::now() - state.refreshed >= 2s) state.Refresh();
     state.Listen(state.available && glfwGetWindowAttrib(state.window, GLFW_FOCUSED));
     double x = 0, y = 0;
@@ -248,18 +185,23 @@ void TabletInput::Poll() {
             continue;
         if (state.listening && (event.xcookie.evtype == XI_RawMotion || event.xcookie.evtype == XI_RawButtonPress ||
             event.xcookie.evtype == XI_RawButtonRelease))
-            state.Read(*static_cast<const XIRawEvent*>(event.xcookie.data), static_cast<float>(x), static_cast<float>(y));
+            state.adapter.Read(*static_cast<const XIRawEvent*>(event.xcookie.data),
+                static_cast<float>(x), static_cast<float>(y), Clock::now());
         XFreeEventData(state.display, &event.xcookie);
     }
 #endif
 }
 
 std::optional<float> TabletInput::PressureAt(float clientX, float clientY) const {
+#ifdef GRAPHITE_TABLET_X11
+    return m_State->adapter.PressureAt(clientX, clientY, Clock::now());
+#else
     const auto& state = *m_State;
     if (!state.contact || std::hypot(clientX - state.x, clientY - state.y) > 6.0f ||
         Clock::now() - state.sampled > 250ms)
         return std::nullopt;
     return state.force;
+#endif
 }
 
 const char* TabletInput::Description() const {
