@@ -44,19 +44,77 @@ bool ValidTone(const LayerProperties& props) {
     if (!between(props.brightness, -1, 1) || !between(props.contrast, -1, 1) ||
         !between(props.blackPoint, 0, 1) || !between(props.whitePoint, 0, 1) ||
         props.whitePoint - props.blackPoint < 0.001f || !between(props.gamma, 0.1f, 10.0f)) return false;
-    if (props.curve.size() < 2 || props.curve.size() > MaxCurvePoints ||
-        props.curve.front()[0] != 0.0f || props.curve.back()[0] != 1.0f) return false;
-    float previous = -1.0f;
-    for (const auto& [x, y] : props.curve) {
-        if (!between(x, 0, 1) || !between(y, 0, 1) || x - previous < 0.001f) return false;
-        previous = x;
-    }
+    if (!between(props.hue, -180, 180) || !between(props.saturation, -1, 1) ||
+        (props.kind != LayerKind::HueSaturation && (props.hue != 0 || props.saturation != 0))) return false;
+    const auto validCurve = [&](const ToneCurve& curve) {
+        if (curve.size() < 2 || curve.size() > MaxCurvePoints ||
+            curve.front()[0] != 0.0f || curve.back()[0] != 1.0f) return false;
+        float previous = -1.0f;
+        for (const auto& [x, y] : curve) {
+            if (!between(x, 0, 1) || !between(y, 0, 1) || x - previous < 0.001f) return false;
+            previous = x;
+        }
+        return true;
+    };
+    if (!validCurve(props.curve) || !std::all_of(props.channelCurves.begin(), props.channelCurves.end(), validCurve))
+        return false;
+    if (props.kind != LayerKind::Curves && std::any_of(props.channelCurves.begin(), props.channelCurves.end(),
+        [](const auto& curve) { return curve != IdentityToneCurve; })) return false;
     float total = 0;
     for (const auto weight : props.mix) {
         if (!between(weight, 0, 1)) return false;
         total += weight;
     }
     return total >= 0.001f;
+}
+
+std::span<const TonePreset> TonePresets(LayerKind kind) {
+    static constexpr TonePreset brightness[] = {{"reset", "Reset"}, {"lift", "Lift shadows"}};
+    static constexpr TonePreset levels[] = {{"reset", "Reset"}, {"contrast", "Expand contrast"}};
+    static constexpr TonePreset curves[] = {{"reset", "Reset all channels"}, {"soft_contrast", "Soft contrast"}};
+    static constexpr TonePreset mix[] = {{"reset", "Reset"}, {"red_filter", "Red filter"}};
+    static constexpr TonePreset hue[] = {{"reset", "Reset"}, {"desaturate", "Desaturate"}, {"vivid", "Vivid"}};
+    switch (kind) {
+    case LayerKind::BrightnessContrast: return brightness;
+    case LayerKind::Levels: return levels;
+    case LayerKind::Curves: return curves;
+    case LayerKind::BlackWhite: return mix;
+    case LayerKind::HueSaturation: return hue;
+    default: return {};
+    }
+}
+
+bool SetTonePreset(Document& document, std::uint64_t id, std::string_view preset) {
+    const auto* layer = document.layers.Find(id);
+    if (!layer || layer->props.locked) return false;
+    auto props = layer->props;
+    const auto presets = TonePresets(props.kind);
+    if (std::none_of(presets.begin(), presets.end(), [&](const auto& item) { return item.id == preset; })) return false;
+    const bool reset = preset == "reset";
+    switch (props.kind) {
+    case LayerKind::BrightnessContrast:
+        props.brightness = reset ? 0.0f : 0.08f;
+        props.contrast = reset ? 0.0f : -0.12f;
+        break;
+    case LayerKind::Levels:
+        props.blackPoint = reset ? 0.0f : 0.08f;
+        props.whitePoint = reset ? 1.0f : 0.92f;
+        props.gamma = 1;
+        break;
+    case LayerKind::Curves:
+        props.curve = reset ? IdentityToneCurve : ToneCurve{{0, 0}, {.25f, .20f}, {.75f, .80f}, {1, 1}};
+        props.channelCurves.fill(IdentityToneCurve);
+        break;
+    case LayerKind::BlackWhite:
+        props.mix = reset ? DefaultChannelMix : std::array{.72f, .24f, .04f};
+        break;
+    case LayerKind::HueSaturation:
+        props.hue = 0;
+        props.saturation = reset ? 0.0f : preset == "vivid" ? .30f : -1.0f;
+        break;
+    default: return false;
+    }
+    return UpdateLayer(document, id, props, "Adjustment preset");
 }
 
 bool UpdateLayer(Document& document, std::uint64_t id, const LayerProperties& props, const char* historyLabel) {

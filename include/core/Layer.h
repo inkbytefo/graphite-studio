@@ -53,9 +53,12 @@ private:
 enum class BlendMode { Normal, Multiply, Screen, Overlay, SoftLight, Difference, Count };
 inline constexpr const char* kBlendNames[] = {"Normal", "Multiply", "Screen", "Overlay", "Soft Light", "Difference"};
 
-enum class LayerKind { Raster, BrightnessContrast, Levels, Curves, BlackWhite, Group };
+enum class LayerKind { Raster, BrightnessContrast, Levels, Curves, BlackWhite, Group, HueSaturation };
 inline constexpr int MaxCurvePoints = 16;
 using CurvePoint = std::array<float, 2>;
+using ToneCurve = std::vector<CurvePoint>;
+inline const ToneCurve IdentityToneCurve{{0.0f, 0.0f}, {1.0f, 1.0f}};
+inline constexpr std::array<float, 3> DefaultChannelMix{0.2126f, 0.7152f, 0.0722f};
 const char* LayerKindName(LayerKind kind);
 
 // Pixel-edge coordinates: positive angles rotate clockwise on screen (y down).
@@ -92,8 +95,10 @@ struct LayerProperties {
     AffineTransform affine;
     float brightness = 0.0f, contrast = 0.0f;
     float blackPoint = 0.0f, whitePoint = 1.0f, gamma = 1.0f;
-    std::vector<CurvePoint> curve{{0.0f, 0.0f}, {1.0f, 1.0f}};
-    std::array<float, 3> mix{0.2126f, 0.7152f, 0.0722f};
+    ToneCurve curve = IdentityToneCurve;
+    std::array<ToneCurve, 3> channelCurves{IdentityToneCurve, IdentityToneCurve, IdentityToneCurve};
+    float hue = 0.0f, saturation = 0.0f;
+    std::array<float, 3> mix = DefaultChannelMix;
     bool operator==(const LayerProperties&) const = default;
 };
 

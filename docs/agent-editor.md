@@ -35,7 +35,7 @@ Katman hedefi için `layer_id` belirtilebilir. Boş bırakılırsa seçili katma
 
 `layer.ungroup`, grup maskesi/opaklığı/izolasyonu gibi etkileri kaldırıyorsa `discard_group_effects: true` ister. Bu seçeneği önce `preview_edit` veya canlı `propose_edit` ile inceleyin. Etkileri düşürmeyi onaylamak bir kilit veya dış kırpma zinciri engelini kaldırmaz.
 
-`document.crop_canvas` kaynak görüntünün sol üstüne göre `x`, `y`, `width`, `height` tam sayılarını alır. Kutu boş olamaz ve kaynak sınırları içinde kalır. `document.reset_canvas_crop` alanları tekrar görünür yapar. `inspect_document` içindeki `width` ve `height` kaynak boyutları, `canvas_bounds` ise geçerli görünür kutudur. Kaynak koordinatları mevcut fırça, seçim ve damlalık komutları için değişmez. Önizleme, histogram ve export görünür alanla sınırlıdır. GSP v6 ve v7 kaynak pikselleri ve kırpma sınırlarını birlikte saklar. Dönüşüm ve kırpma yoksa kayıt, belgenin içeriğine uygun eski biçimi kullanır.
+`document.crop_canvas` kaynak görüntünün sol üstüne göre `x`, `y`, `width`, `height` tam sayılarını alır. Kutu boş olamaz ve kaynak sınırları içinde kalır. `document.reset_canvas_crop` alanları tekrar görünür yapar. `inspect_document` içindeki `width` ve `height` kaynak boyutları, `canvas_bounds` ise geçerli görünür kutudur. Kaynak koordinatları mevcut fırça, seçim ve damlalık komutları için değişmez. Önizleme, histogram ve export görünür alanla sınırlıdır. GSP v6 ve sonrası kaynak pikselleri ve kırpma sınırlarını birlikte saklar. Dönüşüm ve kırpma yoksa kayıt, belgenin içeriğine uygun eski biçimi kullanır.
 
 `layer.transform`, yalnızca görünür, kilitsiz bir raster katmanı için `x`, `y`, `scale_x`, `scale_y`, `rotation`, `pivot_x` ve `pivot_y` alanlarından gönderilenleri değiştirir. `x/y` kaynak tuvale göre tam piksel; pivot katman uzayında; açı −180…180 derece (saat yönü +); ölçek mutlak değeri 0,1…10 (negatif değer yansıtır). `inspect_document` bu alanları döndürür. Tuvaldeki fırça noktaları ters dönüşümle katmana eşlenir; fırça çapı katman uzayında ölçülür. Bu işlem özgün raster ve maskeyi yeniden örnekleyerek yazmaz; GSP v7 dönüşüm parametrelerini saklar.
 
@@ -88,7 +88,15 @@ Bir MCP istemcisi için aynı dizinle `--mcp-live` kullanın. Canlı bağlantı 
 
 `propose_edit`, bağımsız oturumdaki `edit_document` ile aynı parametreleri alır. Masaüstünde **Agent review** önce/sonra görüntüsünü gösterir. **Approve** işlemi tek bir geçmiş adımı olarak uygular. **Decline** belgeyi korur. Onayı beklerken katman, seçim veya belge değişirse ajan güncel revizyonu okuyup yeni öneri hazırlamalıdır. Kaydetme ve dışa aktarma masaüstü komutlarıyla veya bağımsız ajan oturumunda yapılır.
 
-Yeni işlem örnekleri `layer.add` için `curves` ve `black_white`, `layer.update` için `curve_points` ve `channel_mix`, `selection.polygon`, `selection.color_range`, `selection.feather` ve `document.set_print_resolution`. Argümanlar `list_tools` veya MCP `tools/list` ile keşfedilebilir.
+Argümanlar `list_tools` veya MCP `tools/list` ile keşfedilebilir. Aşağıdaki renk ayarları bağımsız JSONL/MCP'de ve aynı çekirdek komutlarla canlı oturum önerilerinde kullanılabilir:
+
+- `layer.add` için `curves`, `black_white` veya `hue_saturation`.
+- `layer.update` için `curve_points` birleşik RGB eğrisidir. İsteğe bağlı `curve_channels` nesnesi `red`, `green`, `blue` anahtarlarından yalnızca gönderilenleri değiştirir. Her eğri 2–16 sıralı `[x,y]` çifti içerir; iki eksen 0…1, ilk x=0, son x=1 ve x aralığı en az 0,001. Birleşik eğri kanal eğrisinden önce uygulanır.
+- `hue_saturation` türünde `layer.update` için `hue` −180…180 derece, `saturation` −1…1 oranıdır. `black_white` türünde `channel_mix` üç RGB ağırlığını alır.
+- `layer.apply_tone_preset` işleminde `preset` adı zorunludur. `inspect_document` her katmanın mevcut değerlerini ve ona uygulanabilir `tone_presets` kimliklerini döndürür. Preset katman adını, opaklığını, maskesini ve konumunu değiştirmez.
+- `inspect_histogram` 256 örnek aralıklı `bins` (parlaklık), `red`, `green` ve `blue` dizilerini döndürür. Kaynak, görünür kırpılmış kompozitin en çok 512 px'lik önizlemesidir; tamamen şeffaf örnekler sayılmaz.
+
+Hue / Saturation veya değiştirilmiş ayrı kanal eğrileri GSP v8 gerektirir; yalnız ana eğrisi olan eski projeler eski biçimlerini korur.
 
 
 ## Oturum kapsamı

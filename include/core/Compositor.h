@@ -9,6 +9,11 @@ struct CompositePreview {
     Bytes pixels;
 };
 
+using HistogramBins = std::array<std::uint32_t, 256>;
+struct CompositeHistogram {
+    HistogramBins luminance{}, red{}, green{}, blue{};
+};
+
 enum class PreviewFilter { Nearest, Linear };
 struct LayerTransformPreview {
     std::uint64_t layer = 0;
@@ -25,7 +30,8 @@ public:
     GLuint Render(const LayerStack& stack, const LayerTransformPreview* preview = nullptr);
     std::optional<std::array<unsigned char, 4>> Sample(const LayerStack& stack, int x, int y);
     CompositePreview ReadPreview(const LayerStack& stack, int maxSide, PreviewFilter filter = PreviewFilter::Nearest);
-    std::array<std::uint32_t, 256> Histogram(const LayerStack& stack);
+    HistogramBins Histogram(const LayerStack& stack);
+    CompositeHistogram HistogramRgb(const LayerStack& stack);
     Bytes ReadPixels(const LayerStack& stack, int first = 0, int last = -1);
     bool Export(const LayerStack& stack, const std::filesystem::path& path, bool replace = true);
     bool Merge(Document& document, bool visible);

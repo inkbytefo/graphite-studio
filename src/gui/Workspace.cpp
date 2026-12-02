@@ -67,6 +67,7 @@ const Workspace::Command Workspace::Commands[] = {
     {Action::Adjustment, Group::Layer, "New brightness / contrast adjustment", nullptr},
     {Action::Levels, Group::Layer, "New levels adjustment", nullptr},
     {Action::Curves, Group::Layer, "New curves adjustment", nullptr},
+    {Action::HueSaturation, Group::Layer, "New hue / saturation adjustment", nullptr},
     {Action::BlackWhite, Group::Layer, "New black & white adjustment", nullptr},
     {Action::NewGroup, Group::Layer, "New layer group", nullptr},
     {Action::GroupLayers, Group::Layer, "Group selected layers", "Ctrl+G", Ctrl | ImGuiKey_G},
@@ -196,6 +197,7 @@ bool Workspace::Enabled(Action action) const {
     case Action::Adjustment: return canInsert(core::LayerKind::BrightnessContrast);
     case Action::Levels: return canInsert(core::LayerKind::Levels);
     case Action::Curves: return canInsert(core::LayerKind::Curves);
+    case Action::HueSaturation: return canInsert(core::LayerKind::HueSaturation);
     case Action::BlackWhite: return canInsert(core::LayerKind::BlackWhite);
     case Action::NewGroup: return canInsert(core::LayerKind::Group);
     case Action::GroupLayers: return core::commands::CanGroupSelection(*doc);
@@ -264,9 +266,10 @@ void Workspace::Execute(Action action) {
         break;
     case Action::ClearPixels: ClearSelectionPixels(*doc); break;
     case Action::RasterLayer: AddLayer(*doc, core::LayerKind::Raster); break;
-    case Action::Adjustment: case Action::Levels: case Action::Curves: case Action::BlackWhite: {
+    case Action::Adjustment: case Action::Levels: case Action::Curves: case Action::HueSaturation: case Action::BlackWhite: {
         const auto kind = action == Action::Levels ? core::LayerKind::Levels
             : action == Action::Curves ? core::LayerKind::Curves
+            : action == Action::HueSaturation ? core::LayerKind::HueSaturation
             : action == Action::BlackWhite ? core::LayerKind::BlackWhite : core::LayerKind::BrightnessContrast;
         AddLayer(*doc, kind);
         m_Docks.properties = true;

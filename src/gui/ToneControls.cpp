@@ -5,11 +5,25 @@
 #include <cmath>
 
 namespace gui {
+namespace {
+constexpr const char* CurveChannels[] = {"RGB master", "Red", "Green", "Blue"};
+constexpr const char* HistogramChannels[] = {"Luminance", "Red", "Green", "Blue"};
+// Chart encodings carry data, not chrome state; color is duplicated by the visible channel label.
+constexpr ImVec4 ChannelColors[] = {Gold, {0.94f, 0.55f, 0.50f, 1.0f},
+    {0.58f, 0.77f, 0.51f, 1.0f}, {0.53f, 0.69f, 0.90f, 1.0f}};
+}
 
 void Workspace::RenderCurve(core::Layer& layer) {
+    if (ImGui::Combo("Curve channel", &m_CurveChannel, CurveChannels, IM_ARRAYSIZE(CurveChannels))) {
+        FinishProperty();
+        m_CurvePoint = -1;
+    }
+    const auto channel = [&](auto& properties) -> decltype(auto) {
+        return (m_CurveChannel == 0 ? properties.curve : properties.channelCurves[m_CurveChannel - 1]);
+    };
     const auto before = layer.props;
     auto edited = before;
-    auto& points = edited.curve;
+    auto& points = channel(edited);
     const ImVec2 size{std::max(64.0f, ImGui::GetContentRegionAvail().x), 128.0f};
     ImGui::InvisibleButton("##Curve", size, ImGuiButtonFlags_MouseButtonLeft);
     const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
@@ -50,7 +64,7 @@ void Workspace::RenderCurve(core::Layer& layer) {
     const bool remove = ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Right) &&
         hit > 0 && hit + 1 < static_cast<int>(points.size());
     if (remove) points.erase(points.begin() + hit);
-    const bool changed = points != before.curve;
+    const bool changed = points != channel(before);
     TrackProperty(layer, before, "Edit curves", edited, changed);
 
     auto* draw = ImGui::GetWindowDrawList();
@@ -63,16 +77,16 @@ void Workspace::RenderCurve(core::Layer& layer) {
         draw->AddLine({lo.x, gy}, {hi.x, gy}, grid);
     }
     draw->AddLine({lo.x, hi.y}, {hi.x, lo.y}, grid);
-    const auto color = ImGui::GetColorU32(Gold);
+    const auto color = ImGui::GetColorU32(ChannelColors[m_CurveChannel]);
     for (int i = 1; i < static_cast<int>(points.size()); ++i)
         draw->AddLine(screen(points[i - 1]), screen(points[i]), color, 1.5f);
     for (const auto& point : points) draw->AddCircleFilled(screen(point), 3.5f, color);
     draw->PopClipRect();
     ImGui::SetItemTooltip("Click to add, drag to move, right-click to remove");
-    if (ImGui::SmallButton("Reset curve")) {
+    if (ImGui::SmallButton("Reset channel")) {
         FinishProperty();
         auto reset = layer.props;
-        reset.curve = {{0, 0}, {1, 1}};
+        channel(reset) = core::IdentityToneCurve;
         core::commands::UpdateLayer(*Active(), layer.id, reset, "Reset curves");
     }
 }
@@ -81,14 +95,21 @@ void Workspace::RenderHistogram(const core::Document& document) {
     if (!ImGui::CollapsingHeader("Histogram")) return;
     const auto revision = document.layers.Revision();
     if (!m_Canvas.Busy() && !m_Canvas.Transforming() && !m_Property.layer && (m_HistogramTab != m_Current || m_HistogramRevision != revision)) {
-        const auto bins = m_Canvas.Composite().Histogram(document.layers);
-        for (std::size_t i = 0; i < bins.size(); ++i) m_Histogram[i] = static_cast<float>(bins[i]);
+        const auto bins = m_Canvas.Composite().HistogramRgb(document.layers);
+        const core::HistogramBins* channels[] = {&bins.luminance, &bins.red, &bins.green, &bins.blue};
+        for (int channel = 0; channel < 4; ++channel)
+            std::transform(channels[channel]->begin(), channels[channel]->end(), m_Histogram[channel].begin(),
+                [](auto count) { return static_cast<float>(count); });
         m_HistogramTab = m_Current;
         m_HistogramRevision = revision;
     }
-    const float max = std::max(1.0f, *std::max_element(m_Histogram.begin(), m_Histogram.end()));
-    ImGui::PlotHistogram("##Luminance", m_Histogram.data(), static_cast<int>(m_Histogram.size()), 0, nullptr,
+    ImGui::Combo("Histogram channel", &m_HistogramChannel, HistogramChannels, IM_ARRAYSIZE(HistogramChannels));
+    const auto& channel = m_Histogram[m_HistogramChannel];
+    const float max = std::max(1.0f, *std::max_element(channel.begin(), channel.end()));
+    ImGui::PushStyleColor(ImGuiCol_PlotHistogram, ChannelColors[m_HistogramChannel]);
+    ImGui::PlotHistogram("##ChannelBins", channel.data(), static_cast<int>(channel.size()), 0, nullptr,
         0, max, {ImGui::GetContentRegionAvail().x, 56});
+    ImGui::PopStyleColor();
 }
 
 } // namespace gui

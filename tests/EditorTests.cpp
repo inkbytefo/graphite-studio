@@ -281,6 +281,11 @@ void TestSelectionAndRecovery() {
     Check(restored && restored->Dirty() && restored->Path().empty(), "Recover opens untitled dirty copy");
     Check(restored->layers.ResolutionPpi() == 300 && restored->layers.At(1)->props == props &&
         restored->layers.At(2)->props == mix, "Recovery round trip for print and tone metadata");
+    std::ifstream version(path, std::ios::binary);
+    version.seekg(8);
+    Check(version.get() == 4 && restored->layers.At(1)->props.channelCurves ==
+        std::array<ToneCurve, 3>{IdentityToneCurve, IdentityToneCurve, IdentityToneCurve},
+        "Version 4 RGB master curve is conserved and independent curves default to identity");
 }
 
 void TestProject() {
@@ -757,6 +762,83 @@ void TestCropGpu() {
         "Reset restores original visible image");
 }
 
+void TestChannelToneProject() {
+    Temp temp;
+    auto doc = Document::Create("Channel tone", 3, 2, {64, 128, 192, 128});
+    auto& stack = doc->layers;
+    Check(commands::AddLayer(*doc, LayerKind::Curves), "Add channel curves");
+    const auto id = stack.Selected()->id;
+    auto curve = stack.Selected()->props;
+    curve.curve = {{0, 0}, {0.5f, 0.75f}, {1, 1}};
+    curve.channelCurves[0] = {{0, 1}, {1, 0}};
+    Check(commands::UpdateLayer(*doc, id, curve, "Set channel curves"), "Update composite and red curves");
+    auto invalid = curve;
+    invalid.channelCurves[1] = {{0, 0}, {0.5f, 0.5f}, {0.5f, 0.4f}, {1, 1}};
+    Check(!commands::UpdateLayer(*doc, id, invalid, "Invalid curve") && stack.Selected()->props == curve,
+        "Reject duplicate X on green curve");
+    Check(commands::AddLayer(*doc, LayerKind::HueSaturation), "Add Hue / Saturation");
+    const auto hueId = stack.Selected()->id;
+    Check(commands::SetTonePreset(*doc, hueId, "desaturate") && stack.Selected()->props.saturation == -1,
+        "Apply Hue / Saturation preset");
+    Check(doc->history.Undo(stack) && stack.Selected()->props.saturation == 0 &&
+        doc->history.Redo(stack) && stack.Selected()->props.saturation == -1, "Preset is one undo step");
+    auto hue = stack.Selected()->props;
+    hue.hue = 120;
+    hue.saturation = -0.25f;
+    Check(commands::UpdateLayer(*doc, hueId, hue, "Hue"), "Set Hue / Saturation");
+    invalid = hue;
+    invalid.hue = 181;
+    Check(!commands::UpdateLayer(*doc, hueId, invalid, "Invalid hue"), "Reject out of range hue");
+    const auto path = temp.path / "channels.gsp";
+    std::string error;
+    Check(doc->SaveCopy(path, error), "Save v8 channel tone");
+    std::ifstream version(path, std::ios::binary);
+    version.seekg(8);
+    Check(version.get() == 8, "Channel tone writes GSP v8");
+    auto loaded = Document::Recover(path, error);
+    Check(loaded && loaded->layers.At(1)->props == curve && loaded->layers.At(2)->props == hue,
+        "Reopened channel curve and hue metadata");
+    // Hue is the final adjustment; its float fields are followed only by the parent reference.
+    version.close();
+    std::fstream corrupt(path, std::ios::binary | std::ios::in | std::ios::out);
+    corrupt.seekp(-12, std::ios::end);
+    const char nan[] = {0, 0, static_cast<char>(0xc0), 0x7f};
+    corrupt.write(nan, sizeof nan);
+    corrupt.close();
+    Check(!Document::Recover(path, error) && error.find("Invalid layer properties") != std::string::npos,
+        "Reject corrupt non-finite hue data");
+}
+
+void TestChannelToneGpu() {
+    auto doc = Document::Create("Channel tone GPU", 2, 2, {64, 128, 192, 128});
+    auto& stack = doc->layers;
+    Compositor compositor;
+    Check(compositor.Init(), "Compile channel tone shader");
+    Check(commands::AddLayer(*doc, LayerKind::Curves), "Add channel Curves GPU");
+    auto curve = stack.Selected()->props;
+    curve.curve = {{0, 0}, {0.5f, 0.75f}, {1, 1}};
+    curve.channelCurves[0] = {{0, 1}, {1, 0}};
+    Check(commands::UpdateLayer(*doc, stack.Selected()->id, curve, "Order"), "Edit RGB and red curve");
+    const auto pixel = compositor.Sample(stack, 0, 0);
+    Check(pixel && *pixel == std::array<unsigned char, 4>{159, 192, 224, 128},
+        "Master before individual channel, preserve alpha");
+    const auto histogram = compositor.HistogramRgb(stack);
+    Check(histogram.red[159] == 4 && histogram.green[192] == 4 && histogram.blue[224] == 4,
+        "Histogram bins independent");
+    auto hueDoc = Document::Create("Hue GPU", 2, 2, {255, 0, 0, 96});
+    auto& hueStack = hueDoc->layers;
+    Check(commands::AddLayer(*hueDoc, LayerKind::HueSaturation), "Add Hue / Saturation GPU");
+    auto hue = hueStack.Selected()->props;
+    hue.hue = 120;
+    Check(commands::UpdateLayer(*hueDoc, hueStack.Selected()->id, hue, "Rotate hue"), "Rotate hue +120");
+    const auto rotated = compositor.Sample(hueStack, 0, 0);
+    Check(rotated && *rotated == std::array<unsigned char, 4>{0, 255, 0, 96}, "Red rotates to green");
+    Check(commands::SetTonePreset(*hueDoc, hueStack.Selected()->id, "desaturate"), "Desaturate");
+    const auto gray = compositor.Sample(hueStack, 0, 0);
+    Check(gray && (*gray)[0] == (*gray)[1] && (*gray)[1] == (*gray)[2] &&
+        ((*gray)[0] == 127 || (*gray)[0] == 128) && (*gray)[3] == 96, "HSL saturation preserves lightness and alpha");
+}
+
 void TestToneGpu() {
     auto doc = Document::Create("Tone GPU", 128, 96, {64, 128, 192, 255}, 300);
     auto& stack = doc->layers;
@@ -889,6 +971,7 @@ int GpuTests() {
     TestCropGpu();
     TestAffineGpu();
     TestToneGpu();
+    TestChannelToneGpu();
     TestClippingGpu();
     TestGroupCloneGpu();
 #ifdef GRAPHITE_LIVE_AGENT
@@ -911,6 +994,7 @@ int main(int argc, char** argv) {
         TestLayerTreeGuards();
         TestBatch();
         TestSelectionAndRecovery();
+        TestChannelToneProject();
         TestCoverage();
         return 0;
     } catch (const std::exception& exception) {

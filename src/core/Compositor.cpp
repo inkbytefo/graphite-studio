@@ -29,8 +29,9 @@ layout(location=4) uniform vec3 inverseX;
 layout(location=5) uniform vec2 tone;
 layout(location=6) uniform vec3 levels;
 layout(location=7) uniform vec3 channelWeights;
-layout(location=8) uniform int curveCount;
-layout(location=9) uniform vec2 curve[16];
+layout(location=8) uniform ivec4 curveCounts;
+layout(location=27) uniform vec2 curves[64];
+layout(location=91) uniform vec2 hueSaturation;
 layout(location=25) uniform bool preserveAlpha;
 layout(location=26) uniform vec3 inverseY;
 out vec4 result;
@@ -52,21 +53,46 @@ vec3 blend(vec3 dst, vec3 src) {
     }
 }
 
-float curveValue(float value) {
-    for (int i = 1; i < curveCount; ++i) {
-        if (value > curve[i].x) continue;
-        vec2 a = curve[i - 1];
-        vec2 b = curve[i];
+float curveValue(float value, int channel) {
+    int start = channel * 16;
+    int count = curveCounts[channel];
+    if (count == 0) return value;
+    for (int i = 1; i < count; ++i) {
+        vec2 b = curves[start + i];
+        if (value > b.x) continue;
+        vec2 a = curves[start + i - 1];
         return mix(a.y, b.y, (value - a.x) / (b.x - a.x));
     }
-    return curve[curveCount - 1].y;
+    return curves[start + count - 1].y;
+}
+
+vec3 applyHueSaturation(vec3 rgb) {
+    if (hueSaturation == vec2(0.0)) return rgb;
+    float hi = max(max(rgb.r, rgb.g), rgb.b);
+    float lo = min(min(rgb.r, rgb.g), rgb.b);
+    float chroma = hi - lo;
+    if (chroma <= 0.0) return rgb;
+    float l = (hi + lo) * 0.5;
+    float capacity = 1.0 - abs(2.0 * l - 1.0);
+    float saturation = clamp(chroma / capacity * (1.0 + hueSaturation.y), 0.0, 1.0);
+    float h;
+    if (hi == rgb.r) h = (rgb.g - rgb.b) / chroma;
+    else if (hi == rgb.g) h = (rgb.b - rgb.r) / chroma + 2.0;
+    else h = (rgb.r - rgb.g) / chroma + 4.0;
+    h += hueSaturation.x / 60.0;
+    vec3 ramp = clamp(abs(mod(h + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+    return l + capacity * saturation * (ramp - 0.5);
 }
 
 vec3 adjust(vec3 color) {
     if (layerKind == 2)
         return pow(clamp((color - levels.x) / (levels.y - levels.x), 0.0, 1.0), vec3(1.0 / levels.z));
-    if (layerKind == 3) return vec3(curveValue(color.r), curveValue(color.g), curveValue(color.b));
+    if (layerKind == 3) return vec3(
+        curveValue(curveValue(color.r, 0), 1),
+        curveValue(curveValue(color.g, 0), 2),
+        curveValue(curveValue(color.b, 0), 3));
     if (layerKind == 4) return vec3(dot(color, channelWeights) / dot(channelWeights, vec3(1.0)));
+    if (layerKind == 6) return applyHueSaturation(color);
     return clamp((color - 0.5) * exp2(tone.y * 2.0) + 0.5 + tone.x, 0.0, 1.0);
 }
 
@@ -220,11 +246,20 @@ void Compositor::Draw(Surface& surface, const LayerProperties& props, GLuint con
     glUniform2f(5, props.brightness, props.contrast);
     if (kind == LayerKind::Levels) glUniform3f(6, props.blackPoint, props.whitePoint, props.gamma);
     if (kind == LayerKind::BlackWhite) glUniform3fv(7, 1, props.mix.data());
+    static_assert(static_cast<int>(LayerKind::HueSaturation) == 6);
     if (kind == LayerKind::Curves) {
-        const auto count = static_cast<GLsizei>(props.curve.size());
-        glUniform1i(8, count);
-        for (GLsizei i = 0; i < count; ++i) glUniform2fv(9 + i, 1, props.curve[i].data());
+        static_assert(sizeof(CurvePoint) == sizeof(GLfloat) * 2);
+        static_assert(MaxCurvePoints == 16);
+        std::array<GLint, 4> counts{};
+        for (int channel = 0; channel < 4; ++channel) {
+            const auto& points = channel == 0 ? props.curve : props.channelCurves[channel - 1];
+            if (points == IdentityToneCurve) continue;
+            counts[channel] = static_cast<GLint>(points.size());
+            glUniform2fv(27 + channel * MaxCurvePoints, counts[channel], points.front().data());
+        }
+        glUniform4iv(8, 1, counts.data());
     }
+    if (kind == LayerKind::HueSaturation) glUniform2f(91, props.hue, props.saturation);
     glUniform1i(25, preserveAlpha);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     surface.front = back;
@@ -403,14 +438,21 @@ CompositePreview Compositor::ReadPreview(const LayerStack& stack, int maxSide, P
     return {smallWidth, smallHeight, std::move(pixels)};
 }
 
-std::array<std::uint32_t, 256> Compositor::Histogram(const LayerStack& stack) {
+HistogramBins Compositor::Histogram(const LayerStack& stack) {
+    return HistogramRgb(stack).luminance;
+}
+
+CompositeHistogram Compositor::HistogramRgb(const LayerStack& stack) {
     const auto preview = ReadPreview(stack, 512);
-    std::array<std::uint32_t, 256> bins{};
+    CompositeHistogram bins;
     for (std::size_t i = 0; i < preview.pixels.size(); i += 4) {
         const auto* pixel = preview.pixels.data() + i;
         if (!pixel[3]) continue;
         const int luma = (54 * pixel[0] + 183 * pixel[1] + 19 * pixel[2] + 128) / 256;
-        ++bins[luma];
+        ++bins.luminance[luma];
+        ++bins.red[pixel[0]];
+        ++bins.green[pixel[1]];
+        ++bins.blue[pixel[2]];
     }
     return bins;
 }

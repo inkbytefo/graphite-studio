@@ -37,7 +37,7 @@ private:
     enum class Action {
         New, Open, Recover, PrintSize, Save, SaveAs, Export, Close, Quit,
         Undo, Redo, Crop, ResetCrop, SelectAll, Deselect, ColorRange, Feather, InvertSelection, ExpandSelection, ContractSelection, ClearPixels,
-        RasterLayer, Adjustment, Levels, Curves, BlackWhite, TransformLayer, Duplicate, Delete, MergeDown, MergeVisible, Up, Down,
+        RasterLayer, Adjustment, Levels, Curves, HueSaturation, BlackWhite, TransformLayer, Duplicate, Delete, MergeDown, MergeVisible, Up, Down,
         AddMask, InvertMask, RemoveMask, NewGroup, GroupLayers, Ungroup, RasterizeGroup, Clip, Unclip, MoveOut,
         Fit, Actual, ZoomIn, ZoomOut, PixelGrid, Focus, ResetLayout, Palette
     };
@@ -143,9 +143,9 @@ private:
     bool m_Focus = false, m_Reset = false, m_Quit = false, m_QuitRequested = false;
     Docks m_Docks;
     PropertyEdit m_Property;
-    int m_CurvePoint = -1;
+    int m_CurvePoint = -1, m_CurveChannel = 0, m_HistogramChannel = 0;
     std::uint64_t m_HistogramTab = 0, m_HistogramRevision = 0;
-    std::array<float, 256> m_Histogram{};
+    std::array<std::array<float, 256>, 4> m_Histogram{};
     std::optional<Action> m_Action;
     std::optional<Tool> m_Tool;
     std::optional<int> m_HistoryJump;

@@ -66,6 +66,7 @@ const char* LayerKindName(LayerKind kind) {
     case LayerKind::Curves: return "Curves";
     case LayerKind::BlackWhite: return "Black & White";
     case LayerKind::Group: return "Group";
+    case LayerKind::HueSaturation: return "Hue / Saturation";
     }
     return "Unknown";
 }

@@ -68,3 +68,9 @@ Katman dönüşümü bir rasterin özgün piksel ve maske verisini korur. **Laye
 
 
 Seçim araç şeridinde **Marquee → Rectangle / Ellipse** ve **Lasso → Freehand / Polygon** biçimleri bulunur. Poligonda köşeleri tıklayın; çift tıklama veya Enter ile bitirin, Esc ile iptal edin. **Replace, Add, Subtract, Intersect** modlarını araç şeridinden seçin; sürükleme veya ilk köşe sırasında Shift, Alt ve Shift+Alt sırasıyla ekleme, çıkarma ve kesişim sağlar. **Select** menüsünde Invert, Expand, Contract ve Feather bulunur. **Make mask** yumuşak kapsamı koruyarak seçimi katman maskesine aktarır. Bu işlemler mevcut kırpmanın görünür sınırlarına bağlıdır.
+
+## Renk ve ton
+
+**Layer → Hue / Saturation** özgün katmanı değiştirmeden tonu −180°…180° döndürür ve doygunluğu −100%…+100% ayarlar. **Curves → Curve channel** ile RGB ana eğrisini ya da tek bir kırmızı, yeşil veya mavi kanalı düzenleyin. Önce ana eğri, sonra kanal eğrisi uygulanır. **Reset channel** yalnızca o kanalı sıfırlar.
+
+**Properties → Preset** seçilen ayarlama katmanına hazır bir başlangıç verir. Uygulanan değerler düzenlenebilir ve tek adımda geri alınır. **Histogram** bölümündeki kanal menüsü parlaklık, kırmızı, yeşil ve mavi dağılımlarını gösterir; tamamen şeffaf pikseller sayılmaz. GSP v8 Hue / Saturation ve ayrı kanal eğrilerini saklar. Eski projelerde kanal eğrileri varsayılan olarak düz kalır.

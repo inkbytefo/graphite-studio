@@ -87,6 +87,7 @@ const char* KindId(LayerKind kind) {
     case LayerKind::Curves: return "curves";
     case LayerKind::BlackWhite: return "black_white";
     case LayerKind::Group: return "group";
+    case LayerKind::HueSaturation: return "hue_saturation";
     }
     throw std::runtime_error("Unknown layer kind.");
 }
@@ -154,13 +155,17 @@ Json EditorHost::Describe() const {
     for (int i = 0; i < doc.layers.Count(); ++i) {
         const auto* layer = doc.layers.At(i);
         const auto& p = layer->props;
+        Json presets = Json::array();
+        for (const auto& preset : core::commands::TonePresets(p.kind)) presets.push_back(preset.id);
         layers.push_back({{"id", layer->id}, {"index", i}, {"name", p.name},
             {"kind", KindId(p.kind)}, {"parent_id", p.parent}, {"clipped", p.clipped},
             {"visible", p.visible}, {"locked", p.locked}, {"opacity", p.opacity}, {"blend", static_cast<int>(p.blend)},
             {"x", p.x}, {"y", p.y}, {"scale_x", p.affine.scaleX}, {"scale_y", p.affine.scaleY},
             {"rotation", p.affine.degrees}, {"pivot_x", p.affine.pivotX}, {"pivot_y", p.affine.pivotY},
             {"brightness", p.brightness}, {"contrast", p.contrast},
-            {"black_point", p.blackPoint}, {"white_point", p.whitePoint}, {"gamma", p.gamma}, {"curve_points", p.curve}, {"channel_mix", p.mix}, {"has_mask", !!layer->mask}});
+            {"black_point", p.blackPoint}, {"white_point", p.whitePoint}, {"gamma", p.gamma}, {"curve_points", p.curve},
+            {"curve_channels", {{"red", p.channelCurves[0]}, {"green", p.channelCurves[1]}, {"blue", p.channelCurves[2]}}},
+            {"channel_mix", p.mix}, {"hue", p.hue}, {"saturation", p.saturation}, {"tone_presets", presets}, {"has_mask", !!layer->mask}});
     }
     Json history = Json::array();
     for (const auto& entry : doc.history.Entries()) history.push_back(entry.name);
@@ -265,7 +270,7 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
         Fields(edit, {"op", "kind", "name"});
         const auto kind = String(Field(edit, "kind"), 64);
         for (const auto type : {LayerKind::Raster, LayerKind::BrightnessContrast, LayerKind::Levels,
-                                LayerKind::Curves, LayerKind::BlackWhite, LayerKind::Group}) {
+                                LayerKind::Curves, LayerKind::BlackWhite, LayerKind::Group, LayerKind::HueSaturation}) {
             if (kind == KindId(type))
                 return AddLayer(doc, type, edit.contains("name") ? String(edit.at("name"), 1024) : "");
         }
@@ -341,9 +346,13 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
         if (edit.contains("pivot_y")) t.pivotY = Number(edit.at("pivot_y"), -limit, limit);
         return SetLayerTransform(doc, layer->id, props.x, props.y, t);
     }
+    if (operation == "layer.apply_tone_preset") {
+        Fields(edit, {"op", "layer_id", "preset"});
+        return SetTonePreset(doc, layer->id, String(Field(edit, "preset"), 64));
+    }
     if (operation == "layer.update") {
         Fields(edit, {"op", "layer_id", "name", "opacity", "visible", "locked", "blend", "x", "y",
-            "brightness", "contrast", "black_point", "white_point", "gamma", "curve_points", "channel_mix"});
+            "brightness", "contrast", "black_point", "white_point", "gamma", "curve_points", "curve_channels", "channel_mix", "hue", "saturation"});
         auto props = layer->props;
         if (edit.contains("name")) props.name = String(edit.at("name"), 1024);
         if (edit.contains("opacity")) props.opacity = Number(edit.at("opacity"), 0, 1);
@@ -364,16 +373,33 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
             if (edit.contains("white_point")) props.whitePoint = Number(edit.at("white_point"), 0, 1);
             if (edit.contains("gamma")) props.gamma = Number(edit.at("gamma"), 0.1f, 10);
         }
-        if (edit.contains("curve_points")) {
-            Require(layer->props.kind == LayerKind::Curves, "Curve points require a Curves layer.");
-            const auto& points = edit.at("curve_points");
-            Require(points.is_array() && points.size() >= 2 && points.size() <= core::MaxCurvePoints,
-                "Use 2 to 16 ordered curve points.");
-            props.curve.clear();
-            for (const auto& point : points) {
-                Require(point.is_array() && point.size() == 2, "Curve points must be [x,y].");
-                props.curve.push_back({Number(point.at(0), 0, 1), Number(point.at(1), 0, 1)});
+        if (edit.contains("curve_points") || edit.contains("curve_channels")) {
+            Require(props.kind == LayerKind::Curves, "Curve points require a Curves layer.");
+            const auto readCurve = [&](const Json& points) {
+                Require(points.is_array() && points.size() >= 2 && points.size() <= core::MaxCurvePoints,
+                    "Use 2 to 16 ordered curve points.");
+                core::ToneCurve curve;
+                curve.reserve(points.size());
+                for (const auto& point : points) {
+                    Require(point.is_array() && point.size() == 2, "Curve points must be [x,y].");
+                    curve.push_back({Number(point.at(0), 0, 1), Number(point.at(1), 0, 1)});
+                }
+                return curve;
+            };
+            if (edit.contains("curve_points")) props.curve = readCurve(edit.at("curve_points"));
+            if (edit.contains("curve_channels")) {
+                const auto& channels = edit.at("curve_channels");
+                Fields(channels, {"red", "green", "blue"});
+                Require(!channels.empty(), "Provide at least one channel.");
+                constexpr const char* names[] = {"red", "green", "blue"};
+                for (int i = 0; i < 3; ++i)
+                    if (channels.contains(names[i])) props.channelCurves[i] = readCurve(channels.at(names[i]));
             }
+        }
+        if (edit.contains("hue") || edit.contains("saturation")) {
+            Require(props.kind == LayerKind::HueSaturation, "Hue and saturation require a Hue / Saturation layer.");
+            if (edit.contains("hue")) props.hue = Number(edit.at("hue"), -180, 180);
+            if (edit.contains("saturation")) props.saturation = Number(edit.at("saturation"), -1, 1);
         }
         if (edit.contains("channel_mix")) {
             Require(layer->props.kind == LayerKind::BlackWhite, "Channel mix requires a Black & White layer.");
@@ -491,8 +517,9 @@ Result EditorHost::Call(const std::string& tool, const Json& args) {
     if (tool == "preview_document") return Preview(args);
     if (tool == "inspect_histogram") {
         Fields(args, {});
-        return {{{"document_id", m_Id}, {"revision", m_Revision},
-            {"bins", Compositor().Histogram(Document().layers)}}, {}};
+        const auto histogram = Compositor().HistogramRgb(Document().layers);
+        return {{{"document_id", m_Id}, {"revision", m_Revision}, {"bins", histogram.luminance},
+            {"red", histogram.red}, {"green", histogram.green}, {"blue", histogram.blue}}, {}};
     }
     if (tool == "sample_pixel") {
         Fields(args, {"x", "y"});
@@ -620,13 +647,19 @@ Json EditorHost::Tools() {
             {"x", "y", "width", "height"}),
         Operation("document.reset_canvas_crop", Json::object(), Json::array()),
         Operation("document.set_print_resolution", {{"ppi", ppi}}, {"ppi"}),
-        Operation("layer.add", {{"kind", {{"type", "string"}, {"enum", {"raster", "brightness_contrast", "levels", "curves", "black_white", "group"}}}},
+        Operation("layer.add", {{"kind", {{"type", "string"}, {"enum", {"raster", "brightness_contrast", "levels", "curves", "black_white", "group", "hue_saturation"}}}},
             {"name", text}}, {"kind"}),
         Operation("layer.update", {{"layer_id", positive}, {"name", text}, {"opacity", unit},
             {"visible", boolean}, {"locked", boolean}, {"blend", {{"type", "integer"}, {"minimum", 0}, {"maximum", 5}}},
             {"x", integer}, {"y", integer}, {"brightness", signedUnit}, {"contrast", signedUnit},
             {"curve_points", curvePoints}, {"channel_mix", channelMix},
+            {"curve_channels", {{"type", "object"}, {"properties", {
+                {"red", curvePoints}, {"green", curvePoints}, {"blue", curvePoints}}},
+                {"additionalProperties", false}, {"minProperties", 1}}},
+            {"hue", {{"type", "number"}, {"minimum", -180}, {"maximum", 180}}}, {"saturation", signedUnit},
             {"black_point", unit}, {"white_point", unit}, {"gamma", {{"type", "number"}, {"minimum", 0.1}, {"maximum", 10}}}}, Json::array()),
+        Operation("layer.apply_tone_preset", {{"layer_id", positive}, {"preset", {{"type", "string"},
+            {"enum", {"reset", "lift", "contrast", "soft_contrast", "red_filter", "desaturate", "vivid"}}}}}, {"preset"}),
         Operation("layer.transform", {{"layer_id", positive}, {"x", integer}, {"y", integer},
             {"scale_x", affineScale}, {"scale_y", affineScale},
             {"rotation", {{"type", "number"}, {"minimum", -180}, {"maximum", 180}}},
@@ -689,7 +722,7 @@ Json EditorHost::Tools() {
         Tool("undo_document", "Undo a committed edit group.", revision, revisionKeys),
         Tool("redo_document", "Redo a committed edit group.", revision, revisionKeys),
         Tool("preview_document", "Return a PNG preview of the current composite.", {{"max_side", {{"type", "integer"}, {"minimum", 64}, {"maximum", 768}}}}),
-        Tool("inspect_histogram", "Read 256 luminance bins over the visible, nontransparent composite.", Json::object()),
+        Tool("inspect_histogram", "Read 256 bins per luminance, red, green and blue channel from the visible nontransparent composite.", Json::object()),
         Tool("sample_pixel", "Read a composite pixel as RGBA bytes at top-left-origin document coordinates.",
             {{"x", integer}, {"y", integer}}, {"x", "y"}),
         Tool("save_document", "Save as a layered .gsp project. Existing output requires overwrite=true.", output,

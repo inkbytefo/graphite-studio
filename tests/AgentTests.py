@@ -291,7 +291,7 @@ def test_mcp(binary, workspace, new, gpu):
     schema_operations = tools["edit_document"]["inputSchema"]["properties"]["operations"]["items"]["oneOf"]
     names = {operation["properties"]["op"]["const"] for operation in schema_operations}
     assert {"layer.select_many", "layer.group", "layer.ungroup", "layer.reparent", "layer.set_clipping",
-        "document.crop_canvas", "document.reset_canvas_crop", "layer.transform"} <= names
+        "document.crop_canvas", "document.reset_canvas_crop", "layer.transform", "layer.apply_tone_preset"} <= names
     assert {"selection.ellipse", "selection.invert", "selection.expand", "selection.contract"} <= names
     assert responses[3]["structuredContent"]["revision"] == 1
     if not gpu:
@@ -317,6 +317,42 @@ def test_mcp(binary, workspace, new, gpu):
     assert base64.b64decode(cli[2]["result"]["image_base64"]) == final
 
 
+def test_color_tone(binary, workspace, gpu):
+    rev1 = {"document_id": 1, "expected_revision": 1}
+    rev2 = {"document_id": 1, "expected_revision": 2}
+    inverted_red = [[0, 1], [1, 0]]
+    requests = [
+        request("new_document", name="Tone", width=8, height=4, background=[255, 0, 0, 255]),
+        request("edit_document", **rev1, operations=[
+            {"op": "layer.add", "kind": "curves"},
+            {"op": "layer.update", "curve_channels": {"red": inverted_red}},
+            {"op": "layer.add", "kind": "hue_saturation"},
+            {"op": "layer.apply_tone_preset", "preset": "vivid"},
+            {"op": "layer.update", "saturation": 0.5, "hue": 120},
+        ]),
+        request("edit_document", **rev2, operations=[
+            {"op": "layer.update", "hue": 181},
+        ]),
+        request("save_document", **rev2, path="tone.gsp"),
+    ]
+    if gpu:
+        requests.append(request("inspect_histogram"))
+    responses = run(binary, "--jsonl", workspace, requests)
+    assert responses[1]["ok"], responses[1]
+    red = responses[1]["result"]["layers"][1]
+    hue = responses[1]["result"]["layers"][2]
+    assert red["curve_points"] == [[0, 0], [1, 1]] and red["curve_channels"]["red"] == inverted_red
+    assert hue["hue"] == 120 and hue["saturation"] == 0.5
+    assert "desaturate" in hue["tone_presets"]
+    assert not responses[2]["ok"] and responses[3]["ok"]
+    restored = run(binary, "--jsonl", workspace, [request("open_document", path="tone.gsp")])
+    assert restored[0]["ok"] and restored[0]["result"]["layers"] == responses[1]["result"]["layers"]
+    if gpu:
+        bins = responses[4]["result"]
+        assert all(channel[0] == 32 and sum(channel) == 32
+                   for channel in [bins["bins"], bins["red"], bins["green"], bins["blue"]])
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("binary")
@@ -331,4 +367,5 @@ if __name__ == "__main__":
         test_canvas_crop(args.binary, workspace)
         test_affine(args.binary, workspace, args.gpu)
         test_selection_composition(args.binary, workspace)
+        test_color_tone(args.binary, workspace, args.gpu)
         test_mcp(args.binary, workspace, new, args.gpu)

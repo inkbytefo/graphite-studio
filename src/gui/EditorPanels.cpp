@@ -100,6 +100,7 @@ void Workspace::RenderLayers() {
         if (ImGui::MenuItem("Brightness / Contrast", nullptr, false, Enabled(Action::Adjustment))) Queue(Action::Adjustment);
         if (ImGui::MenuItem("Levels", nullptr, false, Enabled(Action::Levels))) Queue(Action::Levels);
         if (ImGui::MenuItem("Curves", nullptr, false, Enabled(Action::Curves))) Queue(Action::Curves);
+        if (ImGui::MenuItem("Hue / Saturation", nullptr, false, Enabled(Action::HueSaturation))) Queue(Action::HueSaturation);
         if (ImGui::MenuItem("Black & White", nullptr, false, Enabled(Action::BlackWhite))) Queue(Action::BlackWhite);
         ImGui::EndPopup();
     }
@@ -380,6 +381,14 @@ void Workspace::RenderProperties() {
         }
     } else if (props.kind == core::LayerKind::Curves) {
         RenderCurve(*layer);
+    } else if (props.kind == core::LayerKind::HueSaturation) {
+        auto proposed = props;
+        const auto before = props;
+        ImGui::SetNextItemWidth(width);
+        const bool changed = ImGui::SliderFloat("Hue", &proposed.hue, -180, 180, "%.0f deg",
+            ImGuiSliderFlags_AlwaysClamp);
+        TrackProperty(*layer, before, "Hue", proposed, changed);
+        slider("Saturation", &core::LayerProperties::saturation, -100, 100, "Saturation");
     } else if (props.kind == core::LayerKind::BlackWhite) {
         constexpr const char* channels[] = {"Red", "Green", "Blue"};
         for (int i = 0; i < 3; ++i) {
@@ -403,6 +412,17 @@ void Workspace::RenderProperties() {
     } else {
         slider("Brightness", &core::LayerProperties::brightness, -100, 100, "Brightness");
         slider("Contrast", &core::LayerProperties::contrast, -100, 100, "Contrast");
+    }
+    const auto presets = core::commands::TonePresets(props.kind);
+    if (!presets.empty()) {
+        ImGui::SetNextItemWidth(width);
+        if (ImGui::BeginCombo("Preset", "Choose a preset")) {
+            for (const auto& preset : presets) if (ImGui::Selectable(preset.label)) {
+                FinishProperty();
+                core::commands::SetTonePreset(*doc, layer->id, preset.id);
+            }
+            ImGui::EndCombo();
+        }
     }
     ImGui::EndDisabled();
     RenderHistogram(*doc);

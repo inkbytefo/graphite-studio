@@ -15,7 +15,8 @@ constexpr std::array<char, 8> Magic{'G', 'R', 'A', 'P', 'H', 'I', 'T', 'E'};
 constexpr std::uint32_t HierarchyVersion = 5;
 constexpr std::uint32_t CropVersion = 6;
 constexpr std::uint32_t AffineVersion = 7;
-constexpr auto Version = AffineVersion;
+constexpr std::uint32_t ColorVersion = 8;
+constexpr auto Version = ColorVersion;
 constexpr std::uint32_t NameLimit = 1024;
 
 void Write(std::ostream& out, std::uint32_t value) {
@@ -165,7 +166,7 @@ std::unique_ptr<Document> Document::OpenProject(const std::filesystem::path& pat
     for (std::uint32_t i = 0; i < count; ++i) {
         LayerProperties props{ReadName(in)};
         const auto kind = Read(in), flags = Read(in), blend = Read(in);
-        Require(kind <= (version == 1 ? 1u : version == 2 ? 2u : version < 5 ? 4u : 5u) && flags <= (version >= 5 ? 15u : 7u) && blend < std::uint32_t(BlendMode::Count), "Invalid layer metadata.");
+        Require(kind <= (version == 1 ? 1u : version == 2 ? 2u : version < 5 ? 4u : version < ColorVersion ? 5u : 6u) && flags <= (version >= 5 ? 15u : 7u) && blend < std::uint32_t(BlendMode::Count), "Invalid layer metadata.");
         props.kind = static_cast<LayerKind>(kind);
         props.visible = flags & 1;
         props.locked = flags & 2;
@@ -187,16 +188,25 @@ std::unique_ptr<Document> Document::OpenProject(const std::filesystem::path& pat
             props.gamma = std::bit_cast<float>(Read(in));
         }
         if (version >= 3 && props.kind == LayerKind::Curves) {
-            const auto count = Read(in);
-            Require(count >= 2 && count <= MaxCurvePoints, "Invalid curve point count.");
-            props.curve.resize(count);
-            for (auto& [x, y] : props.curve) {
-                x = std::bit_cast<float>(Read(in));
-                y = std::bit_cast<float>(Read(in));
-            }
+            const auto readCurve = [&](ToneCurve& curve) {
+                const auto size = Read(in);
+                Require(size >= 2 && size <= MaxCurvePoints, "Invalid curve point count.");
+                curve.resize(size);
+                for (auto& [x, y] : curve) {
+                    x = std::bit_cast<float>(Read(in));
+                    y = std::bit_cast<float>(Read(in));
+                }
+            };
+            readCurve(props.curve);
+            if (version >= ColorVersion)
+                for (auto& curve : props.channelCurves) readCurve(curve);
         }
         if (version >= 3 && props.kind == LayerKind::BlackWhite)
             for (auto& weight : props.mix) weight = std::bit_cast<float>(Read(in));
+        if (version >= ColorVersion && props.kind == LayerKind::HueSaturation) {
+            props.hue = std::bit_cast<float>(Read(in));
+            props.saturation = std::bit_cast<float>(Read(in));
+        }
         Require(props.opacity >= 0 && props.opacity <= 1 && props.x >= -MaxDimension && props.x <= MaxDimension &&
             props.y >= -MaxDimension && props.y <= MaxDimension &&
             commands::ValidTone(props),
@@ -251,6 +261,13 @@ bool Document::SaveCopy(const std::filesystem::path& path, std::string& error, b
         if (crop != layers.SourceBounds()) version = CropVersion;
         for (int i = 0; i < layers.Count(); ++i)
             if (layers.At(i)->props.affine != AffineTransform{}) version = AffineVersion;
+        for (int i = 0; i < layers.Count(); ++i) {
+            const auto& props = layers.At(i)->props;
+            if (props.kind == LayerKind::HueSaturation ||
+                (props.kind == LayerKind::Curves &&
+                 std::any_of(props.channelCurves.begin(), props.channelCurves.end(),
+                     [](const auto& curve) { return curve != IdentityToneCurve; }))) version = ColorVersion;
+        }
         Write(out, version);
         Write(out, layers.Width());
         Write(out, layers.Height());
@@ -287,14 +304,23 @@ bool Document::SaveCopy(const std::filesystem::path& path, std::string& error, b
                 Write(out, std::bit_cast<std::uint32_t>(props.gamma));
             }
             if (props.kind == LayerKind::Curves) {
-                Write(out, static_cast<std::uint32_t>(props.curve.size()));
-                for (const auto& [x, y] : props.curve) {
-                    Write(out, std::bit_cast<std::uint32_t>(x));
-                    Write(out, std::bit_cast<std::uint32_t>(y));
-                }
+                const auto writeCurve = [&](const ToneCurve& curve) {
+                    Write(out, static_cast<std::uint32_t>(curve.size()));
+                    for (const auto& [x, y] : curve) {
+                        Write(out, std::bit_cast<std::uint32_t>(x));
+                        Write(out, std::bit_cast<std::uint32_t>(y));
+                    }
+                };
+                writeCurve(props.curve);
+                if (version >= ColorVersion)
+                    for (const auto& curve : props.channelCurves) writeCurve(curve);
             }
             if (props.kind == LayerKind::BlackWhite)
                 for (const auto weight : props.mix) Write(out, std::bit_cast<std::uint32_t>(weight));
+            if (props.kind == LayerKind::HueSaturation) {
+                Write(out, std::bit_cast<std::uint32_t>(props.hue));
+                Write(out, std::bit_cast<std::uint32_t>(props.saturation));
+            }
             if (version >= 5) Write(out, props.parent ? layers.Index(props.parent) + 1 : 0);
             for (auto* raster : {layer->image.get(), layer->mask.get()}) {
                 if (raster) out.write(reinterpret_cast<const char*>(raster->Pixels().data()), raster->Pixels().size());

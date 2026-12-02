@@ -2,12 +2,19 @@
 #include "core/Document.h"
 #include <functional>
 #include <span>
+#include <string_view>
 
 namespace core::commands {
 
 void Commit(Document& document, const char* action);
 bool AddLayer(Document& document, LayerKind kind, std::string name = {});
 bool ValidTone(const LayerProperties& props);
+struct TonePreset {
+    const char* id;
+    const char* label;
+};
+std::span<const TonePreset> TonePresets(LayerKind kind);
+bool SetTonePreset(Document& document, std::uint64_t id, std::string_view preset);
 bool UpdateLayer(Document& document, std::uint64_t id, const LayerProperties& props,
                  const char* historyLabel = nullptr);
 bool SetLayerTransform(Document& document, std::uint64_t id, int x, int y, const AffineTransform& transform);
