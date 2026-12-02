@@ -1,4 +1,5 @@
 #include "LiveTransport.h"
+#include "EditorContract.h"
 #include "core/StagedFile.h"
 #include <chrono>
 #include <fstream>
@@ -99,7 +100,8 @@ void LiveTransport::Poll(const std::function<Result(const std::string&, const Js
             response = {{"ok", true}, {"data", result.data}, {"png", Json::binary(result.png)}};
             if (result.png.empty()) response.erase("png");
         } catch (const std::exception& failure) {
-            response = {{"ok", false}, {"error", failure.what()}};
+            response = DescribeError(failure);
+            response["ok"] = false;
         }
         Remove(request);
         Write(m_Path / ResponseName(id), response);
@@ -121,7 +123,9 @@ Result LiveTransport::Call(const std::string& tool, const Json& args) const {
             if (fs::exists(response)) {
                 const auto result = Read(response);
                 Remove(response);
-                if (!result.value("ok", false)) throw std::runtime_error(result.value("error", "Live editor request failed."));
+                if (!result.value("ok", false))
+                    throw ProtocolError(result.value("error_code", "execution_error"),
+                        result.value("error", "Live editor request failed."), result.value("operation_index", std::size_t{}));
                 core::Bytes png;
                 if (result.contains("png")) png = result.at("png").get_binary();
                 return {result.at("data"), std::move(png)};
@@ -142,7 +146,7 @@ Json LiveTransport::Tools() {
         if (name == "edit_document") {
             name = "propose_edit";
             tool["description"] = "Prepare a reversible edit for the person using the desktop. Returns a proposal ID. Only the desktop Approve button applies the proposal.";
-        } else if (name != "inspect_document" && name != "preview_document" && name != "sample_pixel" && name != "inspect_histogram") {
+        } else if (!IsInspectionTool(name.get_ref<const std::string&>())) {
             continue;
         }
         result.push_back(std::move(tool));

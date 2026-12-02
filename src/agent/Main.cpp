@@ -1,4 +1,5 @@
 #include "EditorHost.h"
+#include "EditorContract.h"
 #include "LiveTransport.h"
 #include <iostream>
 #include <optional>
@@ -60,7 +61,8 @@ std::optional<Json> Mcp(EditorHost* local, const agent::LiveTransport* live, con
             const auto args = params.value("arguments", Json::object());
             result = ToolOutput(live ? live->Call(name, args) : local->Call(name, args));
         } catch (const std::exception& error) {
-            result = {{"content", Json::array({{{"type", "text"}, {"text", error.what()}}})}, {"isError", true}};
+            result = {{"content", Json::array({{{"type", "text"}, {"text", error.what()}}})},
+                {"structuredContent", agent::DescribeError(error)}, {"isError", true}};
         }
     } else {
         return RpcError(id, -32601, "Unknown method");
@@ -107,9 +109,13 @@ int Run(std::string_view mode, const std::filesystem::path& workspace) {
             }
         } catch (const Json::parse_error&) {
             if (mcp) Send(RpcError(nullptr, -32700, "Parse error"));
-            else Send({{"ok", false}, {"error", "Invalid JSON request."}});
+            else Send({{"ok", false}, {"error", "Invalid JSON request."}, {"error_code", "invalid_argument"}});
         } catch (const std::exception& error) {
-            if (!mcp) Send({{"ok", false}, {"error", error.what()}});
+            if (!mcp) {
+                auto failure = agent::DescribeError(error);
+                failure["ok"] = false;
+                Send(failure);
+            }
             else if (!request.is_object() || request.contains("id"))
                 Send(RpcError(request.is_object() ? request.value("id", Json(nullptr)) : Json(nullptr), -32602, error.what()));
         }

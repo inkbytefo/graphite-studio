@@ -132,8 +132,11 @@ if(BUILD_TESTING)
         find_package(Python3 REQUIRED COMPONENTS Interpreter)
         add_test(NAME agent-protocol COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/AgentTests.py $<TARGET_FILE:graphite-agent>)
+        add_test(NAME agent-contract COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/ContractTests.py $<TARGET_FILE:graphite-agent>)
     endif()
 endif()
+
 option(GRAPHITE_BUILD_BENCHMARKS "Build the A08 desktop performance benchmark" OFF)
 if(GRAPHITE_BUILD_BENCHMARKS)
     add_executable(graphite-benchmark benchmarks/EditorBenchmark.cpp)

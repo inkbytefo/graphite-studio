@@ -1,4 +1,5 @@
 #include "EditorHost.h"
+#include "EditorContract.h"
 #include "core/BrushEngine.h"
 #include "core/DocumentCommands.h"
 #include "core/Image.h"
@@ -12,12 +13,12 @@ namespace {
 using core::Document;
 using core::LayerKind;
 
-void Require(bool value, const std::string& message) {
-    if (!value) throw std::runtime_error(message);
+void Require(bool value, const std::string& message, const char* code = "invalid_argument") {
+    if (!value) throw ProtocolError(code, message);
 }
 
 const Json& Field(const Json& args, const char* key) {
-    if (!args.is_object() || !args.contains(key)) throw std::runtime_error(std::string("Missing field: ") + key);
+    if (!args.is_object() || !args.contains(key)) throw ProtocolError("invalid_argument", std::string("Missing field: ") + key);
     return args.at(key);
 }
 
@@ -135,14 +136,14 @@ std::filesystem::path EditorHost::Resolve(const Json& args, bool input) const {
 
 core::Document& EditorHost::Document() const {
     if (m_LiveDocument) return *m_LiveDocument;
-    Require(m_Document != nullptr, "No document is open.");
+    Require(m_Document != nullptr, "No document is open.", "no_document");
     return *m_Document;
 }
 
 core::Document& EditorHost::RequireRevision(const Json& args) const {
     auto& doc = Document();
     Require(m_Id == Id(args, "document_id") && m_Revision == Id(args, "expected_revision"),
-        "Revision conflict. Inspect the document before retrying.");
+        "Revision conflict. Inspect the document before retrying.", "revision_conflict");
     return doc;
 }
 
@@ -425,7 +426,7 @@ Result EditorHost::Preview(const Json& args) {
     auto& doc = Document();
     const int limit = args.contains("max_side") ? Int(args.at("max_side"), 64, 768) : 512;
     const auto image = Compositor().ReadPreview(doc.layers, limit);
-    Require(!image.pixels.empty(), "Composite could not be rendered.");
+    Require(!image.pixels.empty(), "Composite could not be rendered.", "render_error");
     core::Image preview(image.width, image.height);
     std::copy(image.pixels.begin(), image.pixels.end(), preview.GetPixels());
     auto png = preview.EncodePng();
@@ -436,9 +437,17 @@ Result EditorHost::Preview(const Json& args) {
 
 Result EditorHost::Call(const std::string& tool, const Json& args) {
     Require(args.is_object(), "Tool arguments must be an object.");
+    if (tool == "get_editor_contract") {
+        Fields(args, {});
+        return {EditorContract(m_LiveDocument != nullptr), {}};
+    }
+    const bool review = tool == "preview_edit" || tool == "edit_document";
     if (m_LiveDocument)
-        Require(tool == "inspect_document" || tool == "preview_document" || tool == "sample_pixel" || tool == "inspect_histogram" ||
-            tool == "preview_edit" || tool == "edit_document", "Tool is unavailable in a live document.");
+        Require(IsInspectionTool(tool) || review, "Tool is unavailable in a live document.", "unsupported_tool");
+    else if (!IsInspectionTool(tool) && !review &&
+        tool != "open_document" && tool != "new_document" && tool != "close_document" &&
+        tool != "undo_document" && tool != "redo_document" && tool != "save_document" && tool != "export_image")
+        throw ProtocolError("unknown_tool", "Unknown tool: " + tool);
     if (tool == "inspect_document") {
         Fields(args, {});
         return {Describe(), {}};
@@ -480,7 +489,7 @@ Result EditorHost::Call(const std::string& tool, const Json& args) {
     auto& doc = RequireRevision(args);
     if (tool == "close_document") {
         Fields(args, {"document_id", "expected_revision", "discard"});
-        Require(!doc.Dirty() || args.value("discard", false), "Unsaved changes. Save or set discard=true.");
+        Require(!doc.Dirty() || args.value("discard", false), "Unsaved changes. Save or set discard=true.", "unsaved_changes");
         Replace(nullptr);
         return {{{"closed", true}}, {}};
     }
@@ -497,7 +506,7 @@ Result EditorHost::Call(const std::string& tool, const Json& args) {
                 try {
                     Require(Edit(doc, operations[index]), "Edit is not valid for the current layer or selection.");
                 } catch (const std::exception& error) {
-                    throw std::runtime_error("Operation " + std::to_string(index + 1) + ": " + error.what());
+                    throw ProtocolError("invalid_edit", "Operation " + std::to_string(index + 1) + ": " + error.what(), index + 1);
                 }
             }
             if (preview) {
@@ -513,7 +522,7 @@ Result EditorHost::Call(const std::string& tool, const Json& args) {
     if (tool == "undo_document" || tool == "redo_document") {
         Fields(args, {"document_id", "expected_revision"});
         const bool changed = tool == "undo_document" ? doc.history.Undo(doc.layers) : doc.history.Redo(doc.layers);
-        Require(changed, "No history state in that direction.");
+        Require(changed, "No history state in that direction.", "nothing_to_undo");
         ++m_Revision;
         return {Describe(), {}};
     }
@@ -525,14 +534,14 @@ Result EditorHost::Call(const std::string& tool, const Json& args) {
         if (tool == "save_document") {
             std::string error;
             const bool saved = doc.Save(path, error, overwrite);
-            Require(saved, error);
+            Require(saved, error, "io_error");
         } else {
             Require(Compositor().Export(doc.layers, path, overwrite), "Export failed. Use PNG, JPEG, BMP or TGA.");
         }
         return {{{"path", core::PathText(path.lexically_relative(m_Workspace))}, {"document_id", m_Id},
             {"revision", m_Revision}, {"dirty", doc.Dirty()}}, {}};
     }
-    throw std::runtime_error("Unknown tool: " + tool);
+    throw ProtocolError("unknown_tool", "Unknown tool: " + tool);
 }
 
 Json EditorHost::Tools() {
@@ -624,6 +633,7 @@ Json EditorHost::Tools() {
     auto previewEdit = batch;
     previewEdit["max_side"] = {{"type", "integer"}, {"minimum", 64}, {"maximum", 768}};
     return Json::array({
+        Tool("get_editor_contract", "Read the versioned edit, coordinate, approval and error contract without an open document.", Json::object()),
         Tool("open_document", "Open a layered GSP or raster image from a workspace-relative path.", {{"path", text}}, {"path"}),
         Tool("new_document", "Create a raster document with an optional RGBA background in [0,255].",
             {{"name", text}, {"width", positive}, {"height", positive}, {"background", background}, {"ppi", ppi}}, {"name", "width", "height"}),

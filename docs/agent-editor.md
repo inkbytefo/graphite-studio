@@ -1,5 +1,7 @@
 # Graphite Studio CLI ve MCP
 
+[Sürümlü GUI ve ajan sözleşmesi](editor-command-contract.md) · Başlamadan önce `get_editor_contract` ile kapsamı ve hata kodlarını keşfedin.
+
 `graphite-agent` tek belge açık tutan yerel bir düzenleme oturumudur. Masaüstü uygulamasıyla aynı belge modelini, fırça motorunu, geçmişi ve OpenGL kompozitini kullanır. Bağımsız oturuma ek olarak ajan, aşağıdaki canlı bağlantıyla masaüstünde açık olan belgeyi de kullanabilir.
 
 ## Çalıştırma

@@ -1,4 +1,5 @@
 #include "agent/LiveSession.h"
+#include "EditorContract.h"
 #include "LiveTransport.h"
 #include "core/Image.h"
 #include <chrono>
@@ -68,24 +69,28 @@ struct LiveSession::State {
 
     Result Dispatch(const std::string& tool, const Json& args, core::Document* doc, std::uint64_t tab,
                     core::Compositor& compositor, bool stable) {
-        if (!args.is_object()) throw std::runtime_error("Expected object arguments.");
+        if (!args.is_object()) throw ProtocolError("invalid_argument", "Expected object arguments.");
+        if (tool == "get_editor_contract") {
+            if (!args.empty()) throw ProtocolError("invalid_argument", "Contract query has no arguments.");
+            return {EditorContract(true), {}};
+        }
         if (tool == "proposal_status") {
             if (args.size() != 1 || !args.contains("proposal_id") || !args.at("proposal_id").is_number_unsigned())
-                throw std::runtime_error("A positive proposal_id is required.");
+                throw ProtocolError("invalid_argument", "A positive proposal_id is required.");
             const auto id = args.at("proposal_id").get<std::uint64_t>();
             if (proposal && proposal->id == id)
                 return {{{"proposal_id", id}, {"status", proposal->view.stale ? "stale" : "pending"}}, {}};
             for (const auto& item : receipts)
                 if (item.first == id) return {item.second, {}};
-            throw std::runtime_error("Proposal is unknown or its receipt expired.");
+            throw ProtocolError("proposal_not_found", "Proposal is unknown or its receipt expired.");
         }
-        if (!doc) throw std::runtime_error("The desktop has no active document.");
-        if (!stable) throw std::runtime_error("The desktop is editing. Retry after the active gesture finishes.");
+        if (!doc) throw ProtocolError("no_document", "The desktop has no active document.");
+        if (!stable) throw ProtocolError("editor_busy", "The desktop is editing. Retry after the active gesture finishes.");
         EditorHost editor(*doc, compositor, tab, revision);
-        if (tool == "inspect_document" || tool == "preview_document" || tool == "sample_pixel" || tool == "inspect_histogram")
+        if (IsInspectionTool(tool))
             return editor.Call(tool, args);
-        if (tool != "propose_edit") throw std::runtime_error("The tool is unavailable in a live session.");
-        if (proposal) throw std::runtime_error("A proposal is already awaiting a desktop decision.");
+        if (tool != "propose_edit") throw ProtocolError("unsupported_tool", "The tool is unavailable in a live session.");
+        if (proposal) throw ProtocolError("proposal_pending", "A proposal is already awaiting a desktop decision.");
 
         const Json previewArgs = {{"max_side", 512}};
         const auto before = editor.Call("preview_document", previewArgs);

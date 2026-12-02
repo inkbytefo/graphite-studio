@@ -5,6 +5,7 @@
 #ifdef GRAPHITE_LIVE_AGENT
 #include "agent/LiveSession.h"
 #include "LiveTransport.h"
+#include "EditorContract.h"
 #include <future>
 #include <thread>
 #endif
@@ -691,9 +692,14 @@ void TestLiveAgent() {
         return agent::Json{{"document_id", 1}, {"expected_revision", revision}, {"label", "Live test"},
             {"operations", agent::Json::array({{{"op", "layer.add"}, {"kind", "curves"}}})}};
     };
+    const auto contract = ask("get_editor_contract", agent::Json::object()).data;
+    Check(contract.at("schema_version") == 1 && contract.at("mode") == "live" &&
+        contract.at("mutation").at("requires_desktop_approval") == true, "Discover live approval contract");
     auto args = submit();
     bool refused = false;
-    try { ask("edit_document", args); } catch (const std::runtime_error&) { refused = true; }
+    try { ask("edit_document", args); } catch (const agent::ProtocolError& error) {
+        refused = error.Code() == "unsupported_tool";
+    }
     Check(refused && doc->layers.Count() == 1, "A client must not bypass review");
     auto first = ask("propose_edit", args).data;
     Check(live.Pending() && doc->layers.Count() == 1, "Pending proposal should preserve live layers");
