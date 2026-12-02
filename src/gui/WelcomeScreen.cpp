@@ -1,4 +1,5 @@
 #include "gui/WelcomeScreen.h"
+#include "gui/NativeAccessibility.h"
 #include "gui/BrandAssets.h"
 #include "gui/DocumentPresets.h"
 #include "gui/RecentProjects.h"
@@ -27,7 +28,7 @@ bool RecentCard(const RecentProject& project, ImVec2 size) {
     ImGui::PushID(path.c_str());
     const auto a = ImGui::GetCursorScreenPos();
     const ImVec2 b{a.x + size.x, a.y + size.y};
-    const bool opened = ImGui::Button((name + "###RecentProject").c_str(), size);
+    const bool opened = AccessibleButton((name + "###RecentProject").c_str(), size);
     const bool highlighted = ImGui::IsItemHovered() || ImGui::IsItemFocused();
     auto* draw = ImGui::GetWindowDrawList();
     draw->AddRectFilled(a, b, tokens::CardCaption, tokens::CardRadius);
@@ -65,7 +66,7 @@ bool ActionButton(const char* label, const char* shortcut, float width, bool pri
         ImGui::PushStyleColor(ImGuiCol_Text, tokens::PrimaryText);
     }
     ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, {0.f, .5f});
-    const bool clicked = ImGui::Button(label, {width, tokens::ActionHeight});
+    const bool clicked = AccessibleButton(label, {width, tokens::ActionHeight});
     ImGui::PopStyleVar();
     if (primary) ImGui::PopStyleColor(4);
     if (shortcut && *shortcut) {
@@ -97,7 +98,7 @@ WelcomeSelection RenderActions(const BrandAssets& brand, ImVec2 origin, float wi
         const int presetIndex = i == 0 ? A4Preset : SquarePreset;
         const auto& preset = DocumentPresets[presetIndex];
         ImGui::SetCursorScreenPos({origin.x + (buttonWidth + gap) * i, body + 157});
-        if (ImGui::Button(preset.label, {buttonWidth, tokens::PresetHeight})) {
+        if (AccessibleButton(preset.label, {buttonWidth, tokens::PresetHeight})) {
             result = {WelcomeAction::New, {}, presetIndex};
         }
         ImGui::SetItemTooltip("%d × %d px · %d PPI", preset.width, preset.height, preset.ppi);

@@ -1,4 +1,5 @@
 #include "gui/Workspace.h"
+#include "gui/NativeAccessibility.h"
 #include <algorithm>
 #include <random>
 
@@ -124,7 +125,7 @@ void Workspace::RenderRecovery() {
         }
         ImGui::EndChild();
     }
-    if (ImGui::Button("Close") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+    if (AccessibleButton("Close") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
 }
 

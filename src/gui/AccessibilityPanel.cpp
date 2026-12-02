@@ -1,4 +1,5 @@
 #include "gui/Workspace.h"
+#include "gui/NativeAccessibility.h"
 #include "core/StagedFile.h"
 #include <algorithm>
 #include <cstdio>
@@ -161,11 +162,15 @@ void Workspace::RenderAccessibility() {
     ImGui::SetNextItemWidth(175);
     ImGui::SliderInt("Interface scale", &draft.scalePercent, AccessibilitySettings::MinScale,
         AccessibilitySettings::MaxScale, "%d%%");
-    ImGui::Checkbox("Always show keyboard focus", &draft.alwaysShowFocus);
+    NativeAccessibleItem("Interface scale", AccessibleRole::Slider);
+    AccessibleCheckbox("Always show keyboard focus", &draft.alwaysShowFocus);
     ImGui::Separator();
     ImGui::SetNextItemWidth(std::max(80.f, ImGui::GetContentRegionAvail().x -
         ImGui::CalcTextSize("Command or tool").x - ImGui::GetStyle().ItemInnerSpacing.x));
-    if (ImGui::BeginCombo("Command or tool", selected == definitions.end() ? "Choose a shortcut" : selected->label.c_str())) {
+    const bool commandCombo = ImGui::BeginCombo("Command or tool",
+        selected == definitions.end() ? "Choose a shortcut" : selected->label.c_str());
+    if (!commandCombo) NativeAccessibleItem("Command or tool", AccessibleRole::ComboBox);
+    if (commandCombo) {
         for (auto it = definitions.begin(); it != definitions.end(); ++it) {
             if (!it->customizable || !ImGui::Selectable(it->label.c_str(), selected == it)) continue;
             selected = it;
@@ -179,7 +184,8 @@ void Workspace::RenderAccessibility() {
     ImGui::SetNextItemWidth(185);
     if (ImGui::InputText("Shortcut", m_AccessibilityChordText.data(), m_AccessibilityChordText.size()))
         m_AccessibilityError.clear();
-    if (ImGui::Button("Set shortcut") && selected != definitions.end()) {
+    NativeAccessibleItem("Shortcut", AccessibleRole::Entry);
+    if (AccessibleButton("Set shortcut") && selected != definitions.end()) {
         const auto chord = ParseShortcut(m_AccessibilityChordText.data());
         if (!chord) m_AccessibilityError = "Enter a key such as Ctrl+Shift+J or None.";
         else if (!draft.SetBinding(selected->id, *chord, definitions))
@@ -190,7 +196,7 @@ void Workspace::RenderAccessibility() {
         }
     }
     ImGui::SameLine();
-    if (ImGui::Button("Reset shortcut") && selected != definitions.end()) {
+    if (AccessibleButton("Reset shortcut") && selected != definitions.end()) {
         if (!draft.SetBinding(selected->id, selected->defaultChord, definitions))
             m_AccessibilityError = "The default shortcut is currently assigned to another command.";
         else {
@@ -199,7 +205,7 @@ void Workspace::RenderAccessibility() {
         }
     }
     ImGui::EndDisabled();
-    if (ImGui::Button("Reset all shortcuts")) {
+    if (AccessibleButton("Reset all shortcuts")) {
         draft.ResetBindings();
         m_AccessibilityError.clear();
         if (selected != definitions.end()) loadChord(*selected);
@@ -207,12 +213,12 @@ void Workspace::RenderAccessibility() {
     ImGui::TextWrapped("Use a letter, number, function key or punctuation. Enter None to disable a shortcut. Navigation and system shortcuts stay reserved.");
     if (!m_AccessibilityError.empty()) ImGui::TextWrapped("%s", m_AccessibilityError.c_str());
     ImGui::Separator();
-    if (ImGui::Button("Save preferences") && SaveAccessibility(draft)) {
+    if (AccessibleButton("Save preferences") && SaveAccessibility(draft)) {
         m_Accessibility = draft;
         ImGui::CloseCurrentPopup();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+    if (AccessibleButton("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
 }
 

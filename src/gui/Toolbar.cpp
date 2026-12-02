@@ -1,4 +1,5 @@
 #include "gui/Workspace.h"
+#include "gui/NativeAccessibility.h"
 #include "gui/BrandAssets.h"
 #include "gui/Theme.h"
 #include <algorithm>
@@ -26,7 +27,7 @@ void BrushPercent(const char* label, float& value, float min = 0.0f, float max =
 }
 
 void BrushSettings(core::BrushParams& brush, const char* tabletStatus) {
-    if (ImGui::Button("Brush...")) ImGui::OpenPopup("Brush settings");
+    if (AccessibleButton("Brush...")) ImGui::OpenPopup("Brush settings");
     ImGui::SetItemTooltip("Presets, tip, flow, spacing, smoothing and pen pressure");
     if (!ImGui::BeginPopup("Brush settings")) return;
     ImGui::TextUnformatted("Brush settings");
@@ -69,7 +70,7 @@ void Workspace::RenderToolbar() {
             const bool selected = m_Canvas.ActiveTool() == tool.tool;
             if (selected) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
             const auto label = std::string(tool.name) + "###Tool";
-            const bool activated = NamedIconButton(label.c_str(), {width, 40});
+            const bool activated = AccessibleIconButton(label.c_str(), {width, 40});
             if (activated) m_Tool = tool.tool;
             if (selected) ImGui::PopStyleColor();
             const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
@@ -90,11 +91,11 @@ void Workspace::RenderToolbar() {
             ImGui::OpenPopup("Foreground color");
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Foreground color");
         const float half = (width - ImGui::GetStyle().ItemSpacing.x) * .5f;
-        if (NamedIconButton("Swap foreground and background colors###SwapColors", {half, 24})) std::swap(color, m_BackgroundInk);
+        if (AccessibleIconButton("Swap foreground and background colors###SwapColors", {half, 24})) std::swap(color, m_BackgroundInk);
         m_Brand.DrawItemIcon(Icon::SwapColor, 21, ImGui::GetColorU32(Muted));
         ImGui::SetItemTooltip("Swap foreground and background colors");
         ImGui::SameLine();
-        if (NamedIconButton("Reset foreground and background colors###ResetColors", {half, 24})) {
+        if (AccessibleIconButton("Reset foreground and background colors###ResetColors", {half, 24})) {
             color = core::BrushParams{}.color;
             m_BackgroundInk = {1, 1, 1, 1};
         }
@@ -155,11 +156,11 @@ void Workspace::RenderOptions() {
         ImGui::SetItemTooltip("Selection mode. Shift: add; Alt: subtract; Shift+Alt: intersect.");
         ImGui::SameLine();
         ImGui::BeginDisabled(!Enabled(Action::Deselect));
-        if (ImGui::Button("Deselect")) Queue(Action::Deselect);
+        if (AccessibleButton("Deselect")) Queue(Action::Deselect);
         ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::BeginDisabled(!Enabled(Action::AddMask) || !Enabled(Action::Deselect));
-        if (ImGui::Button("Make mask")) Queue(Action::AddMask);
+        if (AccessibleButton("Make mask")) Queue(Action::AddMask);
         ImGui::EndDisabled();
     } else if (tool == Tool::Move) {
         if (const auto* doc = Active(); doc && doc->layers.Selected()) {
@@ -170,9 +171,9 @@ void Workspace::RenderOptions() {
     } else if (tool == Tool::Zoom) {
         ImGui::SameLine(112);
         ImGui::BeginDisabled(!Active());
-        if (ImGui::Button("−")) Queue(Action::ZoomOut);
+        if (AccessibleButton("−")) Queue(Action::ZoomOut);
         ImGui::SameLine();
-        if (ImGui::Button("+")) Queue(Action::ZoomIn);
+        if (AccessibleButton("+")) Queue(Action::ZoomIn);
         ImGui::EndDisabled();
     }
 
@@ -187,12 +188,12 @@ void Workspace::RenderOptions() {
     const float controlsWidth = fitWidth + actualWidth + focusWidth + 2 * style.ItemSpacing.x;
     ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - controlsWidth - style.WindowPadding.x));
     ImGui::BeginDisabled(!Active());
-    if (ImGui::Button("Fit", {fitWidth, 0})) Queue(Action::Fit);
+    if (AccessibleButton("Fit", {fitWidth, 0})) Queue(Action::Fit);
     ImGui::SameLine();
-    if (ImGui::Button("100%", {actualWidth, 0})) Queue(Action::Actual);
+    if (AccessibleButton("100%", {actualWidth, 0})) Queue(Action::Actual);
     ImGui::EndDisabled();
     ImGui::SameLine();
-    if (ImGui::Button(focusLabel, {focusWidth, 0})) Queue(Action::Focus);
+    if (AccessibleButton(focusLabel, {focusWidth, 0})) Queue(Action::Focus);
     ImGui::EndChild();
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();

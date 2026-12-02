@@ -1,4 +1,5 @@
 #include "gui/Workspace.h"
+#include "gui/NativeAccessibility.h"
 #include "gui/BrandAssets.h"
 #include "gui/WelcomeScreen.h"
 #include "gui/Theme.h"
@@ -496,7 +497,7 @@ void Workspace::RenderMenu(GLFWwindow* window) {
             const bool toggled = (command.action == Action::Focus && m_Focus) ||
                 (command.action == Action::PixelGrid && m_Canvas.ShowGrid());
             const auto shortcut = ShortcutLabel(command);
-            if (ImGui::MenuItem(command.text, shortcut.empty() ? nullptr : shortcut.c_str(), toggled, Enabled(command.action)))
+            if (AccessibleMenuItem(command.text, shortcut.empty() ? nullptr : shortcut.c_str(), toggled, Enabled(command.action)))
                 Queue(command.action);
         }
         if (index == static_cast<int>(Group::Workspace)) {
@@ -533,7 +534,9 @@ void Workspace::RenderMenu(GLFWwindow* window) {
     const auto binding = ActionShortcutLabel(Action::Palette);
     const auto search = std::string("Search commands") + (binding.empty() ? "" : "   " + binding);
     ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - ImGui::CalcTextSize(search.c_str()).x - 24));
-    if (ImGui::MenuItem((search + "###CommandSearch").c_str())) Queue(Action::Palette);
+    const bool clickedSearch = ImGui::MenuItem((search + "###CommandSearch").c_str());
+    const bool nativeSearch = NativeAccessibleItem("Search commands", AccessibleRole::MenuItem, true);
+    if (clickedSearch || nativeSearch) Queue(Action::Palette);
     ImGui::EndMenuBar();
 }
 

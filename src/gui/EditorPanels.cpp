@@ -1,4 +1,5 @@
 #include "gui/Workspace.h"
+#include "gui/NativeAccessibility.h"
 #include "gui/BrandAssets.h"
 #include "gui/Theme.h"
 #include "core/DocumentCommands.h"
@@ -20,7 +21,7 @@ void EmptyPanel() {
 void Thumb(const core::Raster* raster, bool selected, const char* id, const char* tooltip, bool& clicked) {
     const auto* style = &ImGui::GetStyle();
     const ImVec2 size{36, 29};
-    clicked = NamedIconButton(id, size);
+    clicked = AccessibleIconButton(id, size);
     ImGui::SetItemTooltip("%s", tooltip);
     const auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
     if (!ImGui::IsItemVisible()) return;
@@ -88,7 +89,7 @@ void Workspace::RenderLayers() {
     };
     const auto actionButton = [&](const char* text, Action action, const char* detail) {
         ImGui::BeginDisabled(!Enabled(action));
-        if (ImGui::Button(text)) Queue(action);
+        if (AccessibleButton(text)) Queue(action);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
             const auto* layer = stack.Selected();
             auto error = core::LayerTreeError::None;
@@ -104,7 +105,7 @@ void Workspace::RenderLayers() {
     sameLineIfFits("+ Mask");
     actionButton("+ Mask", Action::AddMask, "Add editable layer mask");
     sameLineIfFits("+ Tone");
-    if (ImGui::Button("+ Tone")) ImGui::OpenPopup("##Adjustments");
+    if (AccessibleButton("+ Tone")) ImGui::OpenPopup("##Adjustments");
     if (ImGui::BeginPopup("##Adjustments")) {
         if (ImGui::MenuItem("Brightness / Contrast", nullptr, false, Enabled(Action::Adjustment))) Queue(Action::Adjustment);
         if (ImGui::MenuItem("Levels", nullptr, false, Enabled(Action::Levels))) Queue(Action::Levels);
@@ -159,7 +160,7 @@ void Workspace::RenderLayers() {
             ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetCursorScreenPos(),
                 {ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x, ImGui::GetCursorScreenPos().y + 30},
                 ImGui::GetColorU32(ImGuiCol_Header), 3);
-        if (NamedIconButton(layer.props.visible ? "Hide layer###Visibility" : "Show layer###Visibility", {23, 29})) {
+        if (AccessibleIconButton(layer.props.visible ? "Hide layer###Visibility" : "Show layer###Visibility", {23, 29})) {
             FinishProperty();
             auto props = layer.props;
             props.visible = !props.visible;
@@ -172,7 +173,7 @@ void Workspace::RenderLayers() {
         bool thumb = false;
         if (group) {
             const bool collapsed = m_CollapsedGroups.contains(groupKey);
-            if (ImGui::Button(collapsed ? ">##Group" : "v##Group", {36, 29})) {
+            if (AccessibleButton(collapsed ? ">##Group" : "v##Group", {36, 29})) {
                 if (collapsed) m_CollapsedGroups.erase(groupKey);
                 else m_CollapsedGroups.insert(groupKey);
             }
@@ -194,7 +195,7 @@ void Workspace::RenderLayers() {
             }
             ImGui::SameLine();
         }
-        if (NamedIconButton(layer.props.locked ? "Unlock layer###Lock" : "Lock layer###Lock", {21, 29})) {
+        if (AccessibleIconButton(layer.props.locked ? "Unlock layer###Lock" : "Lock layer###Lock", {21, 29})) {
             FinishProperty();
             auto props = layer.props;
             props.locked = !props.locked;
@@ -210,7 +211,8 @@ void Workspace::RenderLayers() {
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0, 0, 0, 0));
         const bool selectedRow = ImGui::Selectable(item.c_str(), selected, ImGuiSelectableFlags_AllowDoubleClick, {0, 29});
         ImGui::PopStyleColor();
-        if (selectedRow) {
+        const bool nativeRow = NativeAccessibleItem(layer.props.name, AccessibleRole::Layer, true, selected);
+        if (selectedRow || nativeRow) {
             FinishProperty();
             const auto& io = ImGui::GetIO();
             if (io.KeyShift && stack.Selected()) {
@@ -309,7 +311,7 @@ void Workspace::RenderLayers() {
                     command.action != Action::Ungroup && command.action != Action::RasterizeGroup && command.action != Action::Clip &&
                     command.action != Action::Unclip && command.action != Action::MoveOut) continue;
                 const auto shortcut = ShortcutLabel(command);
-                if (ImGui::MenuItem(command.text, shortcut.empty() ? nullptr : shortcut.c_str(), false, Enabled(command.action)))
+                if (AccessibleMenuItem(command.text, shortcut.empty() ? nullptr : shortcut.c_str(), false, Enabled(command.action)))
                     Queue(command.action);
             }
         }
@@ -404,7 +406,7 @@ void Workspace::RenderProperties() {
             offset("Position X", &core::LayerProperties::x);
             offset("Position Y", &core::LayerProperties::y);
             ImGui::BeginDisabled(props.locked || !props.visible);
-            if (ImGui::Button("Transform layer...")) Queue(Action::TransformLayer);
+            if (AccessibleButton("Transform layer...")) Queue(Action::TransformLayer);
             ImGui::EndDisabled();
         }
     } else if (props.kind == core::LayerKind::Curves) {

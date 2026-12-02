@@ -1,6 +1,7 @@
 #include "core/Application.h"
 #include "core/Document.h"
 #include "gui/Theme.h"
+#include "gui/NativeAccessibility.h"
 #include "gui/BrandAssets.h"
 #include "gui/StartupScreen.h"
 #include "gui/Workspace.h"
@@ -41,6 +42,7 @@ void Drop(GLFWwindow* window, int count, const char** paths) {
 Application::Application() = default;
 
 Application::~Application() {
+    gui::ShutdownNativeAccessibility();
     if (m_Window) glfwMakeContextCurrent(m_Window);
     m_Workspace.reset();
     m_Brand.reset();
@@ -104,6 +106,7 @@ bool Application::Init() {
         return false;
     }
 
+    gui::InitializeNativeAccessibility();
     glfwShowWindow(m_Window);
     glfwPollEvents();
     m_StartupBegan = glfwGetTime();
@@ -144,9 +147,16 @@ void Application::BeginFrame() {
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
+    if (!gui::NativeAccessibilityAvailable()) return;
+    int x = 0, y = 0, width = 0, height = 0;
+    if (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND) glfwGetWindowPos(m_Window, &x, &y);
+    glfwGetWindowSize(m_Window, &width, &height);
+    gui::BeginNativeAccessibilityFrame(x, y, width, height,
+        glfwGetWindowAttrib(m_Window, GLFW_FOCUSED) == GLFW_TRUE);
 }
 
 void Application::PresentFrame() {
+    gui::EndNativeAccessibilityFrame();
     ImGui::Render();
     int width = 0, height = 0;
     glfwGetFramebufferSize(m_Window, &width, &height);

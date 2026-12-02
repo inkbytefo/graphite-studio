@@ -1,4 +1,5 @@
 #include "gui/Workspace.h"
+#include "gui/NativeAccessibility.h"
 #include "gui/ThemeTokens.h"
 #include <algorithm>
 #include <cctype>
@@ -61,14 +62,19 @@ void Workspace::RenderNew() {
         ImGui::SetNextItemWidth(202);
         if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
         ImGui::InputText("Name", m_NewName.data(), m_NewName.size());
+        NativeAccessibleItem("Name", AccessibleRole::Entry);
         ImGui::SetNextItemWidth(202);
         if (ImGui::InputInt("Width (px)", &m_Width, 0)) m_Preset = CustomPreset;
+        NativeAccessibleItem("Width (px)", AccessibleRole::Entry);
         ImGui::SetNextItemWidth(202);
         if (ImGui::InputInt("Height (px)", &m_Height, 0)) m_Preset = CustomPreset;
+        NativeAccessibleItem("Height (px)", AccessibleRole::Entry);
         ImGui::SetNextItemWidth(202);
         ImGui::Combo("Background", &m_Background, "Transparent\0White\0Black\0");
+        NativeAccessibleItem("Background", AccessibleRole::ComboBox);
         ImGui::SetNextItemWidth(202);
         if (ImGui::InputInt("Print PPI", &m_Ppi)) m_Preset = CustomPreset;
+        NativeAccessibleItem("Print PPI", AccessibleRole::Entry);
         ImGui::TableNextColumn();
         if (core::Document::ValidDimensions(m_Width, m_Height) &&
             m_Ppi >= core::LayerStack::MinPpi && m_Ppi <= core::LayerStack::MaxPpi) {
@@ -86,14 +92,14 @@ void Workspace::RenderNew() {
     if (!valid) ImGui::TextDisabled("Use 1–8192 px per side and at most 32 Mi pixels.");
     ImGui::Separator();
     ImGui::BeginDisabled(!valid);
-    if (ImGui::Button("Create", {115, 0}) || (valid && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Enter))) {
+    if (AccessibleButton("Create", {115, 0}) || (valid && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Enter))) {
         m_Create = true;
         ImGui::CloseCurrentPopup();
     }
     ImGui::SetItemTooltip("Create document (Ctrl+Enter)");
     ImGui::EndDisabled();
     ImGui::SameLine();
-    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+    if (AccessibleButton("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
 }
 
@@ -112,14 +118,14 @@ void Workspace::RenderPrintSize() {
         }
         ImGui::TextDisabled("Pixel dimensions are preserved. PNG exports include the print resolution.");
         ImGui::BeginDisabled(!valid);
-        if (ImGui::Button("Apply")) {
+        if (AccessibleButton("Apply")) {
             m_PrintJob = {m_Current, m_PrintPpi};
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndDisabled();
         ImGui::SameLine();
     }
-    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+    if (AccessibleButton("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
 }
 
@@ -180,22 +186,22 @@ void Workspace::RenderTransform() {
     field(); ImGui::DragFloat("Rotation", &t.degrees, 1, -180, 180, "%.1f degrees", clamp);
     field(); ImGui::DragFloat("Pivot X", &t.pivotX, .25f, -limit, limit, "%.1f px", clamp);
     field(); ImGui::DragFloat("Pivot Y", &t.pivotY, .25f, -limit, limit, "%.1f px", clamp);
-    if (ImGui::Button("Center pivot")) {
+    if (AccessibleButton("Center pivot")) {
         // Change the pivot field, with the new pivot reflected in the preview.
         t.pivotX = doc->layers.Width() * .5f;
         t.pivotY = doc->layers.Height() * .5f;
     }
     ImGui::SameLine();
-    if (ImGui::Button("Reset transform")) draft = {draft.layer, 0, 0, {}};
+    if (AccessibleButton("Reset transform")) draft = {draft.layer, 0, 0, {}};
     const bool valid = core::ValidAffine(t);
     if (valid) m_Canvas.SetTransformPreview(draft);
     ImGui::Separator();
     const bool editing = ImGui::IsAnyItemActive();
     ImGui::BeginDisabled(!valid);
-    const bool apply = ImGui::Button("Apply transform") || (!editing && valid && ImGui::IsKeyPressed(ImGuiKey_Enter));
+    const bool apply = AccessibleButton("Apply transform") || (!editing && valid && ImGui::IsKeyPressed(ImGuiKey_Enter));
     ImGui::EndDisabled();
     ImGui::SameLine();
-    const bool cancel = ImGui::Button("Cancel transform") || ImGui::IsKeyPressed(ImGuiKey_Escape);
+    const bool cancel = AccessibleButton("Cancel transform") || ImGui::IsKeyPressed(ImGuiKey_Escape);
     if (apply || cancel) {
         if (apply) m_TransformJob = std::pair{m_TransformTab, draft};
         m_Canvas.SetTransformPreview({});
@@ -215,12 +221,12 @@ void Workspace::RenderSelectionDialogs() {
         if (ImGui::Combo("Mode", &mode, core::commands::SelectionModeNames,
                          IM_ARRAYSIZE(core::commands::SelectionModeNames)))
             m_Canvas.SelectionMode() = static_cast<core::commands::SelectionMode>(mode);
-        if (ImGui::Button("Select")) {
+        if (AccessibleButton("Select")) {
             m_SelectionJob = {Action::ColorRange, m_Current};
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+        if (AccessibleButton("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
     if (m_ShowSelectionRadius) {
@@ -232,12 +238,12 @@ void Workspace::RenderSelectionDialogs() {
         ImGui::TextUnformatted(m_SelectionRadiusAction == Action::Feather ? "Feather selection" :
             m_SelectionRadiusAction == Action::ExpandSelection ? "Expand selection" : "Contract selection");
         ImGui::SliderInt("Radius (px)", &m_SelectionRadius, 1, 128);
-        if (ImGui::Button("Apply")) {
+        if (AccessibleButton("Apply")) {
             m_SelectionJob = {m_SelectionRadiusAction, m_Current};
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+        if (AccessibleButton("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
 }
@@ -254,13 +260,14 @@ void Workspace::RenderPath() {
     ImGui::SetNextItemWidth(-1);
     const bool enter = ImGui::InputTextWithHint("##Path", "File path", m_PathInput.data(), m_PathInput.size(),
         ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+    NativeAccessibleItem("File path", AccessibleRole::Entry);
     auto path = core::PathFromText(m_PathInput.data());
     if (mode != PathMode::Open && !path.empty() && path.extension().empty())
         path += mode == PathMode::Save ? ".gsp" : ".png";
     if (m_Overwrite != path) m_Overwrite.clear();
     if (!m_PathError.empty()) ImGui::TextWrapped("%s", m_PathError.c_str());
     if (!m_Overwrite.empty()) ImGui::TextWrapped("Replace the existing file?");
-    const bool clicked = ImGui::Button(!m_Overwrite.empty() ? "Replace file" :
+    const bool clicked = AccessibleButton(!m_Overwrite.empty() ? "Replace file" :
         mode == PathMode::Open ? "Open" : mode == PathMode::Save ? "Save" : "Export", {120, 0});
     if ((clicked || enter) && !path.empty()) {
         std::error_code error;
@@ -273,7 +280,7 @@ void Workspace::RenderPath() {
         }
     }
     ImGui::SameLine();
-    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+    if (AccessibleButton("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
         m_PathMode.reset();
         if (m_SaveThenClose) {
             m_SaveThenClose = 0;
@@ -291,6 +298,7 @@ void Workspace::RenderPalette() {
     ImGui::SetNextItemWidth(-1);
     const bool enter = ImGui::InputTextWithHint("##Search", "Find a command…", m_Search.data(), m_Search.size(),
         ImGuiInputTextFlags_EnterReturnsTrue);
+    NativeAccessibleItem("Find a command", AccessibleRole::Entry);
     if (ImGui::IsItemEdited()) m_PaletteIndex = 0;
     struct Result { std::string title; std::optional<Action> action; std::optional<Tool> tool; std::string key; };
     std::vector<Result> matches;
@@ -310,7 +318,9 @@ void Workspace::RenderPalette() {
         const auto& match = matches[index];
         const bool current = index == m_PaletteIndex;
         const auto text = match.title + (match.key.empty() ? "" : "    " + match.key);
-        if (ImGui::Selectable(text.c_str(), current) || (enter && current)) {
+        const bool clicked = ImGui::Selectable(text.c_str(), current);
+        const bool native = NativeAccessibleItem(match.title, AccessibleRole::Layer, true, current);
+        if (clicked || native || (enter && current)) {
             m_Action = match.action;
             m_Tool = match.tool;
             ImGui::CloseCurrentPopup();
@@ -328,17 +338,17 @@ void Workspace::RenderClose() {
     if (!ImGui::BeginPopupModal("Save changes?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
     auto* tab = FindTab(m_ClosePrompt);
     if (tab) ImGui::TextWrapped("Save your changes to %s before closing?", tab->document->Name().c_str());
-    if (ImGui::Button("Save", {95, 0})) {
+    if (AccessibleButton("Save", {95, 0})) {
         m_SaveClose = true;
         ImGui::CloseCurrentPopup();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Discard changes")) {
+    if (AccessibleButton("Discard changes")) {
         m_Discard = true;
         ImGui::CloseCurrentPopup();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+    if (AccessibleButton("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
         m_ClosePrompt = 0;
         m_QuitRequested = false;
         ImGui::CloseCurrentPopup();

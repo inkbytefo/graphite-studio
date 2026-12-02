@@ -1,4 +1,5 @@
 #include "gui/Workspace.h"
+#include "gui/NativeAccessibility.h"
 #include "gui/Theme.h"
 #include <algorithm>
 
@@ -46,10 +47,10 @@ void Workspace::RenderAgent() {
         }
         ImGui::Separator();
         ImGui::BeginDisabled(review->stale || m_Canvas.Busy() || m_Canvas.Cropping() || m_Canvas.Transforming() || m_Property.layer);
-        if (ImGui::Button("Approve")) m_Live->Decide(true);
+        if (AccessibleButton("Approve")) m_Live->Decide(true);
         ImGui::EndDisabled();
         ImGui::SameLine();
-        if (ImGui::Button(review->stale ? "Dismiss" : "Decline")) m_Live->Decide(false);
+        if (AccessibleButton(review->stale ? "Dismiss" : "Decline")) m_Live->Decide(false);
     }
     ImGui::End();
 }
