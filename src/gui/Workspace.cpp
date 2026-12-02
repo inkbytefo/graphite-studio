@@ -55,6 +55,7 @@ const Workspace::Command Workspace::Commands[] = {
     {Action::Clip, Group::Layer, "Create clipping mask", nullptr},
     {Action::Unclip, Group::Layer, "Release clipping mask", nullptr},
     {Action::MoveOut, Group::Layer, "Move layer out of group", nullptr},
+    {Action::TransformLayer, Group::Layer, "Transform layer", "Ctrl+T", Ctrl | ImGuiKey_T},
     {Action::Duplicate, Group::Layer, "Duplicate layer", "Ctrl+J", Ctrl | ImGuiKey_J},
     {Action::Delete, Group::Layer, "Delete layer", "Ctrl+Delete", Ctrl | ImGuiKey_Delete},
     {Action::AddMask, Group::Layer, "Add layer mask", nullptr},
@@ -99,6 +100,7 @@ void Workspace::Add(std::unique_ptr<core::Document> document) {
 
 void Workspace::Activate(std::uint64_t id) {
     if (id == m_Current) return;
+    m_Canvas.SetTransformPreview({});
     FinishProperty();
     auto* tab = FindTab(id);
     m_Canvas.Bind(tab ? tab->document.get() : nullptr, tab ? tab->view.get() : nullptr);
@@ -163,6 +165,7 @@ bool Workspace::Enabled(Action action) const {
     };
     switch (action) {
     case Action::Crop: return !m_Canvas.Cropping();
+    case Action::TransformLayer: return layer && layer->image && layer->props.visible && !layer->props.locked;
     case Action::ResetCrop: return layers.CanvasBounds() != layers.SourceBounds();
     case Action::Undo: return doc->history.CanUndo() || m_Canvas.Busy() || m_Property.layer;
     case Action::Redo: return doc->history.CanRedo() && !m_Canvas.Busy() && !m_Property.layer;
@@ -219,6 +222,13 @@ void Workspace::Execute(Action action) {
     case Action::Undo: doc->history.Undo(doc->layers); break;
     case Action::Redo: doc->history.Redo(doc->layers); break;
     case Action::Crop: m_Canvas.BeginCrop(); break;
+    case Action::TransformLayer: {
+        const auto& layer = *doc->layers.Selected();
+        m_TransformTab = m_Current;
+        m_TransformDraft = {layer.id, layer.props.x, layer.props.y, layer.props.affine};
+        m_ShowTransform = true;
+        break;
+    }
     case Action::ResetCrop: ResetCanvasCrop(*doc); m_Canvas.Fit(); break;
     case Action::SelectAll: SetSelection(*doc, doc->layers.CanvasBounds()); break;
     case Action::Deselect: SetSelection(*doc, {}); break;
@@ -303,6 +313,12 @@ void Workspace::Tick() {
         if (m_Tool) m_Canvas.UseTool(*std::exchange(m_Tool, {}));
         if (m_Action) Execute(*std::exchange(m_Action, {}));
 
+        if (m_TransformJob) {
+            const auto [tab, job] = *std::exchange(m_TransformJob, {});
+            if (auto* doc = Active(); !doc || tab != m_Current ||
+                !core::commands::SetLayerTransform(*doc, job.layer, job.x, job.y, job.affine))
+                Report("Could not transform the selected layer.", true);
+        }
         if (m_HistoryJump) {
             m_Canvas.EndGesture();
             FinishProperty();

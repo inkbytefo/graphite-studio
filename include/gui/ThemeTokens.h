@@ -22,6 +22,12 @@ inline constexpr ImVec4 MenuBar{0.119f, 0.113f, 0.099f, 1.0f};
 inline constexpr ImVec4 DockPreview{Accent.x, Accent.y, Accent.z, 0.58f};
 inline constexpr ImVec4 TextSelection{Accent.x, Accent.y, Accent.z, 0.29f};
 inline constexpr ImVec4 ModalDim{0.04f, 0.03f, 0.02f, 0.70f};
+inline constexpr ImVec4 PreviewModalDim{0, 0, 0, 0};
+inline constexpr float PreviewModalWidth = 343.0f;
+inline constexpr float PreviewModalSideMargin = 16.0f;
+inline constexpr float PreviewModalTop = 96.0f;
+inline constexpr float PreviewModalCompactTop = 32.0f;
+inline constexpr float PreviewModalCompactHeight = 620.0f;
 
 inline constexpr ImVec2 WindowPadding{12, 11};
 inline constexpr ImVec2 FramePadding{9, 6};

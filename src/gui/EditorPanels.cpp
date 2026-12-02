@@ -339,6 +339,9 @@ void Workspace::RenderProperties() {
         if (layer->image) {
             offset("Position X", &core::LayerProperties::x);
             offset("Position Y", &core::LayerProperties::y);
+            ImGui::BeginDisabled(props.locked || !props.visible);
+            if (ImGui::Button("Transform layer...")) Queue(Action::TransformLayer);
+            ImGui::EndDisabled();
         }
     } else if (props.kind == core::LayerKind::Curves) {
         RenderCurve(*layer);

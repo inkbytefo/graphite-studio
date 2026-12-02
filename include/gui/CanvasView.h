@@ -38,6 +38,8 @@ public:
     bool Cropping() const { return m_Cropping; }
     void BeginCrop();
     void CancelCrop();
+    void SetTransformPreview(std::optional<core::LayerTransformPreview> preview) { m_Transform = preview; }
+    bool Transforming() const { return m_Transform.has_value(); }
     void UseTool(Tool tool);
     Tool ActiveTool() const { return m_Tool; }
     void Fit();
@@ -64,6 +66,7 @@ private:
     core::Document* m_Document = nullptr;
     ViewState* m_View = nullptr;
     core::Compositor m_Compositor;
+    std::optional<core::LayerTransformPreview> m_Transform;
     core::BrushEngine m_Paint;
     core::BrushParams m_Brush;
     Tool m_Tool = Tool::Brush;

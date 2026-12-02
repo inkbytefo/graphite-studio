@@ -10,13 +10,19 @@ struct CompositePreview {
 };
 
 enum class PreviewFilter { Nearest, Linear };
+struct LayerTransformPreview {
+    std::uint64_t layer = 0;
+    int x = 0, y = 0;
+    AffineTransform affine;
+    bool operator==(const LayerTransformPreview&) const = default;
+};
 
 class Compositor {
 public:
     ~Compositor();
     bool Init();
     void Invalidate() { m_LastStack = nullptr; }
-    GLuint Render(const LayerStack& stack);
+    GLuint Render(const LayerStack& stack, const LayerTransformPreview* preview = nullptr);
     std::optional<std::array<unsigned char, 4>> Sample(const LayerStack& stack, int x, int y);
     CompositePreview ReadPreview(const LayerStack& stack, int maxSide, PreviewFilter filter = PreviewFilter::Nearest);
     std::array<std::uint32_t, 256> Histogram(const LayerStack& stack);
@@ -32,9 +38,11 @@ private:
     };
     bool BeginSurface(Surface& surface, int width, int height);
     void Draw(Surface& surface, const LayerProperties& props, GLuint content, GLuint mask, bool preserveAlpha);
-    bool DrawLayer(const LayerStack& stack, const Layer& layer, int depth, bool preserveAlpha, bool isolateBase = false);
-    bool DrawChildren(const LayerStack& stack, std::uint64_t parent, int depth, int first, int last);
-    GLuint Compose(const LayerStack& stack, int first, int last);
+    bool DrawLayer(const LayerStack& stack, const Layer& layer, int depth, bool preserveAlpha,
+                   const LayerTransformPreview* preview, bool isolateBase = false);
+    bool DrawChildren(const LayerStack& stack, std::uint64_t parent, int depth, int first, int last,
+                      const LayerTransformPreview* preview);
+    GLuint Compose(const LayerStack& stack, int first, int last, const LayerTransformPreview* preview = nullptr);
 
     std::array<Surface, LayerStack::MaxGroupDepth * 2 + 3> m_Surfaces;
     GLVertexArray m_Vao;
@@ -44,6 +52,7 @@ private:
     GLuint m_Program = 0, m_Rendered = 0;
     const LayerStack* m_LastStack = nullptr;
     std::uint64_t m_LastRevision = 0;
+    std::optional<LayerTransformPreview> m_LastPreview;
 };
 
 } // namespace core

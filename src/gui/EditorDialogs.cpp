@@ -1,6 +1,8 @@
 #include "gui/Workspace.h"
+#include "gui/ThemeTokens.h"
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 
 namespace gui {
 namespace {
@@ -29,6 +31,7 @@ void Workspace::RenderDialogs() {
     RenderClose();
     RenderRecovery();
     RenderPrintSize();
+    RenderTransform();
     RenderSelectionDialogs();
 }
 
@@ -112,6 +115,87 @@ void Workspace::RenderPrintSize() {
         ImGui::SameLine();
     }
     if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+}
+
+void Workspace::RenderTransform() {
+    if (std::exchange(m_ShowTransform, false)) {
+        ImGui::OpenPopup("Transform layer");
+        m_Canvas.SetTransformPreview(m_TransformDraft);
+    }
+    if (!ImGui::IsPopupOpen("Transform layer")) return;
+    const auto* viewport = ImGui::GetMainViewport();
+    namespace tokens = theme::Editor;
+    const float top = viewport->WorkSize.y < tokens::PreviewModalCompactHeight
+        ? tokens::PreviewModalCompactTop : tokens::PreviewModalTop;
+    ImGui::SetNextWindowPos({viewport->WorkPos.x + viewport->WorkSize.x - tokens::PreviewModalSideMargin,
+        viewport->WorkPos.y + top}, ImGuiCond_Always, {1, 0});
+    ImGui::SetNextWindowSize({tokens::PreviewModalWidth, 0}, ImGuiCond_Appearing);
+    ImGui::SetNextWindowSizeConstraints({0, 0},
+        {tokens::PreviewModalWidth, std::max(1.0f, viewport->WorkSize.y - top - tokens::PreviewModalSideMargin)});
+    ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, tokens::PreviewModalDim);
+    const bool open = ImGui::BeginPopupModal("Transform layer", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+    ImGui::PopStyleColor();
+    if (!open) return;
+    auto& draft = m_TransformDraft;
+    auto& t = draft.affine;
+    const auto* doc = m_TransformTab == m_Current ? Active() : nullptr;
+    const auto* layer = doc ? doc->layers.Find(draft.layer) : nullptr;
+    if (!layer || !layer->image || !layer->props.visible || layer->props.locked) {
+        m_Canvas.SetTransformPreview({});
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        return;
+    }
+    constexpr auto limit = core::Document::MaxDimension;
+    constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
+    const auto field = [] { ImGui::SetNextItemWidth(145); };
+    ImGui::TextDisabled("Preview only until you apply.");
+    field(); ImGui::DragInt("Position X", &draft.x, 1, -limit, limit, "%d px", clamp);
+    field(); ImGui::DragInt("Position Y", &draft.y, 1, -limit, limit, "%d px", clamp);
+    const float preX = std::abs(t.scaleX), preY = std::abs(t.scaleY);
+    float sx = preX * 100, sy = preY * 100;
+    constexpr float lo = core::AffineTransform::MinScale, hi = core::AffineTransform::MaxScale;
+    field(); const bool movedX = ImGui::DragFloat("Scale X", &sx, 1, lo * 100, hi * 100, "%.1f%%", clamp);
+    field(); const bool movedY = ImGui::DragFloat("Scale Y", &sy, 1, lo * 100, hi * 100, "%.1f%%", clamp);
+    ImGui::Checkbox("Lock proportions", &m_LockTransformRatio);
+    if (movedX || movedY) {
+        if (m_LockTransformRatio) {
+            const float factor = std::clamp(movedX ? sx / 100 / preX : sy / 100 / preY,
+                std::max(lo / preX, lo / preY), std::min(hi / preX, hi / preY));
+            sx = preX * factor * 100;
+            sy = preY * factor * 100;
+        }
+        t.scaleX = std::copysign(std::clamp(sx / 100, lo, hi), t.scaleX);
+        t.scaleY = std::copysign(std::clamp(sy / 100, lo, hi), t.scaleY);
+    }
+    bool fx = t.scaleX < 0, fy = t.scaleY < 0;
+    if (ImGui::Checkbox("Flip horizontally", &fx)) t.scaleX = -t.scaleX;
+    if (ImGui::Checkbox("Flip vertically", &fy)) t.scaleY = -t.scaleY;
+    field(); ImGui::DragFloat("Rotation", &t.degrees, 1, -180, 180, "%.1f degrees", clamp);
+    field(); ImGui::DragFloat("Pivot X", &t.pivotX, .25f, -limit, limit, "%.1f px", clamp);
+    field(); ImGui::DragFloat("Pivot Y", &t.pivotY, .25f, -limit, limit, "%.1f px", clamp);
+    if (ImGui::Button("Center pivot")) {
+        // Change the pivot field, with the new pivot reflected in the preview.
+        t.pivotX = doc->layers.Width() * .5f;
+        t.pivotY = doc->layers.Height() * .5f;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Reset transform")) draft = {draft.layer, 0, 0, {}};
+    const bool valid = core::ValidAffine(t);
+    if (valid) m_Canvas.SetTransformPreview(draft);
+    ImGui::Separator();
+    const bool editing = ImGui::IsAnyItemActive();
+    ImGui::BeginDisabled(!valid);
+    const bool apply = ImGui::Button("Apply transform") || (!editing && valid && ImGui::IsKeyPressed(ImGuiKey_Enter));
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    const bool cancel = ImGui::Button("Cancel transform") || ImGui::IsKeyPressed(ImGuiKey_Escape);
+    if (apply || cancel) {
+        if (apply) m_TransformJob = std::pair{m_TransformTab, draft};
+        m_Canvas.SetTransformPreview({});
+        ImGui::CloseCurrentPopup();
+    }
     ImGui::EndPopup();
 }
 

@@ -9,7 +9,7 @@
 | ID | Durum | İş | Bağımlılık | Kabul ölçütü |
 | --- | --- | --- | --- | --- |
 | A01 | Tamamlandı | Tahribatsız tuval kırpma | — | Serbest ve sabit oranlı kırpma, normalleştirilmiş tuval başlangıcı, önizleme ve iptal. Kırpma dışı kaynak alanı tekrar görünür yapılır. GSP yeniden açılışı ve export sınırı ayrı doğrulanır. |
-| A02 | Sırada | Katman dönüşümü | — | Taşıma, ölçek, döndürme, yansıtma, pivot, oran kilidi ve sayısal giriş. Raster, maske ve seçim koordinatları için tutarlı eşleme. Tek onay bir undo adımı. Tekrar dönüşüm orijinal piksel kaynağından hesaplanır. |
+| A02 | Tamamlandı | Katman dönüşümü | — | Taşıma, ölçek, döndürme, yansıtma, pivot, oran kilidi ve sayısal giriş. Raster, maske ve seçim koordinatları için tutarlı eşleme. Tek onay bir undo adımı. Tekrar dönüşüm orijinal piksel kaynağından hesaplanır. |
 | A03 | Sırada | Dolu grup yaşam döngüsü | — | Alt ağaç kopyalama ve silme, kilitli çocukları koruma, çoklu taşıma, yeniden sıralama ve açık hedef geri bildirimi. Kopya bağımsız kimlikler alır ve grup maskesiyle kırpma zincirini korur. |
 | A04 | Sırada | Grup birleştirme ve kırpma zincirleri | A03 | Güvenli Merge Down, Merge Visible ve grup rasterleştirme için geçerli kombinasyonlar tanımlanır. Gizli, kilitli ve yarı saydam örneklerde piksel karşılaştırması yapılır. Grup çözülürken maske ve opaklık etkisinin nasıl ele alınacağı önizlemede görünür. |
 | A05 | Planlandı | Seçim bileştirme | — | Ekleme, çıkarma, kesişim, ters çevirme, genişletme, daraltma, elips ve çokgen. Yarı saydam kapsam sonuçları test edilir ve seçim maskeye aktarılır. |
@@ -96,3 +96,9 @@
 
 - Linux Release + Mesa yazılım OpenGL: çekirdek, piksel/kompozit ve ajan protokolü test grupları geçti. Testler gizli kaynak piksellerini, GSP v6 turunu, PNG sınırını ve canlı öneride bağımsız önce/sonra oranını doğrular.
 - Masaüstü GUI: komut aramasından önizleme açıldı ve Esc ile iptal edildi. Sürükle ve uygula ile 200 × 120 px belge 81 × 50 px olarak dışa aktarıldı. Geri alma ve Reveal source canvas kaynak boyutuna döndü.
+
+## A02 · Katman dönüşümü doğrulaması
+
+- Linux Release + Mesa yazılım OpenGL: çekirdek, kompozit ve ajan protokolü test grupları geçti. GSP v7 turunda özgün veri, kırpma ve affine parametreleri korundu. Asimetrik örnekte 90° dönüşüm, fırça ve maske hizası GPU üzerinde doğrulandı.
+- Masaüstü GUI: Ctrl+T ile merkez pivot seçildi; yatay yansıma önizlemesi, Esc ile iptal, uygulama ve tek adımda geri alma görüntü pikselleriyle karşılaştırıldı. 850 × 550 pencerede kırpma ve dönüşüm girişleri ile uygulama/iptal eylemleri görünür.
+- Windows, fiziksel GPU ve yüksek DPI ayrıca doğrulanmadı.

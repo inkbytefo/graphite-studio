@@ -10,6 +10,7 @@ bool AddLayer(Document& document, LayerKind kind, std::string name = {});
 bool ValidTone(const LayerProperties& props);
 bool UpdateLayer(Document& document, std::uint64_t id, const LayerProperties& props,
                  const char* historyLabel = nullptr);
+bool SetLayerTransform(Document& document, std::uint64_t id, int x, int y, const AffineTransform& transform);
 bool SetCanvasCrop(Document& document, Rect bounds);
 bool ResetCanvasCrop(Document& document);
 bool SetPrintResolution(Document& document, int ppi);

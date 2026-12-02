@@ -155,7 +155,9 @@ Json EditorHost::Describe() const {
         layers.push_back({{"id", layer->id}, {"index", i}, {"name", p.name},
             {"kind", KindId(p.kind)}, {"parent_id", p.parent}, {"clipped", p.clipped},
             {"visible", p.visible}, {"locked", p.locked}, {"opacity", p.opacity}, {"blend", static_cast<int>(p.blend)},
-            {"x", p.x}, {"y", p.y}, {"brightness", p.brightness}, {"contrast", p.contrast},
+            {"x", p.x}, {"y", p.y}, {"scale_x", p.affine.scaleX}, {"scale_y", p.affine.scaleY},
+            {"rotation", p.affine.degrees}, {"pivot_x", p.affine.pivotX}, {"pivot_y", p.affine.pivotY},
+            {"brightness", p.brightness}, {"contrast", p.contrast},
             {"black_point", p.blackPoint}, {"white_point", p.whitePoint}, {"gamma", p.gamma}, {"curve_points", p.curve}, {"channel_mix", p.mix}, {"has_mask", !!layer->mask}});
     }
     Json history = Json::array();
@@ -274,6 +276,20 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
         Fields(edit, {"op", "layer_id", "clipped"});
         return SetClipping(doc, layer->id, Field(edit, "clipped").get<bool>());
     }
+    if (operation == "layer.transform") {
+        Fields(edit, {"op", "layer_id", "x", "y", "scale_x", "scale_y", "rotation", "pivot_x", "pivot_y"});
+        const auto limit = Document::MaxDimension;
+        auto props = layer->props;
+        auto& t = props.affine;
+        if (edit.contains("x")) props.x = Int(edit.at("x"), -limit, limit);
+        if (edit.contains("y")) props.y = Int(edit.at("y"), -limit, limit);
+        if (edit.contains("scale_x")) t.scaleX = Number(edit.at("scale_x"), -10, 10);
+        if (edit.contains("scale_y")) t.scaleY = Number(edit.at("scale_y"), -10, 10);
+        if (edit.contains("rotation")) t.degrees = Number(edit.at("rotation"), -180, 180);
+        if (edit.contains("pivot_x")) t.pivotX = Number(edit.at("pivot_x"), -limit, limit);
+        if (edit.contains("pivot_y")) t.pivotY = Number(edit.at("pivot_y"), -limit, limit);
+        return SetLayerTransform(doc, layer->id, props.x, props.y, t);
+    }
     if (operation == "layer.update") {
         Fields(edit, {"op", "layer_id", "name", "opacity", "visible", "locked", "blend", "x", "y",
             "brightness", "contrast", "black_point", "white_point", "gamma", "curve_points", "channel_mix"});
@@ -351,18 +367,23 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
         std::vector<std::array<float, 2>> positions;
         positions.reserve(points.size());
         float distance = 0;
+        const auto mapped = core::CanvasToLayer(layer->props.x, layer->props.y, layer->props.affine);
         for (const auto& p : points) {
             Require(p.is_array() && p.size() == 2, "Brush points must be [x,y].");
             const std::array<float, 2> pos{Number(p[0], 0, static_cast<float>(stack.Width())),
                 Number(p[1], 0, static_cast<float>(stack.Height()))};
-            if (!positions.empty()) distance += std::hypot(pos[0] - positions.back()[0], pos[1] - positions.back()[1]);
+            if (!positions.empty()) {
+                const auto a = mapped.Map(pos[0], pos[1]);
+                const auto b = mapped.Map(positions.back()[0], positions.back()[1]);
+                distance += std::hypot(a[0] - b[0], a[1] - b[1]);
+            }
             positions.push_back(pos);
         }
         Require(distance * brush.size <= 20'000'000.0f, "Stroke is too large. Split it into shorter strokes.");
         core::BrushEngine engine;
-        if (!engine.Begin(doc, brush, positions[0][0] - layer->props.x, positions[0][1] - layer->props.y)) return false;
+        if (!engine.Begin(doc, brush, positions[0][0], positions[0][1])) return false;
         for (size_t i = 1; i < positions.size(); ++i)
-            engine.Continue(positions[i][0] - layer->props.x, positions[i][1] - layer->props.y);
+            engine.Continue(positions[i][0], positions[i][1]);
         engine.End();
         return true;
     }
@@ -518,6 +539,10 @@ Json EditorHost::Tools() {
         {"items", {{"type", "array"}, {"minItems", 2}, {"maxItems", 2}, {"items", unit}}}};
     const Json channelMix{{"type", "array"}, {"minItems", 3}, {"maxItems", 3}, {"items", unit}};
     const Json ppi{{"type", "integer"}, {"minimum", core::LayerStack::MinPpi}, {"maximum", core::LayerStack::MaxPpi}};
+    const Json affineScale{{"oneOf", Json::array({
+        {{"type", "number"}, {"minimum", -10}, {"maximum", -0.1}},
+        {{"type", "number"}, {"minimum", 0.1}, {"maximum", 10}}
+    })}};
     Json edits = Json::array({
         Operation("document.crop_canvas", {{"x", {{"type", "integer"}, {"minimum", 0}}},
             {"y", {{"type", "integer"}, {"minimum", 0}}}, {"width", positive}, {"height", positive}},
@@ -531,6 +556,11 @@ Json EditorHost::Tools() {
             {"x", integer}, {"y", integer}, {"brightness", signedUnit}, {"contrast", signedUnit},
             {"curve_points", curvePoints}, {"channel_mix", channelMix},
             {"black_point", unit}, {"white_point", unit}, {"gamma", {{"type", "number"}, {"minimum", 0.1}, {"maximum", 10}}}}, Json::array()),
+        Operation("layer.transform", {{"layer_id", positive}, {"x", integer}, {"y", integer},
+            {"scale_x", affineScale}, {"scale_y", affineScale},
+            {"rotation", {{"type", "number"}, {"minimum", -180}, {"maximum", 180}}},
+            {"pivot_x", {{"type", "number"}, {"minimum", -8192}, {"maximum", 8192}}},
+            {"pivot_y", {{"type", "number"}, {"minimum", -8192}, {"maximum", 8192}}}}, Json::array()),
         Operation("layer.select", layerTarget, Json::array()),
         Operation("layer.select_many", {{"layer_ids", {{"type", "array"}, {"minItems", 1},
             {"maxItems", core::LayerStack::LayerLimit}, {"items", positive}}}}, {"layer_ids"}),

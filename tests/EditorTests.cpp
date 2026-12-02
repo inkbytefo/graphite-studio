@@ -43,6 +43,33 @@ public:
     std::filesystem::path path;
 };
 
+void TestAffineTransform() {
+    Temp temp;
+    auto doc = Document::Create("Affine", 8, 6, {10, 20, 30, 255});
+    auto& stack = doc->layers;
+    const auto id = stack.Selected()->id;
+    const auto pixels = stack.Selected()->image->Pixels();
+    const auto before = doc->history.CurrentRevision();
+    Check(!commands::SetLayerTransform(*doc, id, 0, 0, {0, 1, 0, 0, 0}) &&
+        doc->history.CurrentRevision() == before, "Reject singular affine");
+    const AffineTransform flip{-1, 1, 0, 4, 0};
+    Check(commands::SetLayerTransform(*doc, id, 0, 0, flip) && stack.Selected()->image->Pixels() == pixels,
+        "Transform preserves source pixels");
+    Check(doc->history.Undo(stack) && stack.Selected()->props.affine == AffineTransform{} &&
+        doc->history.Redo(stack) && stack.Selected()->props.affine == flip, "Affine applies in one undo");
+    Check(commands::SetSelection(*doc, {1, 2, 1, 1}) && commands::AddMask(*doc), "Affine selection-to-mask");
+    Check(stack.Selected()->mask->Pixels()[2 * 8 + 6] == 255 &&
+        stack.Selected()->mask->Pixels()[2 * 8 + 1] == 0, "Mask stores layer-local pixels");
+    Check(commands::SetCanvasCrop(*doc, {1, 1, 4, 4}), "Crop composed transform");
+    std::string error;
+    auto path = temp.path / "affine.gsp";
+    Check(doc->Save(path, error), "Save affine");
+    auto reopened = Document::Open(path, error);
+    Check(reopened && reopened->layers.CanvasBounds() == Rect{1, 1, 4, 4} &&
+        reopened->layers.Selected()->props.affine == flip && reopened->layers.Selected()->image->Pixels() == pixels,
+        "Restore affine, crop and original pixels");
+}
+
 void TestCanvasCrop() {
     Temp temp;
     auto doc = Document::Create("Crop", 8, 6, {10, 20, 30, 255});
@@ -394,6 +421,45 @@ void TestCompositor() {
     Check(doc->history.Undo(stack) && stack.Count() == 4, "Undo merge");
 }
 
+void TestAffineGpu() {
+    auto doc = Document::Create("Affine GPU", 8, 6, {0, 0, 0, 0});
+    auto& stack = doc->layers;
+    auto& layer = *stack.Selected();
+    auto& pixels = layer.image->Pixels();
+    const auto pixel = [&](int x, int y) { return pixels.begin() + (y * 8 + x) * 4; };
+    const std::array<unsigned char, 4> red{201, 1, 7, 255}, green{4, 202, 8, 255};
+    std::copy(red.begin(), red.end(), pixel(1, 2));
+    std::copy(green.begin(), green.end(), pixel(2, 2));
+    layer.image->Changed({1, 2, 2, 1});
+    Check(commands::AddMask(*doc), "Add transformed raster mask");
+    layer.mask->Pixels()[2 * 8 + 2] = 0;
+    layer.mask->Changed({2, 2, 1, 1});
+    stack.Touch();
+    const auto beforeRev = stack.Revision();
+    const AffineTransform rotation{1, 1, 90, 0, 0};
+    const LayerTransformPreview draft{layer.id, 5, 0, rotation};
+    Compositor gpu;
+    Check(gpu.Init() && gpu.Sample(stack, 1, 2) == red, "Initialize asymmetric transform source");
+    Check(gpu.Render(stack, &draft) && stack.Revision() == beforeRev &&
+        layer.props.affine == AffineTransform{} && gpu.Sample(stack, 1, 2) == red,
+        "Preview cannot mutate or pollute the committed cache");
+    Check(commands::SetLayerTransform(*doc, layer.id, 5, 0, rotation), "Rotate metadata with local pivot");
+    Check(gpu.Sample(stack, 2, 1) == red &&
+        gpu.Sample(stack, 2, 2) == std::array<unsigned char, 4>{}, "Rotate asymmetric pixels and source-local mask");
+    stack.Select(layer.id);
+    BrushEngine brush;
+    BrushParams paint;
+    paint.size = 1;
+    paint.color = {0, 0, 1, 1};
+    Check(commands::SetSelection(*doc, {2, 1, 1, 1}) &&
+        brush.Begin(*doc, paint, 2.5f, 1.5f), "Paint in canvas coordinates through the inverse");
+    brush.End();
+    Check(gpu.Sample(stack, 2, 1) == std::array<unsigned char, 4>{0, 0, 255, 255} &&
+        pixels[(2 * 8 + 2) * 4 + 1] == 202, "Mapped brush respects selection and adjacent source pixels");
+    Check(commands::ClearSelectionPixels(*doc) && gpu.Sample(stack, 2, 1) == std::array<unsigned char, 4>{},
+        "Clear visible selection through the inverse");
+}
+
 void TestCropGpu() {
     Temp temp;
     auto doc = Document::Create("Cropped export", 8, 6, {0, 0, 0, 255}, 300);
@@ -547,6 +613,7 @@ int GpuTests() {
     Check(gladLoadGL(glfwGetProcAddress) != 0, "Load OpenGL");
     TestCompositor();
     TestCropGpu();
+    TestAffineGpu();
     TestToneGpu();
     TestClippingGpu();
 #ifdef GRAPHITE_LIVE_AGENT
@@ -560,6 +627,7 @@ int main(int argc, char** argv) {
     try {
         if (argc > 1 && std::string_view(argv[1]) == "--gpu") return GpuTests();
         TestCanvasCrop();
+        TestAffineTransform();
         TestHistory();
         TestProject();
         TestLayerOrganization();

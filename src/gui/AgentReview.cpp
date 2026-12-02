@@ -6,7 +6,7 @@ namespace gui {
 
 void Workspace::TickAgent() {
     if (!m_Live) return;
-    const bool stable = !m_Canvas.Busy() && !m_Canvas.Cropping() && !m_Property.layer;
+    const bool stable = !m_Canvas.Busy() && !m_Canvas.Cropping() && !m_Canvas.Transforming() && !m_Property.layer;
     const bool canApprove = !m_QuitRequested && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId);
     m_Live->Tick(Active(), m_Current, m_Canvas.Composite(), stable, canApprove);
     auto status = m_Live->TakeStatus();
@@ -45,7 +45,7 @@ void Workspace::RenderAgent() {
             ImGui::PopID();
         }
         ImGui::Separator();
-        ImGui::BeginDisabled(review->stale || m_Canvas.Busy() || m_Canvas.Cropping() || m_Property.layer);
+        ImGui::BeginDisabled(review->stale || m_Canvas.Busy() || m_Canvas.Cropping() || m_Canvas.Transforming() || m_Property.layer);
         if (ImGui::Button("Approve")) m_Live->Decide(true);
         ImGui::EndDisabled();
         ImGui::SameLine();

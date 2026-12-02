@@ -37,7 +37,7 @@ private:
     enum class Action {
         New, Open, Recover, PrintSize, Save, SaveAs, Export, Close, Quit,
         Undo, Redo, Crop, ResetCrop, SelectAll, Deselect, ColorRange, Feather, ClearPixels,
-        RasterLayer, Adjustment, Levels, Curves, BlackWhite, Duplicate, Delete, MergeDown, MergeVisible, Up, Down,
+        RasterLayer, Adjustment, Levels, Curves, BlackWhite, TransformLayer, Duplicate, Delete, MergeDown, MergeVisible, Up, Down,
         AddMask, InvertMask, RemoveMask, NewGroup, GroupLayers, Ungroup, Clip, Unclip, MoveOut,
         Fit, Actual, ZoomIn, ZoomOut, PixelGrid, Focus, ResetLayout, Palette
     };
@@ -98,6 +98,7 @@ private:
     void RenderClose();
     void RenderRecovery();
     void RenderPrintSize();
+    void RenderTransform();
     void RenderSelectionDialogs();
     void TickRecovery();
     void RemoveCheckpoint(Tab& tab);
@@ -169,6 +170,10 @@ private:
     std::array<float, 3> m_RangeColor{};
     std::optional<std::pair<Action, std::uint64_t>> m_SelectionJob;
     std::optional<std::pair<std::uint64_t, int>> m_PrintJob;
+    core::LayerTransformPreview m_TransformDraft;
+    std::optional<std::pair<std::uint64_t, core::LayerTransformPreview>> m_TransformJob;
+    std::uint64_t m_TransformTab = 0;
+    bool m_ShowTransform = false, m_LockTransformRatio = false;
     std::string m_Message;
     std::string m_PathError;
     std::filesystem::path m_Overwrite;

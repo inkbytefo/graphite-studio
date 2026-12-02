@@ -118,6 +118,36 @@ def test_canvas_crop(binary, workspace):
     assert reopened["ok"] and reopened["result"]["canvas_bounds"] == crop
 
 
+def test_affine(binary, workspace, gpu):
+    rev = lambda n: {"document_id": 1, "expected_revision": n}
+    xform = {"op": "layer.transform", "layer_id": 1, "x": 5, "rotation": 90}
+    operations = [
+        xform,
+        {"op": "brush.stroke", "points": [[2.5, 1.5]], "size": 1, "color": [1, 0, 0, 1]},
+    ]
+    new = request("new_document", name="Affine", width=8, height=6, background=[0, 0, 0, 0])
+    replies = run(binary, "--jsonl", workspace, [
+        new,
+        request("edit_document", **rev(1), operations=[{"op": "layer.transform", "scale_x": 0}]),
+        request("inspect_document"),
+        request("edit_document", **rev(1), operations=operations),
+        request("save_document", **rev(2), path="affine.gsp"),
+        request("undo_document", **rev(2)),
+        *([request("redo_document", **rev(3)), request("sample_pixel", x=2, y=1)] if gpu else []),
+    ])
+    assert [r["ok"] for r in replies[:6]] == [True, False, True, True, True, True]
+    assert replies[2]["result"] == replies[0]["result"]
+    p = replies[3]["result"]["layers"][0]
+    assert p["x"] == 5 and p["rotation"] == 90 and p["scale_x"] == 1
+    assert replies[5]["result"]["layers"][0]["rotation"] == 0
+    assert (workspace / "affine.gsp").read_bytes()[:12] == b"GRAPHITE\x07\x00\x00\x00"
+    if gpu:
+        assert replies[-1]["result"]["rgba"] == [255, 0, 0, 255]
+        preview = run(binary, "--jsonl", workspace, [
+            new, request("preview_edit", **rev(1), operations=operations), request("inspect_document")])
+        assert preview[1]["ok"] and preview[2]["result"] == preview[0]["result"]
+
+
 def test_mcp(binary, workspace, new, gpu):
     operations = [
         {"op": "layer.add", "kind": "brightness_contrast"},
@@ -158,7 +188,7 @@ def test_mcp(binary, workspace, new, gpu):
     schema_operations = tools["edit_document"]["inputSchema"]["properties"]["operations"]["items"]["oneOf"]
     names = {operation["properties"]["op"]["const"] for operation in schema_operations}
     assert {"layer.select_many", "layer.group", "layer.ungroup", "layer.reparent", "layer.set_clipping",
-        "document.crop_canvas", "document.reset_canvas_crop"} <= names
+        "document.crop_canvas", "document.reset_canvas_crop", "layer.transform"} <= names
     assert responses[3]["structuredContent"]["revision"] == 1
     if not gpu:
         return
@@ -193,4 +223,5 @@ if __name__ == "__main__":
         new = test_cli(args.binary, workspace)
         test_layer_organization(args.binary, workspace)
         test_canvas_crop(args.binary, workspace)
+        test_affine(args.binary, workspace, args.gpu)
         test_mcp(args.binary, workspace, new, args.gpu)

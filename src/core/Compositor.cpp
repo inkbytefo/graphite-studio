@@ -24,13 +24,14 @@ layout(location=0) uniform float opacity;
 layout(location=1) uniform int blendMode;
 layout(location=2) uniform int layerKind;
 layout(location=3) uniform bool masked;
-layout(location=4) uniform ivec2 offset;
+layout(location=4) uniform vec3 inverseX;
 layout(location=5) uniform vec2 tone;
 layout(location=6) uniform vec3 levels;
 layout(location=7) uniform vec3 channelWeights;
 layout(location=8) uniform int curveCount;
 layout(location=9) uniform vec2 curve[16];
 layout(location=25) uniform bool preserveAlpha;
+layout(location=26) uniform vec3 inverseY;
 out vec4 result;
 
 vec3 blend(vec3 dst, vec3 src) {
@@ -71,7 +72,8 @@ vec3 adjust(vec3 color) {
 void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     vec4 dst = texelFetch(below, p, 0);
-    ivec2 local = p - offset;
+    vec3 point = vec3(gl_FragCoord.xy, 1.0);
+    ivec2 local = ivec2(floor(vec2(dot(inverseX, point), dot(inverseY, point))));
     if (any(lessThan(local, ivec2(0))) || any(greaterThanEqual(local, textureSize(below, 0)))) {
         result = dst;
         return;
@@ -211,7 +213,9 @@ void Compositor::Draw(Surface& surface, const LayerProperties& props, GLuint con
     const auto kind = props.kind == LayerKind::Group ? LayerKind::Raster : props.kind;
     glUniform1i(2, static_cast<int>(kind));
     glUniform1i(3, mask != 0);
-    glUniform2i(4, props.x, props.y);
+    const auto inverse = CanvasToLayer(props.x, props.y, props.affine);
+    glUniform3fv(4, 1, inverse.x.data());
+    glUniform3fv(26, 1, inverse.y.data());
     glUniform2f(5, props.brightness, props.contrast);
     if (kind == LayerKind::Levels) glUniform3f(6, props.blackPoint, props.whitePoint, props.gamma);
     if (kind == LayerKind::BlackWhite) glUniform3fv(7, 1, props.mix.data());
@@ -225,22 +229,29 @@ void Compositor::Draw(Surface& surface, const LayerProperties& props, GLuint con
     surface.front = back;
 }
 
-bool Compositor::DrawLayer(const LayerStack& stack, const Layer& layer, int depth, bool preserveAlpha, bool isolateBase) {
+bool Compositor::DrawLayer(const LayerStack& stack, const Layer& layer, int depth, bool preserveAlpha,
+                           const LayerTransformPreview* preview, bool isolateBase) {
     if (!layer.props.visible || layer.props.opacity <= 0 || (layer.image && !layer.image->HasCoverage()) ||
         (layer.mask && !layer.mask->HasCoverage())) return true;
     GLuint content = layer.image ? layer.image->Texture() : 0;
     if (layer.props.kind == LayerKind::Group) {
-        if (!DrawChildren(stack, layer.id, depth + 1, 0, stack.Count())) return false;
+        if (!DrawChildren(stack, layer.id, depth + 1, 0, stack.Count(), preview)) return false;
         const auto& group = m_Surfaces[depth + 1];
         content = group.targets[group.front].GetId();
     }
     auto props = layer.props;
+    if (preview && preview->layer == layer.id && layer.image) {
+        props.x = preview->x;
+        props.y = preview->y;
+        props.affine = preview->affine;
+    }
     if (isolateBase) props.blend = BlendMode::Normal;
     Draw(m_Surfaces[depth], props, content, layer.mask ? layer.mask->Texture() : 0, preserveAlpha);
     return true;
 }
 
-bool Compositor::DrawChildren(const LayerStack& stack, std::uint64_t parent, int depth, int first, int last) {
+bool Compositor::DrawChildren(const LayerStack& stack, std::uint64_t parent, int depth, int first, int last,
+                              const LayerTransformPreview* preview) {
     if (depth >= static_cast<int>(m_Surfaces.size())) return false;
     auto& surface = m_Surfaces[depth];
     if (!BeginSurface(surface, stack.Width(), stack.Height())) return false;
@@ -251,15 +262,15 @@ bool Compositor::DrawChildren(const LayerStack& stack, std::uint64_t parent, int
         if (index < first || index >= last || layer.props.clipped) continue;
         const bool canClip = layer.props.kind == LayerKind::Raster || layer.props.kind == LayerKind::Group;
         if (!canClip || i == children.size() || children[i] >= last || !stack.At(children[i])->props.clipped) {
-            if (!DrawLayer(stack, layer, depth, false)) return false;
+            if (!DrawLayer(stack, layer, depth, false, preview)) return false;
             continue;
         }
         if (depth + 1 >= static_cast<int>(m_Surfaces.size())) return false;
         auto& clipping = m_Surfaces[depth + 1];
-        if (!BeginSurface(clipping, stack.Width(), stack.Height()) || !DrawLayer(stack, layer, depth + 1, false, true))
+        if (!BeginSurface(clipping, stack.Width(), stack.Height()) || !DrawLayer(stack, layer, depth + 1, false, preview, true))
             return false;
         while (i < children.size() && children[i] < last && stack.At(children[i])->props.clipped) {
-            if (!DrawLayer(stack, *stack.At(children[i++]), depth + 1, true)) return false;
+            if (!DrawLayer(stack, *stack.At(children[i++]), depth + 1, true, preview)) return false;
         }
         LayerProperties composite;
         composite.blend = layer.props.blend;
@@ -268,23 +279,25 @@ bool Compositor::DrawChildren(const LayerStack& stack, std::uint64_t parent, int
     return true;
 }
 
-GLuint Compositor::Compose(const LayerStack& stack, int first, int last) {
+GLuint Compositor::Compose(const LayerStack& stack, int first, int last, const LayerTransformPreview* preview) {
     if (!m_Program) return 0;
     DrawState state;
     glViewport(0, 0, stack.Width(), stack.Height());
     glUseProgram(m_Program);
     m_Vao.Bind();
-    if (!DrawChildren(stack, 0, 0, first, last)) return 0;
+    if (!DrawChildren(stack, 0, 0, first, last, preview)) return 0;
     const auto& root = m_Surfaces[0];
     return root.targets[root.front].GetId();
 }
 
-GLuint Compositor::Render(const LayerStack& stack) {
-    if (m_LastStack == &stack && m_LastRevision == stack.Revision()) return m_Rendered;
-    m_Rendered = Compose(stack, 0, stack.Count());
+GLuint Compositor::Render(const LayerStack& stack, const LayerTransformPreview* preview) {
+    const auto key = preview ? std::optional(*preview) : std::nullopt;
+    if (m_LastStack == &stack && m_LastRevision == stack.Revision() && m_LastPreview == key) return m_Rendered;
+    m_Rendered = Compose(stack, 0, stack.Count(), preview);
     if (m_Rendered) {
         m_LastStack = &stack;
         m_LastRevision = stack.Revision();
+        m_LastPreview = key;
     }
     return m_Rendered;
 }

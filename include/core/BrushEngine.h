@@ -28,8 +28,8 @@ private:
     Raster* m_Target = nullptr;
     RasterSnapshot m_Before;
     BrushParams m_Params;
-    Rect m_Clip;
-    int m_OffsetX = 0, m_OffsetY = 0;
+    Rect m_Clip, m_Visible;
+    PixelMap m_ToCanvas, m_ToLayer;
     float m_LastX = 0, m_LastY = 0, m_UntilNext = 0;
     bool m_Changed = false;
 };

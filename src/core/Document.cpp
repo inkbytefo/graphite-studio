@@ -14,7 +14,8 @@ namespace {
 constexpr std::array<char, 8> Magic{'G', 'R', 'A', 'P', 'H', 'I', 'T', 'E'};
 constexpr std::uint32_t HierarchyVersion = 5;
 constexpr std::uint32_t CropVersion = 6;
-constexpr auto Version = CropVersion;
+constexpr std::uint32_t AffineVersion = 7;
+constexpr auto Version = AffineVersion;
 constexpr std::uint32_t NameLimit = 1024;
 
 void Write(std::ostream& out, std::uint32_t value) {
@@ -172,6 +173,12 @@ std::unique_ptr<Document> Document::OpenProject(const std::filesystem::path& pat
         props.opacity = std::bit_cast<float>(Read(in));
         props.x = std::bit_cast<std::int32_t>(Read(in));
         props.y = std::bit_cast<std::int32_t>(Read(in));
+        if (version >= AffineVersion && props.kind == LayerKind::Raster) {
+            auto& t = props.affine;
+            for (auto* value : {&t.scaleX, &t.scaleY, &t.degrees, &t.pivotX, &t.pivotY})
+                *value = std::bit_cast<float>(Read(in));
+            Require(ValidAffine(t), "Invalid layer transform.");
+        }
         props.brightness = std::bit_cast<float>(Read(in));
         props.contrast = std::bit_cast<float>(Read(in));
         if (version >= 2) {
@@ -242,6 +249,8 @@ bool Document::SaveCopy(const std::filesystem::path& path, std::string& error, b
         if (layers.HasHierarchy() || layers.MultiSelected().size() > 1) version = HierarchyVersion;
         const auto crop = layers.CanvasBounds();
         if (crop != layers.SourceBounds()) version = CropVersion;
+        for (int i = 0; i < layers.Count(); ++i)
+            if (layers.At(i)->props.affine != AffineTransform{}) version = AffineVersion;
         Write(out, version);
         Write(out, layers.Width());
         Write(out, layers.Height());
@@ -265,6 +274,11 @@ bool Document::SaveCopy(const std::filesystem::path& path, std::string& error, b
             Write(out, std::bit_cast<std::uint32_t>(props.opacity));
             Write(out, std::bit_cast<std::uint32_t>(std::int32_t(props.x)));
             Write(out, std::bit_cast<std::uint32_t>(std::int32_t(props.y)));
+            if (version >= AffineVersion && props.kind == LayerKind::Raster) {
+                const auto& t = props.affine;
+                for (const float value : {t.scaleX, t.scaleY, t.degrees, t.pivotX, t.pivotY})
+                    Write(out, std::bit_cast<std::uint32_t>(value));
+            }
             Write(out, std::bit_cast<std::uint32_t>(props.brightness));
             Write(out, std::bit_cast<std::uint32_t>(props.contrast));
             if (version >= 2) {

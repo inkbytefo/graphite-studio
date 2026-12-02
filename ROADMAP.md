@@ -10,7 +10,8 @@ Graphite Studio, katmanlı 2D düzenleme, fotoğraf rötuşu ve baskı hazırlı
 - Fırça, silgi, damlalık, dikdörtgen seçim, kement, renk aralığı ve feather.
 - Katman grupları, çoklu seçim, kırpma maskeleri, iç içe grup kompoziti ve boyanabilir maskeler.
 - Brightness/Contrast, Levels, ana RGB Curves, RGB ağırlıklı Black & White ve kompozit histogramı.
-- Geri alma ve yineleme, otomatik kurtarma, GSP v1–v5 okuma, GSP v5 grup kaydı, fiziksel baskı boyutu ve PNG yoğunluk bilgisi.
+- Tahribatsız tuval kırpma ve önizlemeli raster katman dönüşümü; kaynak piksel ve maskeler korunur.
+- Geri alma ve yineleme, otomatik kurtarma, GSP v1–v7 okuma, fiziksel baskı boyutu ve PNG yoğunluk bilgisi.
 - Yerel JSONL/MCP ile belge düzenleme ve önizleme. Canlı oturumda ajan önerisi, masaüstünde önce/sonra inceleme ve onay.
 
 ## Geliştirme sırası

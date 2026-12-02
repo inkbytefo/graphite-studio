@@ -7,9 +7,8 @@ Rect AreaOnLayer(const Document& document, const Layer& layer) {
     const Rect bounds{0, 0, document.layers.Width(), document.layers.Height()};
     if (document.selection.Empty()) return bounds;
     Rect selection = document.selection;
-    selection.x -= layer.props.x;
-    selection.y -= layer.props.y;
-    return Intersect(selection, bounds);
+    const auto& props = layer.props;
+    return Intersect(CanvasToLayer(props.x, props.y, props.affine).Bounds(selection), bounds);
 }
 }
 
@@ -72,12 +71,23 @@ bool UpdateLayer(Document& document, std::uint64_t id, const LayerProperties& pr
     locked.locked = props.locked;
     locked.visible = props.visible;
     if (layer->props.locked && locked != props) return false;
-    if (props.kind == LayerKind::Group && (props.x || props.y)) return false;
+    if (!ValidAffine(props.affine) || (props.kind != LayerKind::Raster && props.affine != AffineTransform{}) ||
+        (props.kind == LayerKind::Group && (props.x || props.y))) return false;
     if (layer->props == props) return true;
     layer->props = props;
     if (historyLabel) Commit(document, historyLabel);
     else document.layers.Touch();
     return true;
+}
+
+bool SetLayerTransform(Document& document, std::uint64_t id, int x, int y, const AffineTransform& transform) {
+    const auto* layer = document.layers.Find(id);
+    if (!layer || !layer->image || layer->props.locked || !layer->props.visible) return false;
+    auto props = layer->props;
+    props.x = x;
+    props.y = y;
+    props.affine = transform;
+    return UpdateLayer(document, id, props, "Transform layer");
 }
 
 bool SetCanvasCrop(Document& document, Rect bounds) {
@@ -219,9 +229,14 @@ bool AddMask(Document& document) {
     Bytes pixels(std::size_t(stack.Width()) * stack.Height(), document.selection.Empty() ? 255 : 0);
     if (!document.selection.Empty()) {
         const Rect area = AreaOnLayer(document, *layer);
-        for (int y = area.y; y < area.y + area.h; ++y)
-            for (int x = area.x; x < area.x + area.w; ++x)
-                pixels[std::size_t(y) * stack.Width() + x] = document.SelectionCoverage(x + layer->props.x, y + layer->props.y);
+        const auto& props = layer->props;
+        const auto map = LayerToCanvas(props.x, props.y, props.affine);
+        for (int y = area.y; y < area.y + area.h; ++y) {
+            for (int x = area.x; x < area.x + area.w; ++x) {
+                const auto [cx, cy] = map.Pixel(x, y);
+                pixels[std::size_t(y) * stack.Width() + x] = document.SelectionCoverage(cx, cy);
+            }
+        }
     }
     layer->mask = std::make_unique<Raster>(stack.Width(), stack.Height(), 1, std::move(pixels));
     stack.Select(layer->id, true);
@@ -258,15 +273,18 @@ bool ClearSelectionPixels(Document& document) {
     auto& stack = document.layers;
     auto& layer = *stack.Selected();
     Raster& raster = stack.EditingMask() ? *layer.mask : *layer.image;
-    auto canvas = stack.CanvasBounds();
-    canvas.x -= layer.props.x;
-    canvas.y -= layer.props.y;
-    const auto area = Intersect(AreaOnLayer(document, layer), canvas);
+    const auto& props = layer.props;
+    const auto canvas = stack.CanvasBounds();
+    const auto map = LayerToCanvas(props.x, props.y, props.affine);
+    const auto area = Intersect(AreaOnLayer(document, layer),
+        CanvasToLayer(props.x, props.y, props.affine).Bounds(canvas));
     if (area.Empty()) return false;
     const int channels = raster.Channels();
     for (int y = area.y; y < area.y + area.h; ++y) {
         for (int x = area.x; x < area.x + area.w; ++x) {
-            const auto coverage = document.SelectionCoverage(x + layer.props.x, y + layer.props.y);
+            const auto [cx, cy] = map.Pixel(x, y);
+            if (cx < canvas.x || cy < canvas.y || cx >= canvas.x + canvas.w || cy >= canvas.y + canvas.h) continue;
+            const auto coverage = document.SelectionCoverage(cx, cy);
             auto* pixel = raster.Pixels().data() + (std::size_t(y) * stack.Width() + x) * channels;
             if (coverage == 255) std::fill_n(pixel, channels, 0);
             else pixel[channels - 1] = static_cast<unsigned char>((pixel[channels - 1] * (255 - coverage) + 127) / 255);

@@ -1,8 +1,59 @@
 #include "core/Layer.h"
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 namespace core {
+namespace {
+constexpr float PivotLimit = 8192.0f;
+std::array<float, 2> Basis(float degrees) {
+    if (degrees == 0) return {1, 0};
+    if (degrees == 90) return {0, 1};
+    if (degrees == -90) return {0, -1};
+    if (degrees == 180 || degrees == -180) return {-1, 0};
+    const float radians = degrees * 0.01745329251994329577f;
+    return {std::cos(radians), std::sin(radians)};
+}
+}
+
+bool ValidAffine(const AffineTransform& t) {
+    const auto scale = [](float x) {
+        return std::abs(x) >= AffineTransform::MinScale && std::abs(x) <= AffineTransform::MaxScale;
+    };
+    return scale(t.scaleX) && scale(t.scaleY) && std::abs(t.degrees) <= 180 &&
+        std::abs(t.pivotX) <= PivotLimit && std::abs(t.pivotY) <= PivotLimit;
+}
+
+PixelMap LayerToCanvas(int x, int y, const AffineTransform& t) {
+    const auto [c, s] = Basis(t.degrees);
+    const float a = c * t.scaleX, b = -s * t.scaleY, d = s * t.scaleX, e = c * t.scaleY;
+    return {{a, b, x + t.pivotX - a * t.pivotX - b * t.pivotY},
+        {d, e, y + t.pivotY - d * t.pivotX - e * t.pivotY}};
+}
+
+PixelMap CanvasToLayer(int x, int y, const AffineTransform& t) {
+    const auto [c, s] = Basis(t.degrees);
+    const float a = c / t.scaleX, b = s / t.scaleX, d = -s / t.scaleY, e = c / t.scaleY;
+    const float u = x + t.pivotX, v = y + t.pivotY;
+    return {{a, b, t.pivotX - a * u - b * v}, {d, e, t.pivotY - d * u - e * v}};
+}
+
+std::array<int, 2> PixelMap::Pixel(int u, int v) const {
+    const auto [a, b] = Map(u + .5f, v + .5f);
+    return {static_cast<int>(std::floor(a)), static_cast<int>(std::floor(b))};
+}
+
+Rect PixelMap::Bounds(Rect box) const {
+    if (box.Empty()) return {};
+    const auto a = Map(box.x, box.y), b = Map(box.x + box.w, box.y);
+    const auto c = Map(box.x, box.y + box.h), d = Map(box.x + box.w, box.y + box.h);
+    const int left = static_cast<int>(std::floor(std::min({a[0], b[0], c[0], d[0]})));
+    const int right = static_cast<int>(std::ceil(std::max({a[0], b[0], c[0], d[0]})));
+    const int top = static_cast<int>(std::floor(std::min({a[1], b[1], c[1], d[1]})));
+    const int bottom = static_cast<int>(std::ceil(std::max({a[1], b[1], c[1], d[1]})));
+    return {left, top, right - left, bottom - top};
+}
+
 namespace {
 constexpr int TileSize = 64;
 }

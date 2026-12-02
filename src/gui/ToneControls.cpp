@@ -80,7 +80,7 @@ void Workspace::RenderCurve(core::Layer& layer) {
 void Workspace::RenderHistogram(const core::Document& document) {
     if (!ImGui::CollapsingHeader("Histogram")) return;
     const auto revision = document.layers.Revision();
-    if (!m_Canvas.Busy() && !m_Property.layer && (m_HistogramTab != m_Current || m_HistogramRevision != revision)) {
+    if (!m_Canvas.Busy() && !m_Canvas.Transforming() && !m_Property.layer && (m_HistogramTab != m_Current || m_HistogramRevision != revision)) {
         const auto bins = m_Canvas.Composite().Histogram(document.layers);
         for (std::size_t i = 0; i < bins.size(); ++i) m_Histogram[i] = static_cast<float>(bins[i]);
         m_HistogramTab = m_Current;

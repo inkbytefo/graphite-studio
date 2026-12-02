@@ -32,6 +32,7 @@ Yeni belge kartları tuval oranını gösterir. Bir önayar seçtiğinizde geni�
 | Sığdır / %100 | Ctrl+0 / Ctrl+1 |
 | Geri al / ileri al | Ctrl+Z / Ctrl+Shift+Z |
 | Tuvale odaklan | F11 |
+| Katman dönüşümü | Ctrl+T / **Layer → Transform layer** |
 | Katman oluştur / çoğalt | Ctrl+Shift+N / Ctrl+J |
 | Birden çok katman seç | Ctrl+tıklama ile tekil seçim, Shift+tıklama ile aralık |
 | Katmanları grupla / grubu çöz | Ctrl+G / Ctrl+Shift+G |
@@ -43,6 +44,8 @@ Katmanlar listesinde piksel veya maske minyatürüne tıklayarak fırça hedefin
 ### Tahribatsız tuval kırpma
 
 **Edit → Crop canvas** ile kaynak tuval üzerinde bir kutu çizin veya konumu ve boyutu piksel olarak girin. Oran menüsünden serbest ya da sabit oran seçebilirsiniz. Gölgelenen alan değişiklik onaylanana kadar yalnızca önizlemedir. **Apply crop** ile uygulayın; **Cancel crop** veya Esc belgeyi değiştirmeden çıkar. Uygulanan kırpma tek adımda geri alınır. **Edit → Reveal source canvas** görüntüyü tekrar kaynak boyutuna getirir. Export görünür kutuyu 0,0 başlangıcından yazarken GSP v6 gizlenen pikselleri ve kutuyu birlikte saklar.
+
+Katman dönüşümü bir rasterin özgün piksel ve maske verisini korur. **Layer → Transform layer** veya **Properties → Transform layer…** ile konum, ölçek, dönüş, yansıma ve pivotu tuval üzerinde önizleyin. **Lock proportions** var olan ölçek oranını korur. **Apply transform** tek bir geri alma adımı ekler; **Cancel transform** veya **Esc** belgeyi değiştirmez. Pivot katmanın yerel piksel koordinatındadır; saat yönünde dönüş pozitiftir. Yeniden ölçekleme ve dönüş özgün piksellerden, en yakın piksel ile hesaplanır. Fırça çapı katman uzayındadır ve katmanla birlikte ölçeklenir. Dönüşüm metadatası GSP v7 ile kaydedilir; eski proje sürümleri açılmaya devam eder.
 
 ## İkonlar ve uygulama logosu
 

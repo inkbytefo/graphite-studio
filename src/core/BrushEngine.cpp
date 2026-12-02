@@ -14,28 +14,26 @@ bool BrushEngine::Begin(Document& document, const BrushParams& params, float x, 
     m_Target = stack.EditingMask() ? layer.mask.get() : layer.image.get();
     m_Before = m_Target->Capture();
     m_Params = params;
-    m_OffsetX = layer.props.x;
-    m_OffsetY = layer.props.y;
-    auto canvas = stack.CanvasBounds();
-    canvas.x -= m_OffsetX;
-    canvas.y -= m_OffsetY;
-    m_Clip = Intersect(stack.SourceBounds(), canvas);
-    if (!document.selection.Empty()) {
-        auto area = document.selection;
-        area.x -= layer.props.x;
-        area.y -= layer.props.y;
-        m_Clip = Intersect(m_Clip, area);
-    }
-    m_LastX = x;
-    m_LastY = y;
+    const auto& props = layer.props;
+    m_ToCanvas = LayerToCanvas(props.x, props.y, props.affine);
+    m_ToLayer = CanvasToLayer(props.x, props.y, props.affine);
+    m_Visible = stack.CanvasBounds();
+    if (!document.selection.Empty()) m_Visible = Intersect(m_Visible, document.selection);
+    m_Clip = Intersect(stack.SourceBounds(), m_ToLayer.Bounds(m_Visible));
+    const auto pos = m_ToLayer.Map(x, y);
+    m_LastX = pos[0];
+    m_LastY = pos[1];
     m_UntilNext = std::max(0.25f, params.size * 0.12f);
     m_Changed = false;
-    Update(Stamp(x, y));
+    Update(Stamp(m_LastX, m_LastY));
     return true;
 }
 
 void BrushEngine::Continue(float x, float y) {
     if (!Active()) return;
+    const auto local = m_ToLayer.Map(x, y);
+    x = local[0];
+    y = local[1];
     const float dx = x - m_LastX, dy = y - m_LastY;
     const float distance = std::hypot(dx, dy);
     if (distance < 0.0001f) return;
@@ -97,7 +95,10 @@ Rect BrushEngine::Stamp(float x, float y) {
             const float hardness = radius * m_Params.hardness;
             const float falloff = distanceSquared <= hardness * hardness ? 1.0f
                 : (radius - std::sqrt(distanceSquared)) / (radius - hardness);
-            const float coverage = ByteToFloat(m_Document->SelectionCoverage(px + m_OffsetX, py + m_OffsetY));
+            const auto [cx, cy] = m_ToCanvas.Pixel(px, py);
+            if (cx < m_Visible.x || cy < m_Visible.y || cx >= m_Visible.x + m_Visible.w ||
+                cy >= m_Visible.y + m_Visible.h) continue;
+            const float coverage = ByteToFloat(m_Document->SelectionCoverage(cx, cy));
             const float alpha = falloff * m_Params.opacity * coverage;
             auto* dest = m_Target->Pixels().data() + (std::size_t(py) * width + px) * channels;
             if (channels == 1) {

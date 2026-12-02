@@ -58,6 +58,27 @@ inline constexpr int MaxCurvePoints = 16;
 using CurvePoint = std::array<float, 2>;
 const char* LayerKindName(LayerKind kind);
 
+// Pixel-edge coordinates: positive angles rotate clockwise on screen (y down).
+struct AffineTransform {
+    static constexpr float MinScale = .1f, MaxScale = 10.0f;
+    float scaleX = 1, scaleY = 1, degrees = 0, pivotX = 0, pivotY = 0;
+    bool operator==(const AffineTransform&) const = default;
+};
+
+struct PixelMap {
+    // Two affine rows. Inverse maps document edges to layer-local edges.
+    std::array<float, 3> x{1, 0, 0}, y{0, 1, 0};
+    std::array<float, 2> Map(float u, float v) const {
+        return {x[0] * u + x[1] * v + x[2], y[0] * u + y[1] * v + y[2]};
+    }
+    std::array<int, 2> Pixel(int u, int v) const;
+    Rect Bounds(Rect box) const;
+};
+
+bool ValidAffine(const AffineTransform& transform);
+PixelMap LayerToCanvas(int x, int y, const AffineTransform& transform);
+PixelMap CanvasToLayer(int x, int y, const AffineTransform& transform);
+
 struct LayerProperties {
     std::string name;
     LayerKind kind = LayerKind::Raster;
@@ -68,6 +89,7 @@ struct LayerProperties {
     std::uint64_t parent = 0;
     bool clipped = false;
     int x = 0, y = 0;
+    AffineTransform affine;
     float brightness = 0.0f, contrast = 0.0f;
     float blackPoint = 0.0f, whitePoint = 1.0f, gamma = 1.0f;
     std::vector<CurvePoint> curve{{0.0f, 0.0f}, {1.0f, 1.0f}};
