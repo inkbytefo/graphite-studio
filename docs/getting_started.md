@@ -29,5 +29,9 @@ Linux’ta `./build/GraphiteStudio` ile çalıştırın. Visual Studio jeneratö
 | Geri al / ileri al | Ctrl+Z / Ctrl+Shift+Z |
 | Tuvale odaklan | F11 |
 | Katman oluştur / çoğalt | Ctrl+Shift+N / Ctrl+J |
+| Birden çok katman seç | Ctrl+tıklama ile tekil seçim, Shift+tıklama ile aralık |
+| Katmanları grupla / grubu çöz | Ctrl+G / Ctrl+Shift+G |
 
 Katmanlar listesinde piksel veya maske minyatürüne tıklayarak fırça hedefini seçin. Siyah bir maske fırçası katmanı gizler, beyaz gösterir. **+ Tone** ile parlaklık/kontrast ekleyip değerleri Properties panelinden ayarlayın. **Workspace** menüsünden panel görünürlüğünü ve varsayılan yerleşimi yönetebilirsiniz.
+
+**+ Group** yeni grup oluşturur. Grubun yanındaki ok, çocuk katmanları açar veya kapatır. Bir katmanı gruba taşımak için Alt tuşu basılıyken katmanı grup satırına sürükleyin. Kırpma maskesini Layer menüsünden veya katman bağlam menüsünden oluşturabilirsiniz. Geçerli taban katmanı kırpılan katmanın altındaki aynı seviyede bulunur.

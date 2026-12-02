@@ -25,7 +25,6 @@ Katman hedefi için `layer_id` belirtilebilir. Boş bırakılırsa seçili katma
 
 `inspect_document`, `selected_layer_ids` listesini ve her katman için `parent_id` ile `clipped` alanlarını döndürür. `layer.select_many` bir `layer_ids` listesi alır. Listedeki son katman aktif hedef olur. `layer.group` aynı gruptaki seçili katmanları isteğe bağlı bir `name` ile yeni bir gruba taşır. `layer.ungroup` doğrudan çocukları grup sırasına geri çıkarır. `layer.reparent` bir `parent_id` alır. Kök seviye için `0` kullanılır. `layer.set_clipping` için `clipped` değerini verin. Kırpma, aşağıdaki en yakın kırpılmamış raster veya grubun alfa kapsamını kullanır.
 
-
 `preview_document` güncel kompoziti PNG olarak verir. `preview_edit`, `edit_document` ile aynı işlemleri alır, değişiklikleri önizler ve geri sarar. Aynı revizyonu kullanarak `edit_document` çağırınca değişiklikler uygulanır. CLI PNG’yi `image_base64` alanında, MCP `image/png` içerik bloğunda döndürür.
 
 ## MCP istemcisi
@@ -74,3 +73,15 @@ Bir MCP istemcisi için aynı dizinle `--mcp-live` kullanın. Canlı bağlantı 
 `propose_edit`, bağımsız oturumdaki `edit_document` ile aynı parametreleri alır. Masaüstünde **Agent review** önce/sonra görüntüsünü gösterir. **Approve** işlemi tek bir geçmiş adımı olarak uygular. **Decline** belgeyi korur. Onayı beklerken katman, seçim veya belge değişirse ajan güncel revizyonu okuyup yeni öneri hazırlamalıdır. Kaydetme ve dışa aktarma masaüstü komutlarıyla veya bağımsız ajan oturumunda yapılır.
 
 Yeni işlem örnekleri `layer.add` için `curves` ve `black_white`, `layer.update` için `curve_points` ve `channel_mix`, `selection.polygon`, `selection.color_range`, `selection.feather` ve `document.set_print_resolution`. Argümanlar `list_tools` veya MCP `tools/list` ile keşfedilebilir.
+
+
+## Oturum kapsamı
+
+| İş | Masaüstü | Bağımsız ajan | Canlı ajan |
+| --- | --- | --- | --- |
+| Belgeyi aç, kaydet, görüntü aktar | Dosya menüsü | Dosya araçları | Açık belge üzerinde inceleme ve öneri |
+| Katman, maske, ton ve seçim düzenle | Araç, katman ve özellik panelleri | `edit_document` | `propose_edit` ve masaüstü onayı |
+| Önizleme | Tuval ve Agent review paneli | `preview_document`, `preview_edit` | `preview_document` ve öneri önizlemesi |
+| Geri al ve yinele | Düzenleme menüsü ve kısayollar | `undo_document`, `redo_document` | Masaüstü geçmişi |
+
+Planlanan komut kapsamı, ortak GUI ve ajan kabul ölçütleri ile erişilebilirlik çalışmaları [görev listesinde](editor-task-list.md#teslim-ve-ajan-kabul-ölçütleri) yer alır.
