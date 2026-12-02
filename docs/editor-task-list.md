@@ -2,7 +2,7 @@
 
 [Fazlar ve ürün yönü](../ROADMAP.md) · [Mevcut ajan komutları](agent-editor.md) · [Faz A test ve açık kabul kaydı](phase-a-validation.md)
 
-**Durum anahtarı** — **Tamamlandı** kabul ölçütleri doğrulanmış iş, **Kısmi** yazılımı ilerlemiş fakat kabulü açık iş, **Sırada** yakın teslimat, **Planlandı** bağımlılık veya kapsamı belirli iş, **Öneri** prototip ve ürün değerlendirmesi gerektiren fikir. Tamamlanmış işin kanıtı en altta. Aşama ve bağımlılık sütunları uygulama sırasını gösterir.
+**Durum anahtarı** — **Tamamlandı** kabul ölçütleri doğrulanmış iş, **Linux geçti** Linux yazılım kabulü geçti, platform/donanım koşulları ayrı; **Ertelendi** kullanıcı kararıyla sonraya bırakıldı; **Kısmi** kabulü açık iş, **Sırada** yakın teslimat, **Planlandı** bağımlılık veya kapsamı belirli iş, **Öneri** prototip ve ürün değerlendirmesi gerektiren fikir. Tamamlanmış işin kanıtı en altta. Aşama ve bağımlılık sütunları uygulama sırasını gösterir.
 
 ## A · Düzenleme temeli ve kalite
 
@@ -14,11 +14,11 @@
 | A04 | Tamamlandı | Grup birleştirme ve kırpma zincirleri | A03 | Güvenli Merge Down, Merge Visible ve grup rasterleştirme için geçerli kombinasyonlar tanımlanır. Gizli, kilitli ve yarı saydam örneklerde piksel karşılaştırması yapılır. Grup çözülürken maske ve opaklık etkisinin nasıl ele alınacağı önizlemede görünür. |
 | A05 | Tamamlandı | Seçim bileştirme | — | Ekleme, çıkarma, kesişim, ters çevirme, genişletme, daraltma, elips ve çokgen. Yarı saydam kapsam sonuçları test edilir ve seçim maskeye aktarılır. |
 | A06 | Tamamlandı | Renk ve ton ayarları | — | Hue/Saturation, kanal başına Curves, RGB histogramı ve ayar önayarları. Açılan GSP aynı eğri ve kanal parametreleriyle görüntülenir. |
-| A07 | Kısmi | Fırça ve tablet | — | Basınçla boyut ve opaklık, fırça ucu, akış, aralık, çizgi yumuşatma ve önayar. Fare ve kalem iş akışları test edilir. JSONL/MCP darbelerinde basınç isteğe bağlı parametre olarak korunur. |
-| A08 | Kısmi | Windows ve RTX 3060 başlangıç ölçümü | — | Temiz Windows kurulumunda aç, kaydet, kurtar ve export. RTX 3060 ile 4K/8 katman referansı, yoğun 4K/8K dosyalarda fırça gecikmesi, CPU/GPU bellek tepesi ve önizleme gecikmesi ölçülür. |
-| A09 | Kısmi | Büyük belge ve arka plan işleri | A08 | Karolar, sınırlı GPU geçici tamponları ve asenkron önizleme prototipi ölçülür. Kaydetme ve export için ilerleme ve iptal. Kaynak sınırı aşılırsa belge verisi korunur ve hata görünür olur. |
+| A07 | Linux geçti | Fırça ve tablet | — | Basınçla boyut ve opaklık, fırça ucu, akış, aralık, çizgi yumuşatma ve önayar. Fare ve kalem iş akışları test edilir. JSONL/MCP darbelerinde basınç isteğe bağlı parametre olarak korunur. |
+| A08 | Ertelendi | Windows ve RTX 3060 başlangıç ölçümü | — | Temiz Windows kurulumunda aç, kaydet, kurtar ve export. RTX 3060 ile 4K/8 katman referansı, yoğun 4K/8K dosyalarda fırça gecikmesi, CPU/GPU bellek tepesi ve önizleme gecikmesi ölçülür. |
+| A09 | Linux geçti | Büyük belge ve arka plan işleri | A08 | Karolar, sınırlı GPU geçici tamponları ve asenkron önizleme prototipi ölçülür. Kaydetme ve export için ilerleme ve iptal. Kaynak sınırı aşılırsa belge verisi korunur ve hata görünür olur. |
 | A10 | Kısmi | Tekrarlanabilir kalite hattı | — | Linux ve Windows derleme, çekirdek, kompozit ve ajan protokol testleri CI içinde çalışır. Görsel fixture'lar, bozuk dosya testleri ve kesilen kayıttan kurtarma yayın sürecine girer. |
-| A11 | Kısmi | Erişilebilir masaüstü | — | Klavye ile ana düzenleme akışları, görünür odak, ölçekleme, kısayol değiştirme ve mevcut masaüstü yığınına uygun semantik kontrol adları. Windows ve Linux ekran okuyucu doğrulaması ayrı kaydedilir. |
+| A11 | Linux geçti | Erişilebilir masaüstü | — | Klavye ile ana düzenleme akışları, görünür odak, ölçekleme, kısayol değiştirme ve mevcut masaüstü yığınına uygun semantik kontrol adları. Windows ve Linux ekran okuyucu doğrulaması ayrı kaydedilir. |
 | A12 | Tamamlandı | İnsan ve ajan komut uyumu | — | GUI, bağımsız JSONL/MCP ve canlı oturum kapsam tablosu. Sürümlü şemalar, hata kodu, hedef kimliği ve tuval koordinatları belgelenir. Komut keşfi, önizleme, doğrulama, canlı onay ve revizyon çakışması test edilir. |
 
 ## B · Üretim araçları

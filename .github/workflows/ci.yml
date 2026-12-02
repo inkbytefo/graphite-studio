@@ -29,12 +29,15 @@ jobs:
       - name: Install build and virtual display dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dri mesa-utils xvfb xauth
+          sudo apt-get install -y ninja-build libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dri mesa-utils xvfb xauth libatk-bridge2.0-dev at-spi2-core gir1.2-atspi-2.0 python3-gi dbus-daemon xdotool
           python -m pip install --requirement ci/requirements.txt
       - name: Configure and build
         run: bash ci/linux.sh build
       - name: Run required core, integrity, OpenGL and protocol tests
         run: bash ci/linux.sh test
+
+      - name: Run native Linux accessibility smoke
+        run: xvfb-run -a -s '-screen 0 1440x920x24 +extension GLX' dbus-run-session -- bash ci/linux-atspi.sh build
 
   windows:
     name: Windows · Release · MSVC x64

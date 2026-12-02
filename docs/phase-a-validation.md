@@ -12,10 +12,10 @@ Geliştirme dalı: [work/phase-a-silent-orbit](https://github.com/inkbytefo/grap
 | A08 | Tekrarlanabilir 4K/8 katman ve 8K ölçümleri Linux Mesa üzerinde; Windows x64 çapraz derleme. | Temiz Windows GUI aç/kaydet/kurtar/export ile gerçek RTX 3060 gecikme, RAM ve VRAM ölçümü. [Prosedür](windows-rtx-benchmark.md). |
 | A09 | Karolu GPU kompoziti/PBO ile tek karo referansı piksel düzeyinde eşleşti. Masaüstü 4K dışa aktarma iptali dosya bırakmadı ve arka plan kontrol noktasından kurtarma açıldı. Bağımsız JSONL/MCP kaydet/export işleri ilerleme ve iptal testinden geçti. [Detay](a09-performance.md). | RTX donanım karşılaştırması ertelendi. |
 | A10 | Linux/Windows GitHub Actions tanımı, eylem lint'i, Linux Release + zorunlu OpenGL, bozuk proje ve kesilen kayıttan kurtarma testleri. | [GitHub koşusu](https://github.com/inkbytefo/graphite-studio/actions/runs/46933607728#annotations) işleri faturalandırma kilidi nedeniyle başlatmadı. Linux hosted kabulü kilit kalkınca; Windows hosted ertelendi. |
-| A11 | Kalıcı kısayol/ölçek ayarı, görünür odak, panel turu, klavyeyle oluşturma ve kaydetme. Linux 135% smoke. | Yerel UIA (Windows) ve AT-SPI (Linux) köprüsü; gerçek NVDA/Orca testi. [Prosedür](desktop-accessibility.md). |
+| A11 | Linux AT-SPI ile gerçek kontrol ağacı, roller, ekran sınırları, odak, aktivasyon ve belge/palet akışı çalıştı. Orca 48.1 aynı oturumda Graphite olaylarını işledi ve konuşma metni üretti. Klavye ve %135 ölçek smoke geçti. | Fiziksel ses çıkışı sınanmadı; Windows UIA/NVDA ertelendi. [Prosedür](desktop-accessibility.md). |
 | A12 | [Sürüm 1 sözleşmesi](editor-command-contract.md), şema/hata kodu, koordinatlar, atomik işlem ve revizyon çatışması, canlı onay/ret ve önizleme. | — |
 
-Doğrulama sırasında Linux yazılım renderı, gerçek GPU ve Windows çalışma zamanı birbirinin yerine sayılmaz. Tüm açık kabul maddeleri karşılanmadan Faz A'nın tamamı kapatılmaz.
+Doğrulama sırasında Linux yazılım renderı, gerçek GPU ve Windows çalışma zamanı birbirinin yerine sayılmaz. Yerel Linux kapsamı ile GitHub Actions sunucu kabulü ayrı kaydedilir; açık sunucu kabulü veya ertelenmiş platform işleri başarı olarak sayılmaz.
 
 ## Karar: donanım kabulü ertelendi
 
@@ -23,7 +23,7 @@ Doğrulama sırasında Linux yazılım renderı, gerçek GPU ve Windows çalış
 
 ## Birleşik doğrulama
 
-Linux Release ve zorunlu Mesa OpenGL: 10/10 birleşik CTest (erişilebilirlik ayarları, çekirdek, OpenGL, proje bütünlüğü, ajan protokolü, ajan sözleşmesi, XInput2 adaptörü, kurtarma işçisi ve ajan çıktı işleri) ve ayrıca `AgentTests.py --gpu`. Birleşik masaüstünde 135% klavyeyle belge oluşturma, yeniden eşlenen kısayol, panel turu ve Save diyalogu çalıştı. Arka plan GUI kaydıyla 1024 × 768 GSP yeniden açıldı; GUI PNG çıktısı referansla piksel piksel eşleşti. Üzerine yazma ve iptal sınırları çekirdek testlerinde kontrol edildi. Son birleşik ağaçtan Windows x64 editör, ajan, benchmark ve test yürütülebilirleri bağlandı; Windows üzerinde çalıştırılmadı.
+Linux Release ve zorunlu Mesa OpenGL: 10/10 birleşik CTest (erişilebilirlik ayarları, çekirdek, OpenGL, proje bütünlüğü, ajan protokolü, ajan sözleşmesi, XInput2 adaptörü, kurtarma işçisi ve ajan çıktı işleri) ve ayrıca `AgentTests.py --gpu`. Birleşik masaüstünde 135% klavyeyle belge oluşturma, yeniden eşlenen kısayol, panel turu ve Save diyalogu çalıştı. Arka plan GUI kaydıyla 1024 × 768 GSP yeniden açıldı; GUI PNG çıktısı referansla piksel piksel eşleşti. Üzerine yazma ve iptal sınırları çekirdek testlerinde kontrol edildi; ayrıca gerçek 4K GUI export sırasında Esc sonrasında yayımlanmış çıktı kalmadı. Yerel AT-SPI/Orca koşusu birleşik Linux yürütülebilir dosyası ile tekrar geçti. Son birleşik ağaçtan Windows x64 editör, ajan, benchmark ve test yürütülebilirleri bağlandı; Windows üzerinde çalıştırılmadı.
 
 ### A09 önizleme ölçümü
 

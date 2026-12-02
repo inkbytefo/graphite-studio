@@ -15,11 +15,16 @@ Ubuntu/Debian'da CMake, C++20 araç takımı, Python 3.12, Git ve şu sistem pak
 
 ```sh
 sudo apt-get install ninja-build libx11-dev libxrandr-dev libxinerama-dev \
-  libxcursor-dev libxi-dev libgl1-mesa-dri mesa-utils xvfb xauth
+  libxcursor-dev libxi-dev libgl1-mesa-dri mesa-utils xvfb xauth \
+  libatk-bridge2.0-dev at-spi2-core gir1.2-atspi-2.0 python3-gi dbus-daemon xdotool
 python -m pip install --requirement ci/requirements.txt
 bash ci/linux.sh build build
 bash ci/linux.sh test build
+xvfb-run -a -s '-screen 0 1440x920x24 +extension GLX' \
+  dbus-run-session -- bash ci/linux-atspi.sh build
 ```
+
+Native Linux adımı gerçek pencereyi ayrı Xvfb/D-Bus oturumunda açıp AT-SPI kontrol ağacı, roller, odak ve aktivasyonu doğrular. Orca ile konuşma metni ayrıca yerel kabul kaydındadır; hosted adım ses aygıtına bağlı değildir.
 
 ## Windows'ta CI adımlarını çalıştır
 
