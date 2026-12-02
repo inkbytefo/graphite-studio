@@ -2,7 +2,8 @@
 #include <set>
 
 #include "gui/CanvasView.h"
-#include "gui/BrandAssets.h"
+#include "gui/DocumentPresets.h"
+#include "gui/RecentProjects.h"
 #ifdef GRAPHITE_LIVE_AGENT
 #include "agent/LiveSession.h"
 #endif
@@ -15,9 +16,13 @@ struct GLFWwindow;
 
 namespace gui {
 
+class BrandAssets;
+
 class Workspace {
 public:
-    bool Init() { return m_Canvas.Init() && m_Brand.Init(); }
+    explicit Workspace(const BrandAssets& brand) : m_Brand(brand) {}
+    bool Init() { return m_Canvas.Init(); }
+    void LoadRecentProjects(std::filesystem::path file) { m_Recent.Load(std::move(file)); }
     void Tick();
     void Render(GLFWwindow* window);
     void QueueOpen(const std::filesystem::path& path);
@@ -127,7 +132,8 @@ private:
     std::vector<Tab> m_Tabs;
     std::uint64_t m_Current = 0, m_NextId = 1, m_Activate = 0, m_LastTabDrawn = 0;
     std::uint64_t m_ClosePrompt = 0, m_SaveThenClose = 0;
-    BrandAssets m_Brand;
+    const BrandAssets& m_Brand;
+    RecentProjects m_Recent;
     std::array<float, 4> m_BackgroundInk{1, 1, 1, 1};
     bool m_ShowIconLibrary = false;
     bool m_Focus = false, m_Reset = false, m_Quit = false, m_QuitRequested = false;
@@ -154,7 +160,8 @@ private:
     std::uint64_t m_RenameTab = 0;
     std::array<char, 256> m_NewName{"Untitled"};
     int m_PrintPpi = core::LayerStack::DefaultPpi;
-    int m_Width = 1920, m_Height = 1080, m_Ppi = core::LayerStack::DefaultPpi, m_Background = 1, m_Preset = 1, m_PaletteIndex = 0;
+    int m_Width = DocumentPresets[DefaultPreset].width, m_Height = DocumentPresets[DefaultPreset].height;
+    int m_Ppi = DocumentPresets[DefaultPreset].ppi, m_Background = 1, m_Preset = DefaultPreset, m_PaletteIndex = 0;
     bool m_Create = false, m_ShowPrint = false;
     bool m_ShowColorRange = false, m_ShowFeather = false;
     int m_ColorTolerance = 20, m_FeatherRadius = 4;

@@ -13,9 +13,11 @@ ctest --test-dir build -C Release --output-on-failure
 
 Linux’ta `./build/GraphiteStudio` ile çalıştırın. Visual Studio jeneratörü kullanıldığında uygulama `build/Release/GraphiteStudio.exe` yoluna çıkar. Windows kaynak dosyaları UTF-8 olarak derlenir. GPU testi çalışan bir OpenGL 4.5 bağlamı gerektirir.
 
-Açılış ekranı kısa süre görünür. Doğrudan editöre geçmek için Esc tuşuna basın.
+Açılış ekranından yumuşak bir geçişle editöre geçilir. Esc açılışı atlar. Bir dosya ile başlatırsanız belge doğrudan açılır. Boş açılışta yeni belge oluşturabilir, dosya açabilir veya son üç belgeden birini önizlemesiyle seçebilirsiniz.
 
 ## Düzenleme
+
+Yeni belge kartları tuval oranını gösterir. Bir önayar seçtiğinizde genişlik, yükseklik ve PPI doldurulur. Bu değerleri elle değiştirebilirsiniz.
 
 | İşlem | Kısayol veya yüzey |
 | --- | --- |
@@ -44,4 +46,4 @@ Katmanlar listesinde piksel veya maske minyatürüne tıklayarak fırça hedefin
 
 İkon ve logo kaynakları `resources` altında SVG olarak bulunur. Kaynakları düzenledikten sonra Inkscape kurulu bir ortamda `python3 tools/render_brand_assets.py` ile PNG çıktılarını yenileyin. CMake hazır PNG dosyalarını uygulamaya gömer ve normal derleme sırasında Inkscape gerekmez.
 
-Açılış illüstrasyonu `resources/startup-study.jpg` dosyasından gömülür. Uygulama açılışta görseli yerel kaynaktan okur.
+[Silent Orbit orijinali](../resources/artwork/silent-orbit-original.png) 1536 × 1024 PNG olarak depoda bulunur. Açılış ve karşılama ekranları, birlikte kullandıkları `resources/startup-study.jpg` dosyasını uygulamaya gömer.

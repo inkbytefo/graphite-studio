@@ -1,4 +1,6 @@
 #include "gui/Workspace.h"
+#include "gui/BrandAssets.h"
+#include "gui/WelcomeScreen.h"
 #include "gui/Theme.h"
 #include "core/DocumentCommands.h"
 #include "platform/FileDialogs.h"
@@ -119,6 +121,7 @@ bool Workspace::Open(const std::filesystem::path& path) {
         const auto& existing = tab.document->Path();
         if (!existing.empty() && std::filesystem::equivalent(existing, path, errorCode)) {
             Activate(tab.id);
+            m_Recent.Remember(path, tab.document->layers, m_Canvas.Composite());
             return true;
         }
     }
@@ -133,6 +136,7 @@ bool Workspace::Open(const std::filesystem::path& path) {
         return false;
     }
     Add(std::move(document));
+    m_Recent.Remember(path, Active()->layers, m_Canvas.Composite());
     Report("Opened " + core::PathText(path.filename()));
     return true;
 }
@@ -464,7 +468,8 @@ void Workspace::Render(GLFWwindow* window) {
         ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_NoScrollbar);
     ImGui::PopStyleVar(2);
     RenderMenu(window);
-    RenderOptions();
+    const bool welcome = m_Tabs.empty();
+    if (!welcome) RenderOptions();
     const auto available = ImGui::GetContentRegionAvail();
     const ImVec2 size{std::max(1.0f, available.x), std::max(1.0f, available.y - 34.0f)};
     const auto id = ImGui::GetID("EditorDock-v1");
@@ -473,7 +478,21 @@ void Workspace::Render(GLFWwindow* window) {
         m_Reset = false;
     }
 
-    if (m_Focus) {
+    if (welcome) {
+        ImGui::DockSpace(id, {0, 0}, ImGuiDockNodeFlags_KeepAliveOnly);
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, CanvasColor);
+        if (ImGui::BeginChild("##Welcome", size, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar)) {
+            const auto selection = RenderWelcomeScreen(m_Brand, m_Recent.Entries(), ImGui::GetContentRegionAvail());
+            switch (selection.action) {
+            case WelcomeAction::New: Queue(Action::New); break;
+            case WelcomeAction::Open: Queue(Action::Open); break;
+            case WelcomeAction::OpenRecent: QueueOpen(selection.path); break;
+            case WelcomeAction::None: break;
+            }
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleColor();
+    } else if (m_Focus) {
         ImGui::DockSpace(id, {0, 0}, ImGuiDockNodeFlags_KeepAliveOnly);
         ImGui::PushStyleColor(ImGuiCol_ChildBg, CanvasColor);
         ImGui::BeginChild("##FocusCanvas", size, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
@@ -486,7 +505,7 @@ void Workspace::Render(GLFWwindow* window) {
     RenderStatus();
     ImGui::End();
 
-    if (!m_Focus) {
+    if (!welcome && !m_Focus) {
         RenderToolbar();
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
         ImGui::PushStyleColor(ImGuiCol_WindowBg, CanvasColor);
@@ -510,17 +529,6 @@ void Workspace::Render(GLFWwindow* window) {
 }
 
 void Workspace::RenderCanvas(ImVec2 size) {
-    if (m_Tabs.empty()) {
-        const float x = std::max(16.0f, (size.x - 310.0f) * 0.5f);
-        const float y = std::max(30.0f, size.y * 0.42f);
-        ImGui::SetCursorPos({x, y});
-        ImGui::TextDisabled("Open a project or drop an image here.");
-        ImGui::SetCursorPosX(x);
-        if (ImGui::Button("New document", {145, 35})) Queue(Action::New);
-        ImGui::SameLine();
-        if (ImGui::Button("Open file", {145, 35})) Queue(Action::Open);
-        return;
-    }
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {11, 7});
     if (ImGui::BeginTabBar("##Documents", ImGuiTabBarFlags_FittingPolicyScroll | ImGuiTabBarFlags_NoCloseWithMiddleMouseButton)) {
         const bool syncing = m_LastTabDrawn != m_Current;
@@ -625,7 +633,10 @@ bool Workspace::HandlePath(PathMode mode, std::uint64_t id, const std::filesyste
             }
         }
         success = doc.Save(path, error);
-        if (success) RemoveCheckpoint(*tab);
+        if (success) {
+            RemoveCheckpoint(*tab);
+            m_Recent.Remember(doc.Path(), doc.layers, m_Canvas.Composite());
+        }
     } else {
         success = m_Canvas.Composite().Export(doc.layers, path);
         error = "Could not export. Check the path and image extension.";

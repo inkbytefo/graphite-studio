@@ -50,12 +50,12 @@ bool Image::LoadFromFile(const std::string& filepath) {
     return true;
 }
 
-bool Image::LoadFromMemory(const std::vector<unsigned char>& bytes) {
+bool Image::LoadFromMemory(const std::vector<unsigned char>& bytes, int maxSide) {
     if (bytes.empty() || bytes.size() > 16 * 1024 * 1024) return false;
     int width, height, channels;
     const int size = static_cast<int>(bytes.size());
     if (!stbi_info_from_memory(bytes.data(), size, &width, &height, &channels) ||
-        !Document::ValidDimensions(width, height)) return false;
+        !Document::ValidDimensions(width, height) || (maxSide > 0 && (width > maxSide || height > maxSide))) return false;
     std::unique_ptr<unsigned char, decltype(&stbi_image_free)> pixels(
         stbi_load_from_memory(bytes.data(), size, &width, &height, &channels, 4), stbi_image_free);
     if (!pixels || !Document::ValidDimensions(width, height)) return false;

@@ -1,6 +1,8 @@
 #include "core/Application.h"
 #include "core/Document.h"
 #include "gui/Theme.h"
+#include "gui/BrandAssets.h"
+#include "gui/StartupScreen.h"
 #include "gui/Workspace.h"
 #include <glad/gl.h>
 #define GLFW_INCLUDE_NONE
@@ -14,6 +16,8 @@ namespace core {
 namespace {
 
 constexpr double SplashSeconds = 1.35;
+constexpr double FadeOutSeconds = .09;
+constexpr double FadeInSeconds = .13;
 
 std::filesystem::path SettingsDirectory() {
 #ifdef _WIN32
@@ -38,8 +42,8 @@ Application::Application() = default;
 
 Application::~Application() {
     if (m_Window) glfwMakeContextCurrent(m_Window);
-    m_Startup.reset();
     m_Workspace.reset();
+    m_Brand.reset();
     if (m_Renderer) ImGui_ImplOpenGL3_Shutdown();
     if (m_Platform) ImGui_ImplGlfw_Shutdown();
     if (m_ImGui) ImGui::DestroyContext();
@@ -93,18 +97,23 @@ bool Application::Init() {
     if (!(m_Platform = ImGui_ImplGlfw_InitForOpenGL(m_Window, true))) return false;
     if (!(m_Renderer = ImGui_ImplOpenGL3_Init("#version 450"))) return false;
 
-    m_Startup = std::make_unique<gui::StartupScreen>();
-    if (!m_Startup->Init()) m_Startup.reset();
-    glfwShowWindow(m_Window);
-    if (m_Startup) {
-        glfwPollEvents();
-        m_StartupBegan = glfwGetTime();
-        DrawStartup();
+    m_Brand = std::make_unique<gui::BrandAssets>();
+    if (!m_Brand->Init()) {
+        std::cerr << "Could not initialize embedded brand assets.\n";
+        return false;
     }
 
-    m_Workspace = std::make_unique<gui::Workspace>();
+    glfwShowWindow(m_Window);
+    glfwPollEvents();
+    m_StartupBegan = glfwGetTime();
+    DrawStartup(0.0);
+
+    m_Workspace = std::make_unique<gui::Workspace>(*m_Brand);
     if (!m_Workspace->Init()) return false;
-    if (!dir.empty()) m_Workspace->EnableRecovery(dir / "recovery");
+    if (!dir.empty()) {
+        m_Workspace->EnableRecovery(dir / "recovery");
+        m_Workspace->LoadRecentProjects(dir / "recent-projects");
+    }
     glfwSetWindowUserPointer(m_Window, m_Workspace.get());
     glfwSetDropCallback(m_Window, Drop);
     return true;
@@ -146,22 +155,29 @@ void Application::PresentFrame() {
     glfwSwapBuffers(m_Window);
 }
 
-void Application::DrawStartup() {
+void Application::DrawStartup(double elapsed) {
     BeginFrame();
-    m_Startup->Render(static_cast<float>((glfwGetTime() - m_StartupBegan) / SplashSeconds));
+    gui::DrawStartupScreen(*m_Brand, static_cast<float>(elapsed / SplashSeconds));
+    if (elapsed > SplashSeconds)
+        gui::DrawStartupShade(static_cast<float>((elapsed - SplashSeconds) / FadeOutSeconds));
     PresentFrame();
 }
 
-void Application::Run() {
-    while (m_Startup && glfwGetTime() - m_StartupBegan < SplashSeconds) {
-        glfwPollEvents();
-        if (glfwWindowShouldClose(m_Window)) return;
-        if (glfwGetKey(m_Window, GLFW_KEY_ESCAPE) == GLFW_PRESS) break;
-        DrawStartup();
+bool Application::PlayStartup() {
+    while (!glfwWindowShouldClose(m_Window)) {
+        const double elapsed = glfwGetTime() - m_StartupBegan;
+        if (elapsed >= SplashSeconds + FadeOutSeconds) return true;
+        if (glfwGetKey(m_Window, GLFW_KEY_ESCAPE) == GLFW_PRESS) return false;
+        DrawStartup(elapsed);
         glfwWaitEventsTimeout(1.0 / 60.0);
     }
-    m_Startup.reset();
+    return false;
+}
 
+void Application::Run() {
+    bool revealing = PlayStartup();
+    if (glfwWindowShouldClose(m_Window)) return;
+    double fadeStart = -1.0;
     while (!m_Workspace->WantsQuit()) {
         glfwPollEvents();
         if (glfwWindowShouldClose(m_Window)) {
@@ -174,6 +190,14 @@ void Application::Run() {
         BeginFrame();
         m_Workspace->Tick();
         if (!m_Workspace->WantsQuit()) m_Workspace->Render(m_Window);
+        if (revealing) {
+            const double now = glfwGetTime();
+            if (fadeStart < 0.0) fadeStart = now;
+            const double elapsed = now - fadeStart;
+            if (elapsed < FadeInSeconds)
+                gui::DrawStartupShade(static_cast<float>(1.0 - elapsed / FadeInSeconds));
+            else revealing = false;
+        }
         PresentFrame();
     }
 }

@@ -33,25 +33,46 @@ void Workspace::RenderDialogs() {
 }
 
 void Workspace::RenderNew() {
-    CenterModal(430);
+    CenterModal(620);
     if (!ImGui::BeginPopupModal("New document", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
-    constexpr const char* presets[]{"Custom", "Full HD", "4K UHD", "A4 print", "A3 print", "Square"};
-    constexpr int widths[]{0, 1920, 3840, 2480, 3508, 1080}, heights[]{0, 1080, 2160, 3508, 4960, 1080};
-    ImGui::SetNextItemWidth(235);
-    if (ImGui::Combo("Preset", &m_Preset, presets, IM_ARRAYSIZE(presets)) && m_Preset) {
-        m_Width = widths[m_Preset]; m_Height = heights[m_Preset];
-        m_Ppi = m_Preset == 3 || m_Preset == 4 ? 300 : core::LayerStack::DefaultPpi;
+    const int selected = RenderDocumentPresets(m_Preset, m_Width, m_Height);
+    if (selected != m_Preset) {
+        m_Preset = selected;
+        if (selected != CustomPreset) {
+            const auto& preset = DocumentPresets[selected];
+            m_Width = preset.width;
+            m_Height = preset.height;
+            m_Ppi = preset.ppi;
+        }
     }
-    ImGui::SetNextItemWidth(235);
-    ImGui::InputText("Name", m_NewName.data(), m_NewName.size());
-    ImGui::SetNextItemWidth(235);
-    if (ImGui::InputInt("Width (px)", &m_Width, 0)) m_Preset = 0;
-    ImGui::SetNextItemWidth(235);
-    if (ImGui::InputInt("Height (px)", &m_Height, 0)) m_Preset = 0;
-    ImGui::SetNextItemWidth(235);
-    ImGui::Combo("Background", &m_Background, "Transparent\0White\0Black\0");
-    ImGui::SetNextItemWidth(235);
-    ImGui::InputInt("Print PPI", &m_Ppi);
+    ImGui::TextDisabled("%d × %d px   ·   %d PPI", m_Width, m_Height, m_Ppi);
+    ImGui::Separator();
+    if (ImGui::BeginTable("##NewDocumentFields", 2)) {
+        ImGui::TableSetupColumn("Document", ImGuiTableColumnFlags_WidthFixed, 324);
+        ImGui::TableSetupColumn("Print size", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableNextColumn();
+        ImGui::SetNextItemWidth(202);
+        ImGui::InputText("Name", m_NewName.data(), m_NewName.size());
+        ImGui::SetNextItemWidth(202);
+        if (ImGui::InputInt("Width (px)", &m_Width, 0)) m_Preset = CustomPreset;
+        ImGui::SetNextItemWidth(202);
+        if (ImGui::InputInt("Height (px)", &m_Height, 0)) m_Preset = CustomPreset;
+        ImGui::SetNextItemWidth(202);
+        ImGui::Combo("Background", &m_Background, "Transparent\0White\0Black\0");
+        ImGui::SetNextItemWidth(202);
+        if (ImGui::InputInt("Print PPI", &m_Ppi)) m_Preset = CustomPreset;
+        ImGui::TableNextColumn();
+        if (core::Document::ValidDimensions(m_Width, m_Height) &&
+            m_Ppi >= core::LayerStack::MinPpi && m_Ppi <= core::LayerStack::MaxPpi) {
+            const double inchesWide = double(m_Width) / m_Ppi;
+            const double inchesHigh = double(m_Height) / m_Ppi;
+            ImGui::TextDisabled("Print size");
+            ImGui::Spacing();
+            ImGui::Text("%.1f × %.1f mm", inchesWide * 25.4, inchesHigh * 25.4);
+            ImGui::TextDisabled("%.2f × %.2f in", inchesWide, inchesHigh);
+        }
+        ImGui::EndTable();
+    }
     const bool valid = core::Document::ValidDimensions(m_Width, m_Height) && m_NewName[0] &&
         m_Ppi >= core::LayerStack::MinPpi && m_Ppi <= core::LayerStack::MaxPpi;
     if (!valid) ImGui::TextDisabled("Use 1–8192 px per side and at most 32 Mi pixels.");

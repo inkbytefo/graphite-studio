@@ -13,7 +13,7 @@ public:
     ~Image();
 
     // Load from disk (PNG, JPG, TGA, BMP, PSD)
-    bool LoadFromMemory(const std::vector<unsigned char>& bytes);
+    bool LoadFromMemory(const std::vector<unsigned char>& bytes, int maxSide = 0);
     bool LoadFromFile(const std::string& filepath);
     
     // Save to disk (detects format from extension: png, jpg, bmp, tga)

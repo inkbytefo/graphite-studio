@@ -1,4 +1,5 @@
 #include "gui/Workspace.h"
+#include "gui/BrandAssets.h"
 #include "gui/Theme.h"
 #include "core/DocumentCommands.h"
 #include <algorithm>

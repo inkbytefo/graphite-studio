@@ -82,6 +82,10 @@ add_executable(GraphiteStudio
     src/gui/CanvasView.cpp
     src/gui/Theme.cpp
     src/gui/BrandAssets.cpp
+    src/gui/StartupScreen.cpp
+    src/gui/WelcomeScreen.cpp
+    src/gui/RecentProjects.cpp
+    src/gui/DocumentPresets.cpp
     src/gui/Workspace.cpp
     src/gui/Toolbar.cpp
     src/gui/EditorPanels.cpp

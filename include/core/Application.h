@@ -4,7 +4,7 @@
 #include <memory>
 
 struct GLFWwindow;
-namespace gui { class StartupScreen; class Workspace; }
+namespace gui { class BrandAssets; class Workspace; }
 
 namespace core {
 
@@ -20,10 +20,11 @@ public:
 private:
     void BeginFrame();
     void PresentFrame();
-    void DrawStartup();
+    void DrawStartup(double elapsed);
+    bool PlayStartup();
     GLFWwindow* m_Window = nullptr;
     std::unique_ptr<gui::Workspace> m_Workspace;
-    std::unique_ptr<gui::StartupScreen> m_Startup;
+    std::unique_ptr<gui::BrandAssets> m_Brand;
     double m_StartupBegan = 0;
     std::string m_IniPath;
     bool m_Glfw = false, m_ImGui = false, m_Platform = false, m_Renderer = false;
