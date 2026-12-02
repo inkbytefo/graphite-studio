@@ -9,6 +9,8 @@ struct CompositePreview {
     Bytes pixels;
 };
 
+enum class PreviewFilter { Nearest, Linear };
+
 class Compositor {
 public:
     ~Compositor();
@@ -16,7 +18,7 @@ public:
     void Invalidate() { m_LastStack = nullptr; }
     GLuint Render(const LayerStack& stack);
     std::optional<std::array<unsigned char, 4>> Sample(const LayerStack& stack, int x, int y);
-    CompositePreview ReadPreview(const LayerStack& stack, int maxSide);
+    CompositePreview ReadPreview(const LayerStack& stack, int maxSide, PreviewFilter filter = PreviewFilter::Nearest);
     std::array<std::uint32_t, 256> Histogram(const LayerStack& stack);
     Bytes ReadPixels(const LayerStack& stack, int first = 0, int last = -1);
     bool Export(const LayerStack& stack, const std::filesystem::path& path, bool replace = true);

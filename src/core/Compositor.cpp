@@ -336,7 +336,7 @@ Bytes Compositor::ReadPixels(const LayerStack& stack, int first, int last) {
     return pixels;
 }
 
-CompositePreview Compositor::ReadPreview(const LayerStack& stack, int maxSide) {
+CompositePreview Compositor::ReadPreview(const LayerStack& stack, int maxSide, PreviewFilter filter) {
     if (maxSide <= 0) return {};
     const int width = stack.Width(), height = stack.Height();
     const double scale = std::min(1.0, double(maxSide) / std::max(width, height));
@@ -363,7 +363,7 @@ CompositePreview Compositor::ReadPreview(const LayerStack& stack, int maxSide) {
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_FRAMEBUFFER_SRGB);
     glBlitNamedFramebuffer(root.framebuffers[framebuffer].GetId(), m_PreviewFramebuffer.GetId(), 0, 0, width, height,
-        0, 0, smallWidth, smallHeight, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        0, 0, smallWidth, smallHeight, GL_COLOR_BUFFER_BIT, filter == PreviewFilter::Linear ? GL_LINEAR : GL_NEAREST);
     if (scissor) glEnable(GL_SCISSOR_TEST);
     if (srgb) glEnable(GL_FRAMEBUFFER_SRGB);
     Bytes pixels(std::size_t(smallWidth) * smallHeight * 4);

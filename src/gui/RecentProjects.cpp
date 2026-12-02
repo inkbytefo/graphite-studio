@@ -10,9 +10,9 @@
 namespace gui {
 namespace {
 constexpr std::string_view Signature = "GRAPHITE-RECENT 1";
-constexpr int ThumbnailSize = 240;
+constexpr int ThumbnailSize = 480;
 constexpr std::size_t Limit = 3;
-constexpr std::size_t ByteLimit = 256 * 1024;
+constexpr std::size_t ByteLimit = 1024 * 1024;
 }
 
 void RecentProjects::Load(std::filesystem::path file) {
@@ -60,7 +60,7 @@ void RecentProjects::Remember(const std::filesystem::path& path, const core::Lay
         m_Entries.erase(existing);
     } else entry.path = absolute;
 
-    auto preview = compositor.ReadPreview(layers, ThumbnailSize);
+    auto preview = compositor.ReadPreview(layers, ThumbnailSize, core::PreviewFilter::Linear);
     if (!preview.pixels.empty()) {
         core::Image image(preview.width, preview.height, 4);
         std::copy(preview.pixels.begin(), preview.pixels.end(), image.GetPixels());

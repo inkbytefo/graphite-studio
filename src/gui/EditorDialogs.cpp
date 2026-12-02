@@ -32,19 +32,20 @@ void Workspace::RenderDialogs() {
     RenderSelectionDialogs();
 }
 
+void Workspace::SelectPreset(int preset) {
+    m_Preset = preset;
+    if (preset == CustomPreset) return;
+    const auto& format = DocumentPresets[preset];
+    m_Width = format.width;
+    m_Height = format.height;
+    m_Ppi = format.ppi;
+}
+
 void Workspace::RenderNew() {
     CenterModal(620);
     if (!ImGui::BeginPopupModal("New document", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
     const int selected = RenderDocumentPresets(m_Preset, m_Width, m_Height);
-    if (selected != m_Preset) {
-        m_Preset = selected;
-        if (selected != CustomPreset) {
-            const auto& preset = DocumentPresets[selected];
-            m_Width = preset.width;
-            m_Height = preset.height;
-            m_Ppi = preset.ppi;
-        }
-    }
+    if (selected != m_Preset) SelectPreset(selected);
     ImGui::TextDisabled("%d × %d px   ·   %d PPI", m_Width, m_Height, m_Ppi);
     ImGui::Separator();
     if (ImGui::BeginTable("##NewDocumentFields", 2)) {

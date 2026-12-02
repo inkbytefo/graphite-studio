@@ -484,7 +484,10 @@ void Workspace::Render(GLFWwindow* window) {
         if (ImGui::BeginChild("##Welcome", size, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar)) {
             const auto selection = RenderWelcomeScreen(m_Brand, m_Recent.Entries(), ImGui::GetContentRegionAvail());
             switch (selection.action) {
-            case WelcomeAction::New: Queue(Action::New); break;
+            case WelcomeAction::New:
+                if (selection.preset) SelectPreset(*selection.preset);
+                Queue(Action::New);
+                break;
             case WelcomeAction::Open: Queue(Action::Open); break;
             case WelcomeAction::OpenRecent: QueueOpen(selection.path); break;
             case WelcomeAction::None: break;

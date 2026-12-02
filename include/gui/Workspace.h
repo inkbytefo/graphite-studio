@@ -92,6 +92,7 @@ private:
     void RenderStatus();
     void RenderDialogs();
     void RenderNew();
+    void SelectPreset(int preset);
     void RenderPath();
     void RenderPalette();
     void RenderClose();

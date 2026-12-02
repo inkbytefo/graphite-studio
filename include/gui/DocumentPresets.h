@@ -10,7 +10,7 @@ struct DocumentPreset {
     int width, height, ppi;
 };
 
-inline constexpr int CustomPreset = 0, DefaultPreset = 1;
+inline constexpr int CustomPreset = 0, DefaultPreset = 1, A4Preset = 3, SquarePreset = 5;
 inline constexpr std::array DocumentPresets{
     DocumentPreset{"Custom", 0, 0, core::LayerStack::DefaultPpi},
     DocumentPreset{"Full HD", 1920, 1080, core::LayerStack::DefaultPpi},
