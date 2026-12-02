@@ -216,3 +216,8 @@ if(GRAPHITE_BUILD_BENCHMARKS)
         target_link_libraries(graphite-benchmark PRIVATE psapi)
     endif()
 endif()
+
+option(GRAPHITE_BUILD_BGFX_PARITY "Build the isolated Linux X11 BGFX 2D comparison" OFF)
+if(GRAPHITE_BUILD_BGFX_PARITY)
+    include(cmake/BgfxParity.cmake)
+endif()
