@@ -31,13 +31,16 @@ int Int(const Json& value, int min, int max) {
     return static_cast<int>(number);
 }
 
-std::uint64_t Id(const Json& args, const char* key) {
-    const auto& value = Field(args, key);
-    Require(value.is_number_unsigned() || (value.is_number_integer() && value.get<std::int64_t>() > 0),
-        std::string("Expected a positive identifier: ") + key);
+std::uint64_t Identifier(const Json& value, bool allowRoot = false) {
+    Require(value.is_number_unsigned() || (value.is_number_integer() && value.get<std::int64_t>() >= 0),
+        "Expected an integer identifier.");
     const auto id = value.get<std::uint64_t>();
-    Require(id > 0, std::string("Expected a positive identifier: ") + key);
+    Require(allowRoot || id > 0, "Expected a positive identifier.");
     return id;
+}
+
+std::uint64_t Id(const Json& args, const char* key) {
+    return Identifier(Field(args, key));
 }
 
 float Number(const Json& value, float min, float max) {
@@ -81,6 +84,7 @@ const char* KindId(LayerKind kind) {
     case LayerKind::Levels: return "levels";
     case LayerKind::Curves: return "curves";
     case LayerKind::BlackWhite: return "black_white";
+    case LayerKind::Group: return "group";
     }
     throw std::runtime_error("Unknown layer kind.");
 }
@@ -149,7 +153,7 @@ Json EditorHost::Describe() const {
         const auto* layer = doc.layers.At(i);
         const auto& p = layer->props;
         layers.push_back({{"id", layer->id}, {"index", i}, {"name", p.name},
-            {"kind", KindId(p.kind)},
+            {"kind", KindId(p.kind)}, {"parent_id", p.parent}, {"clipped", p.clipped},
             {"visible", p.visible}, {"locked", p.locked}, {"opacity", p.opacity}, {"blend", static_cast<int>(p.blend)},
             {"x", p.x}, {"y", p.y}, {"brightness", p.brightness}, {"contrast", p.contrast},
             {"black_point", p.blackPoint}, {"white_point", p.whitePoint}, {"gamma", p.gamma}, {"curve_points", p.curve}, {"channel_mix", p.mix}, {"has_mask", !!layer->mask}});
@@ -161,6 +165,7 @@ Json EditorHost::Describe() const {
         {"path", doc.Path().empty() || m_LiveDocument ? "" : core::PathText(doc.Path().lexically_relative(m_Workspace))},
         {"width", doc.layers.Width()}, {"height", doc.layers.Height()}, {"ppi", doc.layers.ResolutionPpi()}, {"dirty", doc.Dirty()},
         {"selection", RectData(doc.selection)}, {"selection_has_coverage", !!doc.selectionPixels}, {"selected_layer_id", selected ? selected->id : 0},
+        {"selected_layer_ids", doc.layers.MultiSelected()},
         {"target", doc.layers.EditingMask() ? "mask" : "pixels"}, {"layers", std::move(layers)},
         {"history", std::move(history)}, {"history_index", doc.history.CurrentIndex()},
         {"can_undo", doc.history.CanUndo()}, {"can_redo", doc.history.CanRedo()}};
@@ -224,15 +229,41 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
         Fields(edit, {"op", "kind", "name"});
         const auto kind = String(Field(edit, "kind"), 64);
         for (const auto type : {LayerKind::Raster, LayerKind::BrightnessContrast, LayerKind::Levels,
-                                LayerKind::Curves, LayerKind::BlackWhite}) {
+                                LayerKind::Curves, LayerKind::BlackWhite, LayerKind::Group}) {
             if (kind == KindId(type))
                 return AddLayer(doc, type, edit.contains("name") ? String(edit.at("name"), 1024) : "");
         }
         throw std::runtime_error("Unknown layer kind.");
     }
     auto& stack = doc.layers;
+    if (operation == "layer.select_many") {
+        Fields(edit, {"op", "layer_ids"});
+        const auto& raw = Field(edit, "layer_ids");
+        Require(raw.is_array() && !raw.empty() && raw.size() <= core::LayerStack::LayerLimit,
+            "Provide one or more layer identifiers.");
+        std::vector<std::uint64_t> ids;
+        ids.reserve(raw.size());
+        for (const auto& id : raw) ids.push_back(Identifier(id));
+        return stack.SelectMany(ids);
+    }
+    if (operation == "layer.group") {
+        Fields(edit, {"op", "name"});
+        return GroupSelection(doc, edit.contains("name") ? String(edit.at("name"), 1024) : "");
+    }
     auto* layer = edit.contains("layer_id") ? stack.Find(Id(edit, "layer_id")) : stack.Selected();
     Require(layer != nullptr, "Layer ID was not found.");
+    if (operation == "layer.ungroup") {
+        Fields(edit, {"op", "layer_id"});
+        return Ungroup(doc, layer->id);
+    }
+    if (operation == "layer.reparent") {
+        Fields(edit, {"op", "layer_id", "parent_id"});
+        return Reparent(doc, layer->id, Identifier(Field(edit, "parent_id"), true));
+    }
+    if (operation == "layer.set_clipping") {
+        Fields(edit, {"op", "layer_id", "clipped"});
+        return SetClipping(doc, layer->id, Field(edit, "clipped").get<bool>());
+    }
     if (operation == "layer.update") {
         Fields(edit, {"op", "layer_id", "name", "opacity", "visible", "locked", "blend", "x", "y",
             "brightness", "contrast", "black_point", "white_point", "gamma", "curve_points", "channel_mix"});
@@ -479,7 +510,7 @@ Json EditorHost::Tools() {
     const Json ppi{{"type", "integer"}, {"minimum", core::LayerStack::MinPpi}, {"maximum", core::LayerStack::MaxPpi}};
     Json edits = Json::array({
         Operation("document.set_print_resolution", {{"ppi", ppi}}, {"ppi"}),
-        Operation("layer.add", {{"kind", {{"type", "string"}, {"enum", {"raster", "brightness_contrast", "levels", "curves", "black_white"}}}},
+        Operation("layer.add", {{"kind", {{"type", "string"}, {"enum", {"raster", "brightness_contrast", "levels", "curves", "black_white", "group"}}}},
             {"name", text}}, {"kind"}),
         Operation("layer.update", {{"layer_id", positive}, {"name", text}, {"opacity", unit},
             {"visible", boolean}, {"locked", boolean}, {"blend", {{"type", "integer"}, {"minimum", 0}, {"maximum", 5}}},
@@ -487,6 +518,12 @@ Json EditorHost::Tools() {
             {"curve_points", curvePoints}, {"channel_mix", channelMix},
             {"black_point", unit}, {"white_point", unit}, {"gamma", {{"type", "number"}, {"minimum", 0.1}, {"maximum", 10}}}}, Json::array()),
         Operation("layer.select", layerTarget, Json::array()),
+        Operation("layer.select_many", {{"layer_ids", {{"type", "array"}, {"minItems", 1},
+            {"maxItems", core::LayerStack::LayerLimit}, {"items", positive}}}}, {"layer_ids"}),
+        Operation("layer.group", {{"name", text}}, Json::array()),
+        Operation("layer.ungroup", layer, Json::array()),
+        Operation("layer.reparent", {{"layer_id", positive}, {"parent_id", {{"type", "integer"}, {"minimum", 0}}}}, {"parent_id"}),
+        Operation("layer.set_clipping", {{"layer_id", positive}, {"clipped", boolean}}, {"clipped"}),
         Operation("layer.reorder", {{"layer_id", positive}, {"index", {{"type", "integer"}, {"minimum", 0}}}}, {"index"}),
         Operation("layer.duplicate", layer, Json::array()),
         Operation("layer.delete", layer, Json::array()),

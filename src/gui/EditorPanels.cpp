@@ -111,14 +111,35 @@ void Workspace::RenderLayers() {
         ImGui::EndPopup();
     }
 
+    ImGui::SameLine();
+    actionButton("+ Group", Action::NewGroup, "Create a layer group");
+    if (stack.MultiSelected().size() > 1) ImGui::TextDisabled("%zu layers selected", stack.MultiSelected().size());
     ImGui::Separator();
     const float height = std::max(38.0f, ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() - 7);
     ImGui::BeginChild("##LayerRows", {0, height});
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {5, 6});
-    for (int index = stack.Count() - 1; index >= 0; --index) {
+    std::vector<int> rows;
+    const auto append = [&](auto&& self, std::uint64_t parent) -> void {
+        const auto children = stack.Children(parent);
+        for (auto it = children.rbegin(); it != children.rend(); ++it) {
+            rows.push_back(*it);
+            const auto* layer = stack.At(*it);
+            if (layer->props.kind == core::LayerKind::Group && !m_CollapsedGroups.contains({m_Current, layer->id}))
+                self(self, layer->id);
+        }
+    };
+    append(append, 0);
+    for (std::size_t row = 0; row < rows.size(); ++row) {
+        const int index = rows[row];
         auto& layer = *stack.At(index);
+        const float indent = float(stack.Depth(layer.id)) * 12.0f;
+        if (indent) ImGui::Indent(indent);
         ImGui::PushID(&layer);
-        bool selected = stack.Selected() == &layer;
+        const bool group = layer.props.kind == core::LayerKind::Group;
+        const auto groupKey = std::pair{m_Current, layer.id};
+        const bool primary = stack.Selected() == &layer;
+        const auto& selection = stack.MultiSelected();
+        const bool selected = std::find(selection.begin(), selection.end(), layer.id) != selection.end();
         if (selected)
             ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetCursorScreenPos(),
                 {ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x, ImGui::GetCursorScreenPos().y + 30},
@@ -132,14 +153,24 @@ void Workspace::RenderLayers() {
         IconState(layer.props.visible ? "Hide layer" : "Show layer", layer.props.visible, false);
         ImGui::SameLine();
         bool thumb = false;
-        Thumb(layer.image.get(), selected && !stack.EditingMask(), "##Pixels", layer.image ? "Edit layer pixels" : "Edit adjustment", thumb);
-        if (thumb) {
-            FinishProperty();
-            stack.Select(layer.id);
+        if (group) {
+            const bool collapsed = m_CollapsedGroups.contains(groupKey);
+            if (ImGui::Button(collapsed ? ">##Group" : "v##Group", {36, 29})) {
+                if (collapsed) m_CollapsedGroups.erase(groupKey);
+                else m_CollapsedGroups.insert(groupKey);
+            }
+            ImGui::SetItemTooltip("%s", collapsed ? "Expand group" : "Collapse group");
+        } else {
+            Thumb(layer.image.get(), primary && !stack.EditingMask(), "##Pixels",
+                layer.image ? "Edit layer pixels" : "Edit adjustment", thumb);
+            if (thumb) {
+                FinishProperty();
+                stack.Select(layer.id);
+            }
         }
         ImGui::SameLine();
         if (layer.mask) {
-            Thumb(layer.mask.get(), selected && stack.EditingMask(), "##Mask", "Edit layer mask", thumb);
+            Thumb(layer.mask.get(), primary && stack.EditingMask(), "##Mask", "Edit layer mask", thumb);
             if (thumb) {
                 FinishProperty();
                 stack.Select(layer.id, true);
@@ -157,19 +188,46 @@ void Workspace::RenderLayers() {
         const auto item = "##Row";
         if (ImGui::Selectable(item, selected, ImGuiSelectableFlags_AllowDoubleClick, {0, 29})) {
             FinishProperty();
-            stack.Select(layer.id);
-            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !layer.props.locked) {
+            const auto& io = ImGui::GetIO();
+            if (io.KeyShift && stack.Selected()) {
+                const auto anchor = std::find(rows.begin(), rows.end(), stack.SelectedIndex());
+                if (anchor == rows.end()) stack.Select(layer.id);
+                else {
+                    const auto from = static_cast<std::size_t>(anchor - rows.begin());
+                    std::vector<std::uint64_t> range;
+                    for (auto n = std::min(from, row); n <= std::max(from, row); ++n)
+                        if (n != row) range.push_back(stack.At(rows[n])->id);
+                    range.push_back(layer.id);
+                    stack.SelectMany(range);
+                }
+            } else if (io.KeyCtrl) {
+                auto next = selection;
+                if (!selected) next.push_back(layer.id);
+                else if (next.size() > 1) std::erase(next, layer.id);
+                stack.SelectMany(next);
+            } else stack.Select(layer.id);
+            if (!io.KeyShift && !io.KeyCtrl && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !layer.props.locked) {
                 m_RenameLayer = layer.id;
                 m_RenameTab = m_Current;
             }
         }
-        ImGui::SetItemTooltip("%s · %.0f%%", layer.props.name.c_str(), layer.props.opacity * 100.0f);
+        if (group) ImGui::SetItemTooltip("%s · %.0f%%\nAlt-drag a layer here to move it into the group.",
+            layer.props.name.c_str(), layer.props.opacity * 100.0f);
+        else ImGui::SetItemTooltip("%s · %.0f%%%s", layer.props.name.c_str(), layer.props.opacity * 100.0f,
+            layer.props.clipped ? "\nClipped to the base below" : "");
         if (ImGui::IsItemVisible()) {
             const auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
             auto* draw = ImGui::GetWindowDrawList();
             draw->PushClipRect({a.x + 4, a.y}, {b.x - 3, b.y}, true);
-            draw->AddText({a.x + 7, a.y + (b.y - a.y - ImGui::GetFontSize()) * 0.5f},
-                ImGui::GetColorU32(layer.props.visible ? ImGuiCol_Text : ImGuiCol_TextDisabled), layer.props.name.c_str());
+            const auto textColor = ImGui::GetColorU32(layer.props.visible ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+            const float center = (a.y + b.y) * 0.5f;
+            if (layer.props.clipped) {
+                const auto iconColor = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+                draw->AddLine({a.x + 6, center - 4}, {a.x + 6, center + 3}, iconColor);
+                draw->AddLine({a.x + 6, center + 3}, {a.x + 12, center + 3}, iconColor);
+            }
+            draw->AddText({a.x + (layer.props.clipped ? 16 : 7), a.y + (b.y - a.y - ImGui::GetFontSize()) * 0.5f},
+                textColor, layer.props.name.c_str());
             draw->PopClipRect();
         }
         if (ImGui::BeginDragDropSource()) {
@@ -179,8 +237,11 @@ void Workspace::RenderLayers() {
             ImGui::EndDragDropSource();
         }
         if (ImGui::BeginDragDropTarget()) {
-            if (const auto* payload = ImGui::AcceptDragDropPayload("GRAPHITE_LAYER"); payload && payload->IsDelivery())
-                m_Reorder = {*static_cast<const std::uint64_t*>(payload->Data), index};
+            if (const auto* payload = ImGui::AcceptDragDropPayload("GRAPHITE_LAYER"); payload && payload->IsDelivery()) {
+                const auto id = *static_cast<const std::uint64_t*>(payload->Data);
+                if (group && ImGui::GetIO().KeyAlt) m_Reparent = {id, layer.id};
+                else m_Reorder = {id, index};
+            }
             ImGui::EndDragDropTarget();
         }
         const bool context = ImGui::BeginPopupContextItem("Layer actions");
@@ -196,12 +257,15 @@ void Workspace::RenderLayers() {
             for (const auto& command : CommandList()) {
                 if (command.action != Action::Duplicate && command.action != Action::Delete &&
                     command.action != Action::InvertMask && command.action != Action::RemoveMask &&
-                    command.action != Action::MergeDown) continue;
+                    command.action != Action::MergeDown && command.action != Action::GroupLayers &&
+                    command.action != Action::Ungroup && command.action != Action::Clip &&
+                    command.action != Action::Unclip && command.action != Action::MoveOut) continue;
                 if (ImGui::MenuItem(command.text, command.shortcut, false, Enabled(command.action))) Queue(command.action);
             }
         }
         if (context) ImGui::EndPopup();
         ImGui::PopID();
+        if (indent) ImGui::Unindent(indent);
     }
     ImGui::PopStyleVar();
     ImGui::EndChild();
@@ -253,7 +317,7 @@ void Workspace::RenderProperties() {
     ImGui::PushID(layer);
     ImGui::TextWrapped("%s", props.name.c_str());
     ImGui::TextDisabled("%s", doc->layers.EditingMask() ? "Editing mask" :
-        props.kind == core::LayerKind::Raster ? "Raster layer" : "Adjustment layer");
+        props.kind == core::LayerKind::Group ? "Layer group" : layer->image ? "Raster layer" : "Adjustment layer");
     ImGui::Separator();
     ImGui::BeginDisabled(props.locked || m_Canvas.Busy());
     const float width = std::max(70.0f, ImGui::GetContentRegionAvail().x - 94);
@@ -267,7 +331,7 @@ void Workspace::RenderProperties() {
         TrackProperty(*layer, before, action, proposed, changed);
     };
     slider("Opacity", &core::LayerProperties::opacity, 0, 100, "Layer opacity");
-    if (layer->image) {
+    if (layer->image || props.kind == core::LayerKind::Group) {
         ImGui::SetNextItemWidth(width);
         int blend = static_cast<int>(props.blend);
         if (ImGui::Combo("Blend", &blend, core::kBlendNames, IM_ARRAYSIZE(core::kBlendNames))) {
@@ -286,8 +350,10 @@ void Workspace::RenderProperties() {
             proposed.*field = displayed;
             TrackProperty(*layer, before, label, proposed, changed);
         };
-        offset("Position X", &core::LayerProperties::x);
-        offset("Position Y", &core::LayerProperties::y);
+        if (layer->image) {
+            offset("Position X", &core::LayerProperties::x);
+            offset("Position Y", &core::LayerProperties::y);
+        }
     } else if (props.kind == core::LayerKind::Curves) {
         RenderCurve(*layer);
     } else if (props.kind == core::LayerKind::BlackWhite) {

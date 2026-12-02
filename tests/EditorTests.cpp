@@ -244,6 +244,70 @@ void TestProject() {
     Check(savedAgain && savedAgain->layers.At(1)->props.locked, "Failed save damaged the project");
 }
 
+void TestLayerOrganization() {
+    Temp temp;
+    auto doc = Document::Create("Layer tree", 2, 1, {0, 0, 0, 0}, 300);
+    auto& stack = doc->layers;
+    const auto background = stack.Selected()->id;
+    Check(commands::AddLayer(*doc, LayerKind::Raster, "Ink"), "Add ink");
+    const auto ink = stack.Selected()->id;
+    Check(commands::AddLayer(*doc, LayerKind::Curves, "Tone"), "Add tone");
+    const auto tone = stack.Selected()->id;
+    Check(commands::SetClipping(*doc, tone, true), "Clip adjustment to ink");
+    Check(stack.SelectMany(std::array{ink, tone}) && commands::GroupSelection(*doc, "Print"), "Group selected layers");
+    const auto group = stack.Selected()->id;
+    Check(commands::GroupSelection(*doc, "Study"), "Nest group");
+    const auto outer = stack.Selected()->id;
+    Check(!commands::Reparent(*doc, outer, group) && !commands::Reparent(*doc, ink, background),
+        "Reject cycle and raster parent");
+    Check(stack.SelectMany(std::array{ink, tone}), "Select two grouped layers");
+    std::string error;
+    const auto path = temp.path / "hierarchy.gsp";
+    Check(doc->Save(path, error), "Save hierarchy");
+    auto saved = Document::Open(path, error);
+    Check(saved && saved->layers.ResolutionPpi() == 300 && saved->layers.MultiSelected().size() == 2,
+        "Restore PPI and multiple selected layers");
+    const auto& restored = saved->layers;
+    Check(restored.At(1)->props.parent == restored.At(3)->id &&
+        restored.At(2)->props.clipped && restored.At(2)->props.parent == restored.At(3)->id &&
+        restored.At(3)->props.parent == restored.At(4)->id, "Restore clipping and nested group references");
+    Check(commands::Ungroup(*doc, group) && stack.Find(ink)->props.parent == outer &&
+        stack.Find(tone)->props.parent == outer && stack.Sibling(ink, 1) == stack.Index(tone),
+        "Ungroup keeps child order");
+    Check(doc->history.Undo(stack) && stack.Find(ink)->props.parent == group &&
+        doc->history.Redo(stack) && stack.Find(ink)->props.parent == outer, "Undo and redo ungroup");
+}
+
+void TestClippingGpu() {
+    auto doc = Document::Create("Clipping GPU", 3, 1, {0, 0, 0, 0});
+    auto& stack = doc->layers;
+    LayerProperties baseProps{"Base"};
+    auto* base = stack.Insert(1, baseProps, {255, 0, 0, 128, 255, 0, 0, 255, 0, 0, 0, 0});
+    LayerProperties overlayProps{"Overlay"};
+    auto* overlay = stack.Insert(2, overlayProps, {0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255});
+    Check(commands::SetClipping(*doc, overlay->id, true), "Clip overlay");
+    Check(stack.SelectMany(std::array{base->id, overlay->id}) && commands::GroupSelection(*doc, "Ink"),
+        "Place clipping chain inside group");
+    Check(commands::GroupSelection(*doc, "Outer"), "Nest clipping chain");
+    const auto outer = stack.Selected()->id;
+    auto props = stack.Selected()->props;
+    props.opacity = 0.5f;
+    Check(commands::UpdateLayer(*doc, outer, props, "Group opacity") &&
+        commands::SetSelection(*doc, {0, 0, 1, 1}) && commands::AddMask(*doc), "Mask outer group");
+    Compositor compositor;
+    Check(compositor.Init(), "Compile hierarchical compositor");
+    using Pixel = std::array<unsigned char, 4>;
+    Check(compositor.Sample(stack, 0, 0) == Pixel{0, 0, 255, 64}, "Clipping preserves fractional base alpha");
+    Check(compositor.Sample(stack, 1, 0) == Pixel{0, 0, 0, 0}, "Group mask hides clipped content");
+    Check(commands::RemoveMask(*doc), "Remove group mask");
+    Check(compositor.Sample(stack, 1, 0) == Pixel{0, 0, 255, 128}, "Outer opacity applies once");
+    Check(compositor.Sample(stack, 2, 0) == Pixel{0, 0, 0, 0}, "Clipping never expands base coverage");
+    baseProps.visible = false;
+    baseProps.parent = base->props.parent;
+    Check(commands::UpdateLayer(*doc, base->id, baseProps, "Hide base") &&
+        compositor.Sample(stack, 0, 0) == Pixel{0, 0, 0, 0}, "Hidden base hides clipping chain");
+}
+
 void TestCompositor() {
     Temp temp;
     auto doc = Document::Create("Orientation", 3, 2, {0, 0, 0, 0});
@@ -398,6 +462,7 @@ int GpuTests() {
     Check(gladLoadGL(glfwGetProcAddress) != 0, "Load OpenGL");
     TestCompositor();
     TestToneGpu();
+    TestClippingGpu();
 #ifdef GRAPHITE_LIVE_AGENT
     TestLiveAgent();
 #endif
@@ -410,6 +475,7 @@ int main(int argc, char** argv) {
         if (argc > 1 && std::string_view(argv[1]) == "--gpu") return GpuTests();
         TestHistory();
         TestProject();
+        TestLayerOrganization();
         TestBatch();
         TestSelectionAndRecovery();
         TestCoverage();

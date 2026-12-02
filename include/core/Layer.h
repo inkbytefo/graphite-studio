@@ -53,7 +53,7 @@ private:
 enum class BlendMode { Normal, Multiply, Screen, Overlay, SoftLight, Difference, Count };
 inline constexpr const char* kBlendNames[] = {"Normal", "Multiply", "Screen", "Overlay", "Soft Light", "Difference"};
 
-enum class LayerKind { Raster, BrightnessContrast, Levels, Curves, BlackWhite };
+enum class LayerKind { Raster, BrightnessContrast, Levels, Curves, BlackWhite, Group };
 inline constexpr int MaxCurvePoints = 16;
 using CurvePoint = std::array<float, 2>;
 const char* LayerKindName(LayerKind kind);
@@ -65,6 +65,8 @@ struct LayerProperties {
     BlendMode blend = BlendMode::Normal;
     bool visible = true;
     bool locked = false;
+    std::uint64_t parent = 0;
+    bool clipped = false;
     int x = 0, y = 0;
     float brightness = 0.0f, contrast = 0.0f;
     float blackPoint = 0.0f, whitePoint = 1.0f, gamma = 1.0f;

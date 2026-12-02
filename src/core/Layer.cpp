@@ -14,6 +14,7 @@ const char* LayerKindName(LayerKind kind) {
     case LayerKind::Levels: return "Levels";
     case LayerKind::Curves: return "Curves";
     case LayerKind::BlackWhite: return "Black & White";
+    case LayerKind::Group: return "Group";
     }
     return "Unknown";
 }

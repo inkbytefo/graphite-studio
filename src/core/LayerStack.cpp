@@ -28,9 +28,117 @@ int LayerStack::Index(std::uint64_t id) const {
 
 void LayerStack::Select(std::uint64_t id, bool mask) {
     if (auto* layer = Find(id)) {
+        const bool editMask = mask && layer->mask;
+        if (m_MultiSelected.size() == 1 && m_Selected == id && m_EditMask == editMask) return;
+        m_MultiSelected.assign(1, id);
         m_Selected = id;
-        m_EditMask = mask && layer->mask;
+        m_EditMask = editMask;
+        ++m_SelectionRevision;
     }
+}
+
+bool LayerStack::SelectMany(std::span<const std::uint64_t> ids) {
+    if (ids.empty() || ids.size() > m_Layers.size()) return false;
+    std::vector<std::uint64_t> next;
+    next.reserve(ids.size());
+    for (const auto id : ids) {
+        if (!Find(id)) return false;
+        if (std::find(next.begin(), next.end(), id) == next.end()) next.push_back(id);
+    }
+    if (m_MultiSelected != next || m_EditMask) {
+        m_MultiSelected = std::move(next);
+        m_Selected = m_MultiSelected.back();
+        m_EditMask = false;
+        ++m_SelectionRevision;
+    }
+    return true;
+}
+
+std::vector<int> LayerStack::Children(std::uint64_t parent) const {
+    std::vector<int> result;
+    for (int i = 0; i < Count(); ++i)
+        if (At(i)->props.parent == parent) result.push_back(i);
+    return result;
+}
+
+int LayerStack::Depth(std::uint64_t id) const {
+    int depth = 0;
+    auto* layer = Find(id);
+    while (layer && layer->props.parent && depth <= MaxGroupDepth) {
+        ++depth;
+        layer = Find(layer->props.parent);
+    }
+    return depth;
+}
+
+int LayerStack::Sibling(std::uint64_t id, int direction) const {
+    const auto* layer = Find(id);
+    if (!layer || direction == 0) return -1;
+    const int step = direction > 0 ? 1 : -1;
+    for (int position = Index(id) + step; position >= 0 && position < Count(); position += step)
+        if (At(position)->props.parent == layer->props.parent) return position;
+    return -1;
+}
+
+int LayerStack::SubtreeDepth(std::uint64_t id) const {
+    int result = 0;
+    for (const int index : Children(id))
+        result = std::max(result, 1 + SubtreeDepth(At(index)->id));
+    return result;
+}
+
+bool LayerStack::CanReparent(std::uint64_t id, std::uint64_t parent) const {
+    if (!Find(id) || id == parent) return false;
+    const auto* target = Find(parent);
+    if (parent && (!target || target->props.kind != LayerKind::Group)) return false;
+    for (auto* item = target; item; item = Find(item->props.parent))
+        if (item->id == id) return false;
+
+    const int destinationDepth = parent ? Depth(parent) + 1 : 0;
+    return destinationDepth + SubtreeDepth(id) <= MaxGroupDepth;
+}
+
+bool LayerStack::SetParent(std::uint64_t id, std::uint64_t parent) {
+    if (!CanReparent(id, parent)) return false;
+    auto* layer = Find(id);
+    if (layer->props.parent == parent) return true;
+    layer->props.parent = parent;
+    Touch();
+    return true;
+}
+
+bool LayerStack::Ungroup(std::uint64_t id) {
+    const auto* group = Find(id);
+    if (!group || group->props.kind != LayerKind::Group || group->props.locked) return false;
+    const auto children = Children(id);
+    if (children.empty()) return Remove(Index(id));
+    const auto parent = group->props.parent;
+    std::vector<std::unique_ptr<Layer>> next;
+    next.reserve(m_Layers.size() - 1);
+    std::vector<std::uint64_t> selected;
+    selected.reserve(children.size());
+    for (auto& layer : m_Layers) {
+        if (!layer || layer->props.parent == id) continue;
+        if (layer->id == id) {
+            for (const int index : children) {
+                auto child = std::move(m_Layers[index]);
+                child->props.parent = parent;
+                selected.push_back(child->id);
+                next.push_back(std::move(child));
+            }
+        } else {
+            next.push_back(std::move(layer));
+        }
+    }
+    m_Layers.swap(next);
+    SelectMany(selected);
+    Touch();
+    return true;
+}
+
+bool LayerStack::HasHierarchy() const {
+    return std::any_of(m_Layers.begin(), m_Layers.end(),
+        [](const auto& layer) { return layer->props.kind == LayerKind::Group || layer->props.clipped; });
 }
 
 std::size_t LayerStack::RasterBytes() const {
@@ -53,6 +161,10 @@ bool LayerStack::HasMaskCapacity() const {
 
 Layer* LayerStack::Insert(int index, LayerProperties props, Bytes image, Bytes mask) {
     if (!HasCapacity(props.kind, !mask.empty())) return nullptr;
+    if (props.parent) {
+        const auto* parent = Find(props.parent);
+        if (!parent || parent->props.kind != LayerKind::Group || Depth(parent->id) >= MaxGroupDepth) return nullptr;
+    }
     auto layer = std::make_unique<Layer>();
     layer->id = m_NextId++;
     layer->props = std::move(props);
@@ -69,7 +181,8 @@ Layer* LayerStack::Insert(int index, LayerProperties props, Bytes image, Bytes m
 
 Layer* LayerStack::Duplicate() {
     const auto* source = Selected();
-    if (!source || !HasCapacity(source->props.kind, !!source->mask)) return nullptr;
+    if (!source || !HasCapacity(source->props.kind, !!source->mask) ||
+        (source->props.kind == LayerKind::Group && !Children(source->id).empty())) return nullptr;
     auto props = source->props;
     props.name += " Copy";
     if (props.name.size() > 1024) props.name = "Layer Copy";
@@ -80,13 +193,17 @@ Layer* LayerStack::Duplicate() {
 
 bool LayerStack::Remove(int index, bool allowEmpty) {
     auto* layer = At(index);
-    if (!layer || (Count() == 1 && !allowEmpty)) return false;
+    if (!layer || (Count() == 1 && !allowEmpty) ||
+        (layer->props.kind == LayerKind::Group && !Children(layer->id).empty())) return false;
     const bool wasSelected = layer->id == m_Selected;
+    std::erase(m_MultiSelected, layer->id);
+    ++m_SelectionRevision;
     m_Layers.erase(m_Layers.begin() + index);
     if (wasSelected) {
         m_Selected = 0;
         m_EditMask = false;
-        if (auto* next = At(std::min(index, Count() - 1))) Select(next->id);
+        if (!m_MultiSelected.empty()) m_Selected = m_MultiSelected.back();
+        else if (auto* next = At(std::min(index, Count() - 1))) Select(next->id);
     }
     Touch();
     return true;
@@ -94,7 +211,7 @@ bool LayerStack::Remove(int index, bool allowEmpty) {
 
 bool LayerStack::Move(std::uint64_t id, int to) {
     const int from = Index(id);
-    if (from < 0 || !At(to) || from == to) return false;
+    if (from < 0 || !At(to) || from == to || At(from)->props.parent != At(to)->props.parent) return false;
     auto layer = std::move(m_Layers[from]);
     m_Layers.erase(m_Layers.begin() + from);
     m_Layers.insert(m_Layers.begin() + to, std::move(layer));
@@ -103,7 +220,7 @@ bool LayerStack::Move(std::uint64_t id, int to) {
 }
 
 LayerStackSnapshot LayerStack::Capture() const {
-    LayerStackSnapshot result{{}, m_Selected, m_EditMask, m_ResolutionPpi};
+    LayerStackSnapshot result{{}, m_Selected, m_EditMask, m_ResolutionPpi, m_MultiSelected};
     result.layers.reserve(m_Layers.size());
     for (const auto& layer : m_Layers)
         result.layers.push_back({layer->id, layer->props,
@@ -136,6 +253,8 @@ void LayerStack::Restore(const LayerStackSnapshot& snapshot) {
     m_Selected = snapshot.selected;
     m_EditMask = snapshot.editMask;
     m_ResolutionPpi = snapshot.resolutionPpi;
+    m_MultiSelected = snapshot.multiSelection;
+    ++m_SelectionRevision;
     Touch();
 }
 

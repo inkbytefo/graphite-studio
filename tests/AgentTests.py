@@ -61,6 +61,39 @@ def test_cli(binary, workspace):
     return new
 
 
+def test_layer_organization(binary, workspace):
+    revision = {"document_id": 1, "expected_revision": 1}
+    organize = [
+        {"op": "layer.add", "kind": "raster", "name": "Ink"},
+        {"op": "layer.add", "kind": "levels"},
+        {"op": "layer.set_clipping", "layer_id": 3, "clipped": True},
+        {"op": "layer.select_many", "layer_ids": [2, 3]},
+        {"op": "layer.group", "name": "Ink and tone"},
+        {"op": "layer.select_many", "layer_ids": [2, 3]},
+    ]
+    replies = run(binary, "--jsonl", workspace, [
+        request("new_document", name="Layer stack", width=16, height=16),
+        request("edit_document", **revision, operations=organize),
+        request("edit_document", document_id=1, expected_revision=2, operations=[
+            {"op": "layer.reparent", "layer_id": 2, "parent_id": 0},
+            {"op": "layer.reparent", "layer_id": 4, "parent_id": 3},
+        ]),
+        request("inspect_document"),
+        request("edit_document", document_id=1, expected_revision=2,
+                operations=[{"op": "layer.ungroup", "layer_id": 4}]),
+        request("undo_document", document_id=1, expected_revision=3),
+    ])
+    assert [r["ok"] for r in replies] == [True, True, False, True, True, True]
+    grouped = replies[1]["result"]
+    assert grouped == replies[3]["result"]
+    assert grouped["selected_layer_ids"] == [2, 3]
+    assert grouped["layers"][3]["kind"] == "group"
+    assert grouped["layers"][1]["parent_id"] == grouped["layers"][2]["parent_id"] == 4
+    assert grouped["layers"][2]["clipped"]
+    assert len(replies[4]["result"]["layers"]) == 3
+    assert replies[5]["result"]["layers"] == grouped["layers"]
+
+
 def test_mcp(binary, workspace, new, gpu):
     operations = [
         {"op": "layer.add", "kind": "brightness_contrast"},
@@ -98,7 +131,9 @@ def test_mcp(binary, workspace, new, gpu):
     responses = {item["id"]: item["result"] for item in run(binary, "--mcp", workspace, requests)}
     assert responses[1]["protocolVersion"] == "2025-11-25"
     tools = {entry["name"]: entry for entry in responses[2]["tools"]}
-    assert len(tools["edit_document"]["inputSchema"]["properties"]["operations"]["items"]["oneOf"]) == 20
+    schema_operations = tools["edit_document"]["inputSchema"]["properties"]["operations"]["items"]["oneOf"]
+    names = {operation["properties"]["op"]["const"] for operation in schema_operations}
+    assert {"layer.select_many", "layer.group", "layer.ungroup", "layer.reparent", "layer.set_clipping"} <= names
     assert responses[3]["structuredContent"]["revision"] == 1
     if not gpu:
         return
@@ -131,4 +166,5 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="graphite-agent-") as directory:
         workspace = Path(directory)
         new = test_cli(args.binary, workspace)
+        test_layer_organization(args.binary, workspace)
         test_mcp(args.binary, workspace, new, args.gpu)

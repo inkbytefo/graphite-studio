@@ -30,6 +30,7 @@ layout(location=6) uniform vec3 levels;
 layout(location=7) uniform vec3 channelWeights;
 layout(location=8) uniform int curveCount;
 layout(location=9) uniform vec2 curve[16];
+layout(location=25) uniform bool preserveAlpha;
 out vec4 result;
 
 vec3 blend(vec3 dst, vec3 src) {
@@ -82,6 +83,10 @@ void main() {
     }
     vec4 src = texelFetch(content, local, 0);
     float alpha = src.a * amount;
+    if (preserveAlpha) {
+        result = dst.a > 0.0 ? vec4(mix(dst.rgb, blend(dst.rgb, src.rgb), alpha), dst.a) : dst;
+        return;
+    }
     float combined = alpha + dst.a * (1.0 - alpha);
     vec3 rgb = alpha * mix(src.rgb, blend(dst.rgb, src.rgb), dst.a) + dst.rgb * dst.a * (1.0 - alpha);
     result = combined > 0.0 ? vec4(rgb / combined, combined) : vec4(0.0);
@@ -170,61 +175,108 @@ bool Compositor::Init() {
     return linked == GL_TRUE;
 }
 
-bool Compositor::EnsureTargets(int width, int height) {
-    if (m_Width == width && m_Height == height) return true;
-    m_Width = 0;
-    m_Height = 0;
-    for (int i = 0; i < 2; ++i) {
-        m_Targets[i].Create(GL_TEXTURE_2D);
-        m_Targets[i].AllocateStorage2D(1, GL_RGBA8, width, height);
-        m_Targets[i].SetParameteri(GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        m_Targets[i].SetParameteri(GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        m_Targets[i].SetParameteri(GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        m_Targets[i].SetParameteri(GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        m_Framebuffers[i].Create();
-        m_Framebuffers[i].AttachTexture(GL_COLOR_ATTACHMENT0, m_Targets[i], 0);
-        if (!m_Framebuffers[i].CheckStatus(GL_FRAMEBUFFER)) return false;
+bool Compositor::BeginSurface(Surface& surface, int width, int height) {
+    if (surface.width != width || surface.height != height) {
+        surface.width = surface.height = 0;
+        for (int i = 0; i < 2; ++i) {
+            auto& target = surface.targets[i];
+            auto& framebuffer = surface.framebuffers[i];
+            target.Create(GL_TEXTURE_2D);
+            target.AllocateStorage2D(1, GL_RGBA8, width, height);
+            target.SetParameteri(GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            target.SetParameteri(GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            target.SetParameteri(GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            target.SetParameteri(GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            framebuffer.Create();
+            framebuffer.AttachTexture(GL_COLOR_ATTACHMENT0, target, 0);
+            if (!framebuffer.CheckStatus(GL_FRAMEBUFFER)) return false;
+        }
+        surface.width = width;
+        surface.height = height;
     }
-    m_Width = width;
-    m_Height = height;
+    surface.front = 0;
+    const GLfloat transparent[4]{};
+    glClearNamedFramebufferfv(surface.framebuffers[0].GetId(), GL_COLOR, 0, transparent);
+    return true;
+}
+
+void Compositor::Draw(Surface& surface, const LayerProperties& props, GLuint content, GLuint mask, bool preserveAlpha) {
+    const int back = 1 - surface.front;
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, surface.framebuffers[back].GetId());
+    glBindTextureUnit(0, surface.targets[surface.front].GetId());
+    glBindTextureUnit(1, content);
+    glBindTextureUnit(2, mask);
+    glUniform1f(0, props.opacity);
+    glUniform1i(1, static_cast<int>(props.blend));
+    const auto kind = props.kind == LayerKind::Group ? LayerKind::Raster : props.kind;
+    glUniform1i(2, static_cast<int>(kind));
+    glUniform1i(3, mask != 0);
+    glUniform2i(4, props.x, props.y);
+    glUniform2f(5, props.brightness, props.contrast);
+    if (kind == LayerKind::Levels) glUniform3f(6, props.blackPoint, props.whitePoint, props.gamma);
+    if (kind == LayerKind::BlackWhite) glUniform3fv(7, 1, props.mix.data());
+    if (kind == LayerKind::Curves) {
+        const auto count = static_cast<GLsizei>(props.curve.size());
+        glUniform1i(8, count);
+        for (GLsizei i = 0; i < count; ++i) glUniform2fv(9 + i, 1, props.curve[i].data());
+    }
+    glUniform1i(25, preserveAlpha);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    surface.front = back;
+}
+
+bool Compositor::DrawLayer(const LayerStack& stack, const Layer& layer, int depth, bool preserveAlpha, bool isolateBase) {
+    if (!layer.props.visible || layer.props.opacity <= 0 || (layer.image && !layer.image->HasCoverage()) ||
+        (layer.mask && !layer.mask->HasCoverage())) return true;
+    GLuint content = layer.image ? layer.image->Texture() : 0;
+    if (layer.props.kind == LayerKind::Group) {
+        if (!DrawChildren(stack, layer.id, depth + 1, 0, stack.Count())) return false;
+        const auto& group = m_Surfaces[depth + 1];
+        content = group.targets[group.front].GetId();
+    }
+    auto props = layer.props;
+    if (isolateBase) props.blend = BlendMode::Normal;
+    Draw(m_Surfaces[depth], props, content, layer.mask ? layer.mask->Texture() : 0, preserveAlpha);
+    return true;
+}
+
+bool Compositor::DrawChildren(const LayerStack& stack, std::uint64_t parent, int depth, int first, int last) {
+    if (depth >= static_cast<int>(m_Surfaces.size())) return false;
+    auto& surface = m_Surfaces[depth];
+    if (!BeginSurface(surface, stack.Width(), stack.Height())) return false;
+    const auto children = stack.Children(parent);
+    for (std::size_t i = 0; i < children.size();) {
+        const int index = children[i++];
+        const auto& layer = *stack.At(index);
+        if (index < first || index >= last || layer.props.clipped) continue;
+        const bool canClip = layer.props.kind == LayerKind::Raster || layer.props.kind == LayerKind::Group;
+        if (!canClip || i == children.size() || children[i] >= last || !stack.At(children[i])->props.clipped) {
+            if (!DrawLayer(stack, layer, depth, false)) return false;
+            continue;
+        }
+        if (depth + 1 >= static_cast<int>(m_Surfaces.size())) return false;
+        auto& clipping = m_Surfaces[depth + 1];
+        if (!BeginSurface(clipping, stack.Width(), stack.Height()) || !DrawLayer(stack, layer, depth + 1, false, true))
+            return false;
+        while (i < children.size() && children[i] < last && stack.At(children[i])->props.clipped) {
+            if (!DrawLayer(stack, *stack.At(children[i++]), depth + 1, true)) return false;
+        }
+        LayerProperties composite;
+        composite.blend = layer.props.blend;
+        Draw(surface, composite, clipping.targets[clipping.front].GetId(), 0, false);
+    }
     return true;
 }
 
 GLuint Compositor::Compose(const LayerStack& stack, int first, int last) {
-    if (!m_Program || !EnsureTargets(stack.Width(), stack.Height())) return 0;
+    if (!m_Program) return 0;
     DrawState state;
-    glViewport(0, 0, m_Width, m_Height);
+    glViewport(0, 0, stack.Width(), stack.Height());
     glUseProgram(m_Program);
     m_Vao.Bind();
-    const GLfloat transparent[4]{};
-    glClearNamedFramebufferfv(m_Framebuffers[0].GetId(), GL_COLOR, 0, transparent);
-    int front = 0;
-    for (int i = first; i < last; ++i) {
-        const auto* layer = stack.At(i);
-        const auto& props = layer->props;
-        if (!props.visible || props.opacity <= 0 || (layer->image && !layer->image->HasCoverage()) ||
-            (layer->mask && !layer->mask->HasCoverage())) continue;
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_Framebuffers[1 - front].GetId());
-        glBindTextureUnit(0, m_Targets[front].GetId());
-        glBindTextureUnit(1, layer->image ? layer->image->Texture() : 0);
-        glBindTextureUnit(2, layer->mask ? layer->mask->Texture() : 0);
-        glUniform1f(0, props.opacity);
-        glUniform1i(1, static_cast<int>(props.blend));
-        glUniform1i(2, static_cast<int>(props.kind));
-        glUniform1i(3, !!layer->mask);
-        glUniform2i(4, props.x, props.y);
-        glUniform2f(5, props.brightness, props.contrast);
-        if (props.kind == LayerKind::Levels) glUniform3f(6, props.blackPoint, props.whitePoint, props.gamma);
-        if (props.kind == LayerKind::BlackWhite) glUniform3fv(7, 1, props.mix.data());
-        if (props.kind == LayerKind::Curves) {
-            const auto count = static_cast<GLsizei>(props.curve.size());
-            glUniform1i(8, count);
-            for (GLsizei i = 0; i < count; ++i) glUniform2fv(9 + i, 1, props.curve[i].data());
-        }
-        glDrawArrays(GL_TRIANGLES, 0, 3);
-        front = 1 - front;
-    }
-    return m_Targets[front].GetId();
+    if (!DrawChildren(stack, 0, 0, first, last)) return 0;
+    const auto& root = m_Surfaces[0];
+    return root.targets[root.front].GetId();
 }
 
 GLuint Compositor::Render(const LayerStack& stack) {
@@ -304,12 +356,13 @@ CompositePreview Compositor::ReadPreview(const LayerStack& stack, int maxSide) {
         m_PreviewWidth = smallWidth;
         m_PreviewHeight = smallHeight;
     }
-    const int framebuffer = source == m_Targets[0].GetId() ? 0 : 1;
+    const auto& root = m_Surfaces[0];
+    const int framebuffer = source == root.targets[0].GetId() ? 0 : 1;
     const auto scissor = glIsEnabled(GL_SCISSOR_TEST);
     const auto srgb = glIsEnabled(GL_FRAMEBUFFER_SRGB);
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_FRAMEBUFFER_SRGB);
-    glBlitNamedFramebuffer(m_Framebuffers[framebuffer].GetId(), m_PreviewFramebuffer.GetId(), 0, 0, width, height,
+    glBlitNamedFramebuffer(root.framebuffers[framebuffer].GetId(), m_PreviewFramebuffer.GetId(), 0, 0, width, height,
         0, 0, smallWidth, smallHeight, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     if (scissor) glEnable(GL_SCISSOR_TEST);
     if (srgb) glEnable(GL_FRAMEBUFFER_SRGB);

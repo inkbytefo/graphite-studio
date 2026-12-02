@@ -1,4 +1,5 @@
 #pragma once
+#include <set>
 
 #include "gui/CanvasView.h"
 #ifdef GRAPHITE_LIVE_AGENT
@@ -29,7 +30,7 @@ private:
         New, Open, Recover, PrintSize, Save, SaveAs, Export, Close, Quit,
         Undo, Redo, SelectAll, Deselect, ColorRange, Feather, ClearPixels,
         RasterLayer, Adjustment, Levels, Curves, BlackWhite, Duplicate, Delete, MergeDown, MergeVisible, Up, Down,
-        AddMask, InvertMask, RemoveMask,
+        AddMask, InvertMask, RemoveMask, NewGroup, GroupLayers, Ungroup, Clip, Unclip, MoveOut,
         Fit, Actual, ZoomIn, ZoomOut, PixelGrid, Focus, ResetLayout, Palette
     };
     enum class Group { File, Edit, Select, Layer, View, Workspace };
@@ -133,6 +134,8 @@ private:
     std::optional<Tool> m_Tool;
     std::optional<int> m_HistoryJump;
     std::optional<std::pair<std::uint64_t, int>> m_Reorder;
+    std::optional<std::pair<std::uint64_t, std::uint64_t>> m_Reparent;
+    std::set<std::pair<std::uint64_t, std::uint64_t>> m_CollapsedGroups;
     std::vector<std::filesystem::path> m_Open;
     std::optional<std::pair<PathMode, std::filesystem::path>> m_PathJob;
     std::optional<PathMode> m_PathMode;

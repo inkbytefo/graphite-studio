@@ -10,7 +10,7 @@ namespace agent {
 namespace {
 
 struct Stamp {
-    std::uint64_t tab = 0, layers = 0, target = 0, history = 0;
+    std::uint64_t tab = 0, layers = 0, target = 0, history = 0, layerSelection = 0;
     core::Rect selection;
     std::shared_ptr<const core::Bytes> coverage;
     bool mask = false;
@@ -20,7 +20,7 @@ struct Stamp {
 Stamp Capture(const core::Document* doc, std::uint64_t tab) {
     if (!doc) return {};
     const auto* layer = doc->layers.Selected();
-    return {tab, doc->layers.Revision(), layer ? layer->id : 0, doc->history.CurrentRevision(),
+    return {tab, doc->layers.Revision(), layer ? layer->id : 0, doc->history.CurrentRevision(), doc->layers.SelectionRevision(),
         doc->selection, doc->selectionPixels, doc->layers.EditingMask()};
 }
 

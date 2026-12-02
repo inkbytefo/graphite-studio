@@ -23,6 +23,9 @@ Her girdi ve çıktı bir JSON satırıdır. Uygulama aynı süreçte sonraki is
 
 Katman hedefi için `layer_id` belirtilebilir. Boş bırakılırsa seçili katman kullanılır. Yeni eklenen katman seçilir. Fırça noktaları tuvalin sol üstünden piksel cinsindendir. `layer.select` veya `brush.stroke` içindeki `target: "mask"` maske dokusuna yönelir. `sample_pixel` kompozit pikselini RGBA byte olarak döndürür.
 
+`inspect_document`, `selected_layer_ids` listesini ve her katman için `parent_id` ile `clipped` alanlarını döndürür. `layer.select_many` bir `layer_ids` listesi alır. Listedeki son katman aktif hedef olur. `layer.group` aynı gruptaki seçili katmanları isteğe bağlı bir `name` ile yeni bir gruba taşır. `layer.ungroup` doğrudan çocukları grup sırasına geri çıkarır. `layer.reparent` bir `parent_id` alır. Kök seviye için `0` kullanılır. `layer.set_clipping` için `clipped` değerini verin. Kırpma, aşağıdaki en yakın kırpılmamış raster veya grubun alfa kapsamını kullanır.
+
+
 `preview_document` güncel kompoziti PNG olarak verir. `preview_edit`, `edit_document` ile aynı işlemleri alır, değişiklikleri önizler ve geri sarar. Aynı revizyonu kullanarak `edit_document` çağırınca değişiklikler uygulanır. CLI PNG’yi `image_base64` alanında, MCP `image/png` içerik bloğunda döndürür.
 
 ## MCP istemcisi

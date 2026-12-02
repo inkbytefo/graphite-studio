@@ -23,17 +23,23 @@ public:
     bool Merge(Document& document, bool visible);
 
 private:
-    bool EnsureTargets(int width, int height);
+    struct Surface {
+        GLTexture targets[2];
+        GLFramebuffer framebuffers[2];
+        int width = 0, height = 0, front = 0;
+    };
+    bool BeginSurface(Surface& surface, int width, int height);
+    void Draw(Surface& surface, const LayerProperties& props, GLuint content, GLuint mask, bool preserveAlpha);
+    bool DrawLayer(const LayerStack& stack, const Layer& layer, int depth, bool preserveAlpha, bool isolateBase = false);
+    bool DrawChildren(const LayerStack& stack, std::uint64_t parent, int depth, int first, int last);
     GLuint Compose(const LayerStack& stack, int first, int last);
 
-    GLTexture m_Targets[2];
-    GLFramebuffer m_Framebuffers[2];
+    std::array<Surface, LayerStack::MaxGroupDepth * 2 + 3> m_Surfaces;
     GLVertexArray m_Vao;
     GLTexture m_PreviewTarget;
     GLFramebuffer m_PreviewFramebuffer;
     int m_PreviewWidth = 0, m_PreviewHeight = 0;
     GLuint m_Program = 0, m_Rendered = 0;
-    int m_Width = 0, m_Height = 0;
     const LayerStack* m_LastStack = nullptr;
     std::uint64_t m_LastRevision = 0;
 };

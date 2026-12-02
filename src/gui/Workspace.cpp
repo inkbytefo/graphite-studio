@@ -43,6 +43,12 @@ const Workspace::Command Workspace::Commands[] = {
     {Action::Levels, Group::Layer, "New levels adjustment", nullptr},
     {Action::Curves, Group::Layer, "New curves adjustment", nullptr},
     {Action::BlackWhite, Group::Layer, "New black & white adjustment", nullptr},
+    {Action::NewGroup, Group::Layer, "New layer group", nullptr},
+    {Action::GroupLayers, Group::Layer, "Group selected layers", "Ctrl+G", Ctrl | ImGuiKey_G},
+    {Action::Ungroup, Group::Layer, "Ungroup layers", "Ctrl+Shift+G", Ctrl | Shift | ImGuiKey_G},
+    {Action::Clip, Group::Layer, "Create clipping mask", nullptr},
+    {Action::Unclip, Group::Layer, "Release clipping mask", nullptr},
+    {Action::MoveOut, Group::Layer, "Move layer out of group", nullptr},
     {Action::Duplicate, Group::Layer, "Duplicate layer", "Ctrl+J", Ctrl | ImGuiKey_J},
     {Action::Delete, Group::Layer, "Delete layer", "Ctrl+Delete", Ctrl | ImGuiKey_Delete},
     {Action::AddMask, Group::Layer, "Add layer mask", nullptr},
@@ -141,22 +147,39 @@ bool Workspace::Enabled(Action action) const {
     }
     if (!doc) return false;
     const auto& layers = doc->layers;
+    const auto* insertionParent = layer && layer->props.kind == core::LayerKind::Group ? layer
+        : layer ? layers.Find(layer->props.parent) : nullptr;
+    const auto canInsert = [&](core::LayerKind kind) {
+        return layers.HasCapacity(kind) && (!insertionParent ||
+            (!insertionParent->props.locked && layers.Depth(insertionParent->id) < core::LayerStack::MaxGroupDepth));
+    };
     switch (action) {
     case Action::Undo: return doc->history.CanUndo() || m_Canvas.Busy() || m_Property.layer;
     case Action::Redo: return doc->history.CanRedo() && !m_Canvas.Busy() && !m_Property.layer;
     case Action::Deselect: case Action::Feather: return !doc->selection.Empty();
     case Action::ClearPixels: return !doc->selection.Empty() && core::commands::CanPaint(*doc);
-    case Action::RasterLayer: return layers.HasCapacity(core::LayerKind::Raster);
-    case Action::Adjustment: return layers.HasCapacity(core::LayerKind::BrightnessContrast);
-    case Action::Levels: return layers.HasCapacity(core::LayerKind::Levels);
-    case Action::Curves: return layers.HasCapacity(core::LayerKind::Curves);
-    case Action::BlackWhite: return layers.HasCapacity(core::LayerKind::BlackWhite);
-    case Action::Duplicate: return layer && layers.HasCapacity(layer->props.kind, !!layer->mask);
-    case Action::Delete: return layer && !layer->props.locked && layers.Count() > 1;
+    case Action::RasterLayer: return canInsert(core::LayerKind::Raster);
+    case Action::Adjustment: return canInsert(core::LayerKind::BrightnessContrast);
+    case Action::Levels: return canInsert(core::LayerKind::Levels);
+    case Action::Curves: return canInsert(core::LayerKind::Curves);
+    case Action::BlackWhite: return canInsert(core::LayerKind::BlackWhite);
+    case Action::NewGroup: return canInsert(core::LayerKind::Group);
+    case Action::GroupLayers: return core::commands::CanGroupSelection(*doc);
+    case Action::Ungroup: return layer && layer->props.kind == core::LayerKind::Group && !layer->props.locked;
+    case Action::Clip: {
+        if (!layer || layer->props.locked || layer->props.clipped) return false;
+        auto* base = layers.At(layers.Sibling(layer->id, -1));
+        while (base && base->props.clipped) base = layers.At(layers.Sibling(base->id, -1));
+        return base && (base->props.kind == core::LayerKind::Raster || base->props.kind == core::LayerKind::Group);
+    }
+    case Action::Unclip: return layer && layer->props.clipped && !layer->props.locked;
+    case Action::MoveOut: return layer && layer->props.parent && !layer->props.locked;
+    case Action::Duplicate: return layer && layers.Children(layer->id).empty() && layers.HasCapacity(layer->props.kind, !!layer->mask);
+    case Action::Delete: return layer && !layer->props.locked && layers.Count() > 1 && layers.Children(layer->id).empty();
     case Action::AddMask: return layer && !layer->props.locked && !layer->mask && layers.HasMaskCapacity();
     case Action::InvertMask: case Action::RemoveMask: return layer && layer->mask && !layer->props.locked;
-    case Action::Up: return layer && layers.SelectedIndex() < layers.Count() - 1;
-    case Action::Down: return layer && layers.SelectedIndex() > 0;
+    case Action::Up: return layer && !layer->props.locked && layers.Sibling(layer->id, 1) >= 0;
+    case Action::Down: return layer && !layer->props.locked && layers.Sibling(layer->id, -1) >= 0;
     case Action::MergeDown: return core::commands::CanMergeDown(*doc);
     case Action::MergeVisible: return core::commands::CanMergeVisible(*doc);
     default: return true;
@@ -202,13 +225,24 @@ void Workspace::Execute(Action action) {
         if (!m_Focus) ImGui::SetWindowFocus("Properties");
         break;
     }
+    case Action::NewGroup: AddLayer(*doc, core::LayerKind::Group); break;
+    case Action::GroupLayers: GroupSelection(*doc); break;
+    case Action::Ungroup: Ungroup(*doc, doc->layers.Selected()->id); break;
+    case Action::Clip: case Action::Unclip:
+        SetClipping(*doc, doc->layers.Selected()->id, action == Action::Clip);
+        break;
+    case Action::MoveOut: {
+        const auto* layer = doc->layers.Selected();
+        Reparent(*doc, layer->id, doc->layers.Find(layer->props.parent)->props.parent);
+        break;
+    }
     case Action::Duplicate: Duplicate(*doc); break;
     case Action::Delete: DeleteLayer(*doc); break;
     case Action::MergeDown: case Action::MergeVisible:
         if (!m_Canvas.Composite().Merge(*doc, action == Action::MergeVisible)) Report("Could not merge layers.", true);
         break;
     case Action::Up: case Action::Down:
-        Reorder(*doc, doc->layers.Selected()->id, doc->layers.SelectedIndex() + (action == Action::Up ? 1 : -1));
+        Reorder(*doc, doc->layers.Selected()->id, doc->layers.Sibling(doc->layers.Selected()->id, action == Action::Up ? 1 : -1));
         break;
     case Action::AddMask: AddMask(*doc); break;
     case Action::InvertMask: InvertMask(*doc); break;
@@ -261,6 +295,15 @@ void Workspace::Tick() {
             FinishProperty();
             if (auto* doc = Active()) doc->history.Jump(*m_HistoryJump, doc->layers);
             m_HistoryJump.reset();
+        }
+        if (m_Reparent) {
+            const auto [layer, parent] = *std::exchange(m_Reparent, {});
+            m_Canvas.EndGesture();
+            FinishProperty();
+            if (auto* doc = Active()) {
+                if (core::commands::Reparent(*doc, layer, parent)) m_CollapsedGroups.erase({m_Current, parent});
+                else Report("Could not move layer to group.", true);
+            }
         }
         if (m_Reorder) {
             m_Canvas.EndGesture();
@@ -594,6 +637,7 @@ void Workspace::Close(std::uint64_t id) {
         Activate(next != m_Tabs.end() ? next->id : it != m_Tabs.begin() ? std::prev(it)->id : 0);
     }
     RemoveCheckpoint(*it);
+    std::erase_if(m_CollapsedGroups, [id](const auto& item) { return item.first == id; });
     m_Tabs.erase(it);
 }
 

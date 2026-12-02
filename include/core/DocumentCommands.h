@@ -16,6 +16,11 @@ bool SelectPolygon(Document& document, std::span<const std::array<float, 2>> poi
 bool SelectColor(Document& document, std::span<const unsigned char> rgba, std::array<unsigned char, 3> color, int tolerance);
 bool FeatherSelection(Document& document, int radius);
 bool RunBatch(Document& document, const std::string& name, const std::function<bool()>& apply);
+bool CanGroupSelection(const Document& document);
+bool GroupSelection(Document& document, std::string name = {});
+bool Ungroup(Document& document, std::uint64_t id);
+bool Reparent(Document& document, std::uint64_t id, std::uint64_t parent);
+bool SetClipping(Document& document, std::uint64_t id, bool clipped);
 bool Duplicate(Document& document);
 bool DeleteLayer(Document& document);
 bool Reorder(Document& document, std::uint64_t id, int target);

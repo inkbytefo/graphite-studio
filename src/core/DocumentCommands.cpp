@@ -25,8 +25,17 @@ bool AddLayer(Document& document, LayerKind kind, std::string name) {
     if (name.size() > 1024 || name.find('\0') != std::string::npos) return false;
     LayerProperties props{std::move(name)};
     props.kind = kind;
-    if (!stack.Insert(stack.SelectedIndex() + 1, std::move(props))) return false;
-    Commit(document, kind == LayerKind::Raster ? "New layer" : "New adjustment");
+    int index = stack.SelectedIndex() + 1;
+    if (const auto* selected = stack.Selected()) {
+        if (selected->props.kind == LayerKind::Group) {
+            props.parent = selected->id;
+            const auto children = stack.Children(selected->id);
+            if (!children.empty()) index = children.back() + 1;
+        } else props.parent = selected->props.parent;
+    }
+    if (const auto* parent = stack.Find(props.parent); parent && parent->props.locked) return false;
+    if (!stack.Insert(index, std::move(props))) return false;
+    Commit(document, kind == LayerKind::Group ? "New group" : kind == LayerKind::Raster ? "New layer" : "New adjustment");
     return true;
 }
 
@@ -53,7 +62,8 @@ bool ValidTone(const LayerProperties& props) {
 bool UpdateLayer(Document& document, std::uint64_t id, const LayerProperties& props, const char* historyLabel) {
     auto* layer = document.layers.Find(id);
     const auto between = [](float value, float lo, float hi) { return value >= lo && value <= hi; };
-    if (!layer || props.kind != layer->props.kind || props.name.empty() || props.name.size() > 1024 ||
+    if (!layer || props.kind != layer->props.kind || props.parent != layer->props.parent ||
+        props.clipped != layer->props.clipped || props.name.empty() || props.name.size() > 1024 ||
         props.name.find('\0') != std::string::npos || !between(props.opacity, 0, 1) ||
         !ValidTone(props) || props.x < -Document::MaxDimension || props.x > Document::MaxDimension ||
         props.y < -Document::MaxDimension || props.y > Document::MaxDimension ||
@@ -62,6 +72,7 @@ bool UpdateLayer(Document& document, std::uint64_t id, const LayerProperties& pr
     locked.locked = props.locked;
     locked.visible = props.visible;
     if (layer->props.locked && locked != props) return false;
+    if (props.kind == LayerKind::Group && (props.x || props.y)) return false;
     if (layer->props == props) return true;
     layer->props = props;
     if (historyLabel) Commit(document, historyLabel);
@@ -111,6 +122,64 @@ bool RunBatch(Document& document, const std::string& name, const std::function<b
     document.selection = selection;
     document.selectionPixels = coverage;
     return false;
+}
+
+bool CanGroupSelection(const Document& document) {
+    const auto& stack = document.layers;
+    const auto& selected = stack.MultiSelected();
+    const auto* primary = stack.Selected();
+    if (!primary || selected.empty() || !stack.HasCapacity(LayerKind::Group)) return false;
+    if (const auto* parent = stack.Find(primary->props.parent); parent && parent->props.locked) return false;
+    for (const auto id : selected) {
+        const auto* layer = stack.Find(id);
+        if (!layer || layer->props.locked || layer->props.parent != primary->props.parent ||
+            stack.Depth(id) + stack.SubtreeDepth(id) >= LayerStack::MaxGroupDepth) return false;
+    }
+    return true;
+}
+
+bool GroupSelection(Document& document, std::string name) {
+    if (!CanGroupSelection(document) || name.size() > 1024 || name.find('\0') != std::string::npos) return false;
+    auto& stack = document.layers;
+    const auto selected = stack.MultiSelected();
+    int top = 0;
+    for (const auto id : selected) top = std::max(top, stack.Index(id));
+    LayerProperties props{name.empty() ? "Group" : std::move(name)};
+    props.kind = LayerKind::Group;
+    props.parent = stack.Selected()->props.parent;
+    auto* group = stack.Insert(top + 1, std::move(props));
+    if (!group) return false;
+    for (const auto id : selected) stack.SetParent(id, group->id);
+    Commit(document, "Group layers");
+    return true;
+}
+
+bool Ungroup(Document& document, std::uint64_t id) {
+    if (!document.layers.Ungroup(id)) return false;
+    Commit(document, "Ungroup layers");
+    return true;
+}
+
+bool Reparent(Document& document, std::uint64_t id, std::uint64_t parent) {
+    const auto* layer = document.layers.Find(id);
+    const auto* target = document.layers.Find(parent);
+    if (!layer || layer->props.locked || (target && target->props.locked) || !document.layers.SetParent(id, parent)) return false;
+    Commit(document, "Move layer to group");
+    return true;
+}
+
+bool SetClipping(Document& document, std::uint64_t id, bool clipped) {
+    auto& stack = document.layers;
+    auto* layer = stack.Find(id);
+    if (!layer || layer->props.locked) return false;
+    if (clipped) {
+        auto* base = stack.At(stack.Sibling(id, -1));
+        while (base && base->props.clipped) base = stack.At(stack.Sibling(base->id, -1));
+        if (!base || (base->props.kind != LayerKind::Raster && base->props.kind != LayerKind::Group)) return false;
+    }
+    layer->props.clipped = clipped;
+    Commit(document, clipped ? "Clip layer" : "Release clipping");
+    return true;
 }
 
 bool Duplicate(Document& document) {
@@ -198,13 +267,14 @@ bool CanMergeDown(const Document& document) {
     const auto& stack = document.layers;
     auto* upper = stack.Selected();
     auto* lower = stack.At(stack.SelectedIndex() - 1);
-    return upper && lower && upper->image && lower->image &&
+    return !stack.HasHierarchy() && upper && lower && upper->image && lower->image &&
         upper->props.blend == BlendMode::Normal && lower->props.blend == BlendMode::Normal &&
         upper->props.visible && lower->props.visible && !upper->props.locked && !lower->props.locked;
 }
 
 bool CanMergeVisible(const Document& document) {
     const auto& stack = document.layers;
+    if (stack.HasHierarchy()) return false;
     int visible = 0;
     for (int i = 0; i < stack.Count(); ++i) {
         const auto& props = stack.At(i)->props;

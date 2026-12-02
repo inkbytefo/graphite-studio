@@ -12,7 +12,7 @@
 namespace core {
 namespace {
 constexpr std::array<char, 8> Magic{'G', 'R', 'A', 'P', 'H', 'I', 'T', 'E'};
-constexpr std::uint32_t Version = 4;
+constexpr std::uint32_t Version = 5;
 constexpr std::uint32_t NameLimit = 1024;
 
 void Write(std::ostream& out, std::uint32_t value) {
@@ -132,16 +132,31 @@ std::unique_ptr<Document> Document::OpenProject(const std::filesystem::path& pat
         Require(ppi <= LayerStack::MaxPpi && doc->layers.SetResolutionPpi(static_cast<int>(ppi)),
             "Invalid print resolution.");
     }
+    std::vector<std::uint32_t> selection;
+    if (version >= 5) {
+        const auto size = Read(in);
+        Require(size > 0 && size <= count, "Invalid layer selection.");
+        std::vector<bool> seen(count);
+        for (std::uint32_t i = 0; i < size; ++i) {
+            const auto index = Read(in);
+            Require(index < count && !seen[index], "Invalid selected layer reference.");
+            seen[index] = true;
+            selection.push_back(index);
+        }
+        Require(selection.back() == selected, "Invalid active layer reference.");
+    }
     const auto pixels = std::size_t(width) * height;
     auto readRaster = [&](std::size_t size) {
         Bytes bytes(size);
         in.read(reinterpret_cast<char*>(bytes.data()), size);
         return bytes;
     };
+    std::vector<std::uint32_t> parents;
+    parents.reserve(count);
     for (std::uint32_t i = 0; i < count; ++i) {
         LayerProperties props{ReadName(in)};
         const auto kind = Read(in), flags = Read(in), blend = Read(in);
-        Require(kind <= (version == 1 ? 1u : version == 2 ? 2u : 4u) && flags <= 7 && blend < std::uint32_t(BlendMode::Count), "Invalid layer metadata.");
+        Require(kind <= (version == 1 ? 1u : version == 2 ? 2u : version < 5 ? 4u : 5u) && flags <= (version >= 5 ? 15u : 7u) && blend < std::uint32_t(BlendMode::Count), "Invalid layer metadata.");
         props.kind = static_cast<LayerKind>(kind);
         props.visible = flags & 1;
         props.locked = flags & 2;
@@ -171,14 +186,30 @@ std::unique_ptr<Document> Document::OpenProject(const std::filesystem::path& pat
             props.y >= -MaxDimension && props.y <= MaxDimension &&
             commands::ValidTone(props),
             "Invalid layer properties.");
+        if (version >= 5) {
+            const auto parent = Read(in);
+            Require(parent <= count, "Invalid group reference.");
+            parents.push_back(parent);
+            props.clipped = flags & 8;
+            Require(props.kind != LayerKind::Group || (!props.x && !props.y), "Invalid group placement.");
+        }
         const bool masked = flags & 4;
         Require(doc->layers.HasCapacity(props.kind, masked), "Project exceeds the layer storage limit.");
         Bytes image = props.kind == LayerKind::Raster ? readRaster(pixels * 4) : Bytes{};
         Bytes mask = masked ? readRaster(pixels) : Bytes{};
         doc->layers.Insert(i, std::move(props), std::move(image), std::move(mask));
     }
+    for (std::uint32_t i = 0; i < parents.size(); ++i)
+        if (parents[i])
+            Require(doc->layers.SetParent(doc->layers.At(i)->id, doc->layers.At(parents[i] - 1)->id),
+                "Invalid group cycle, parent or nesting depth.");
     Require(in.peek() == std::char_traits<char>::eof(), "Unexpected data at the end of the project.");
-    doc->layers.Select(doc->layers.At(selected)->id);
+    if (selection.empty()) doc->layers.Select(doc->layers.At(selected)->id);
+    else {
+        std::vector<std::uint64_t> ids;
+        for (const auto index : selection) ids.push_back(doc->layers.At(index)->id);
+        doc->layers.SelectMany(ids);
+    }
     doc->history.Commit(doc->layers, "Open project");
     doc->m_Path = path;
     doc->m_SavedRevision = doc->history.CurrentRevision();
@@ -199,7 +230,8 @@ bool Document::SaveCopy(const std::filesystem::path& path, std::string& error, b
             if (kind == LayerKind::Curves || kind == LayerKind::BlackWhite) version = std::max(version, 3u);
             if (kind == LayerKind::Levels) version = std::max(version, 2u);
         }
-        if (layers.ResolutionPpi() != LayerStack::DefaultPpi) version = Version;
+        if (layers.ResolutionPpi() != LayerStack::DefaultPpi) version = std::max(version, 4u);
+        if (layers.HasHierarchy() || layers.MultiSelected().size() > 1) version = Version;
         Write(out, version);
         Write(out, layers.Width());
         Write(out, layers.Height());
@@ -207,12 +239,16 @@ bool Document::SaveCopy(const std::filesystem::path& path, std::string& error, b
         Write(out, layers.SelectedIndex());
         WriteName(out, m_Name);
         if (version >= 4) Write(out, layers.ResolutionPpi());
+        if (version >= 5) {
+            Write(out, layers.MultiSelected().size());
+            for (const auto id : layers.MultiSelected()) Write(out, layers.Index(id));
+        }
         for (int i = 0; i < layers.Count(); ++i) {
             const auto* layer = layers.At(i);
             const auto& props = layer->props;
             WriteName(out, props.name);
             Write(out, static_cast<std::uint32_t>(props.kind));
-            Write(out, (props.visible ? 1 : 0) | (props.locked ? 2 : 0) | (layer->mask ? 4 : 0));
+            Write(out, (props.visible ? 1 : 0) | (props.locked ? 2 : 0) | (layer->mask ? 4 : 0) | (props.clipped ? 8 : 0));
             Write(out, static_cast<std::uint32_t>(props.blend));
             Write(out, std::bit_cast<std::uint32_t>(props.opacity));
             Write(out, std::bit_cast<std::uint32_t>(std::int32_t(props.x)));
@@ -233,6 +269,7 @@ bool Document::SaveCopy(const std::filesystem::path& path, std::string& error, b
             }
             if (props.kind == LayerKind::BlackWhite)
                 for (const auto weight : props.mix) Write(out, std::bit_cast<std::uint32_t>(weight));
+            if (version >= 5) Write(out, props.parent ? layers.Index(props.parent) + 1 : 0);
             for (auto* raster : {layer->image.get(), layer->mask.get()}) {
                 if (raster) out.write(reinterpret_cast<const char*>(raster->Pixels().data()), raster->Pixels().size());
             }

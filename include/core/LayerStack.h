@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Layer.h"
+#include <span>
 
 namespace core {
 
@@ -16,13 +17,14 @@ struct LayerStackSnapshot {
     std::uint64_t selected = 0;
     bool editMask = false;
     int resolutionPpi = 96;
+    std::vector<std::uint64_t> multiSelection;
 };
 
 class LayerStack {
 public:
     LayerStack(int width, int height) : m_Width(width), m_Height(height) {}
     static constexpr std::size_t ByteLimit = 256ULL * 1024 * 1024;
-    static constexpr int LayerLimit = 256;
+    static constexpr int LayerLimit = 256, MaxGroupDepth = 4;
     static constexpr int DefaultPpi = 96, MinPpi = 1, MaxPpi = 9600;
 
     int Width() const { return m_Width; }
@@ -39,6 +41,18 @@ public:
     int SelectedIndex() const { return Index(m_Selected); }
     bool EditingMask() const { return m_EditMask && Selected() && Selected()->mask; }
     void Select(std::uint64_t id, bool mask = false);
+    bool SelectMany(std::span<const std::uint64_t> ids);
+    const std::vector<std::uint64_t>& MultiSelected() const { return m_MultiSelected; }
+    std::uint64_t SelectionRevision() const { return m_SelectionRevision; }
+
+    std::vector<int> Children(std::uint64_t parent) const;
+    int Depth(std::uint64_t id) const;
+    int SubtreeDepth(std::uint64_t id) const;
+    bool Ungroup(std::uint64_t id);
+    int Sibling(std::uint64_t id, int direction) const;
+    bool CanReparent(std::uint64_t id, std::uint64_t parent) const;
+    bool SetParent(std::uint64_t id, std::uint64_t parent);
+    bool HasHierarchy() const;
 
     Layer* Insert(int index, LayerProperties props, Bytes image = {}, Bytes mask = {});
     Layer* Duplicate();
@@ -56,6 +70,8 @@ private:
     std::uint64_t m_Selected = 0, m_NextId = 1, m_Revision = 1;
     bool m_EditMask = false;
     int m_ResolutionPpi = DefaultPpi;
+    std::vector<std::uint64_t> m_MultiSelected;
+    std::uint64_t m_SelectionRevision = 1;
 };
 
 } // namespace core
