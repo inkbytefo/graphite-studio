@@ -8,10 +8,10 @@ Geliştirme dalı: [work/phase-a-silent-orbit](https://github.com/inkbytefo/grap
 | A04 | Güvenli Merge Down / Visible, grup rasterleştirme, kırpma sınırı ve kilit koruması. OpenGL piksel karşılaştırması, görsel ungroup önizleme/iptal. | Desteklenmeyen bileşimler açık gerekçeyle reddedilir. |
 | A05 | Birleşim/çıkarma/kesişim/ters çevirme, büyütme/daraltma, elips ve çokgen; yarı saydam seçim maskeye taşınır. Masaüstünde elips ve çokgen PNG alfa örneği. | — |
 | A06 | Hue/Saturation, RGB kanal eğrileri ve histogram, önayar, GSP v8 ve eski GSP. Masaüstü Desaturate / undo ve OpenGL piksel karşılaştırması. | — |
-| A07 | Fırça ucu, aralık, akış, yumuşatma, önayar, basınçla boyut/opaklık. Linux fare+undo, otomatik JSONL/MCP basınç tekrar oynatımı; Windows Ink ve XInput2 yolları derlendi. | Fiziksel kalemle Windows Ink / XInput2 doğrulaması. Wayland için yerel basınç yolu yok. |
+| A07 | Fırça ucu, aralık, akış, yumuşatma, önayar, basınçla boyut/opaklık. Linux fare+undo, otomatik JSONL/MCP basınç tekrar oynatımı; Windows Ink ve XInput2 yolları derlendi; üretim XInput2 adaptörü basınç aralığı, stale/focus, pen/hover/tuş ve piksel etkisi testlerini geçti. [Linux tablet kanıtı](linux-tablet-validation.md). | Fiziksel kalemle Windows Ink / XInput2 doğrulaması. Wayland için yerel basınç yolu yok. |
 | A08 | Tekrarlanabilir 4K/8 katman ve 8K ölçümleri Linux Mesa üzerinde; Windows x64 çapraz derleme. | Temiz Windows GUI aç/kaydet/kurtar/export ile gerçek RTX 3060 gecikme, RAM ve VRAM ölçümü. [Prosedür](windows-rtx-benchmark.md). |
-| A09 | Sınırlı geçici OpenGL bellek, eşzamansız PBO okuma, değişmez GSP karo bantları, masaüstü dosya çalışanı ve yayınlama öncesi iptal. | GPU kompozitinin tam karolaması, A08 sonrası RTX karşılaştırması, ajan tarafında işlem içi iptal/ilerleme ve arka plan otomatik kurtarma. |
-| A10 | Linux/Windows GitHub Actions tanımı, eylem lint'i, Linux Release + zorunlu OpenGL, bozuk proje ve kesilen kayıttan kurtarma testleri. | GitHub Actions, incelenen geliştirme dalı push commit’lerinde çalıştırma kaydı dönmedi. Linux ve Windows hosted iş sonuçları açık. |
+| A09 | Karolu GPU kompoziti/PBO ile tek karo referansı piksel düzeyinde eşleşti. Masaüstü 4K dışa aktarma iptali dosya bırakmadı ve arka plan kontrol noktasından kurtarma açıldı. Bağımsız JSONL/MCP kaydet/export işleri ilerleme ve iptal testinden geçti. [Detay](a09-performance.md). | RTX donanım karşılaştırması ertelendi. |
+| A10 | Linux/Windows GitHub Actions tanımı, eylem lint'i, Linux Release + zorunlu OpenGL, bozuk proje ve kesilen kayıttan kurtarma testleri. | [GitHub koşusu](https://github.com/inkbytefo/graphite-studio/actions/runs/46933607728#annotations) işleri faturalandırma kilidi nedeniyle başlatmadı. Linux hosted kabulü kilit kalkınca; Windows hosted ertelendi. |
 | A11 | Kalıcı kısayol/ölçek ayarı, görünür odak, panel turu, klavyeyle oluşturma ve kaydetme. Linux 135% smoke. | Yerel UIA (Windows) ve AT-SPI (Linux) köprüsü; gerçek NVDA/Orca testi. [Prosedür](desktop-accessibility.md). |
 | A12 | [Sürüm 1 sözleşmesi](editor-command-contract.md), şema/hata kodu, koordinatlar, atomik işlem ve revizyon çatışması, canlı onay/ret ve önizleme. | — |
 
@@ -23,7 +23,7 @@ Doğrulama sırasında Linux yazılım renderı, gerçek GPU ve Windows çalış
 
 ## Birleşik doğrulama
 
-Linux Release ve zorunlu Mesa OpenGL: 6/6 CTest (erişilebilirlik ayarları, çekirdek, OpenGL, proje bütünlüğü, ajan protokolü, ajan sözleşmesi) ve ayrıca `AgentTests.py --gpu`. Birleşik masaüstünde 135% klavyeyle belge oluşturma, yeniden eşlenen kısayol, panel turu ve Save diyalogu çalıştı. Arka plan GUI kaydıyla 1024 × 768 GSP yeniden açıldı; GUI PNG çıktısı referansla piksel piksel eşleşti. Üzerine yazma ve iptal sınırları çekirdek testlerinde kontrol edildi. Son birleşik ağaçtan Windows x64 editör, ajan, benchmark ve test yürütülebilirleri bağlandı; Windows üzerinde çalıştırılmadı.
+Linux Release ve zorunlu Mesa OpenGL: 10/10 birleşik CTest (erişilebilirlik ayarları, çekirdek, OpenGL, proje bütünlüğü, ajan protokolü, ajan sözleşmesi, XInput2 adaptörü, kurtarma işçisi ve ajan çıktı işleri) ve ayrıca `AgentTests.py --gpu`. Birleşik masaüstünde 135% klavyeyle belge oluşturma, yeniden eşlenen kısayol, panel turu ve Save diyalogu çalıştı. Arka plan GUI kaydıyla 1024 × 768 GSP yeniden açıldı; GUI PNG çıktısı referansla piksel piksel eşleşti. Üzerine yazma ve iptal sınırları çekirdek testlerinde kontrol edildi. Son birleşik ağaçtan Windows x64 editör, ajan, benchmark ve test yürütülebilirleri bağlandı; Windows üzerinde çalıştırılmadı.
 
 ### A09 önizleme ölçümü
 

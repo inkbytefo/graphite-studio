@@ -4,11 +4,15 @@ import xml.etree.ElementTree as ET
 
 REQUIRED = {
     "editor-accessibility-settings",
+    "editor-x11-tablet-adapter",
     "editor-core",
     "editor-opengl",
     "project-integrity",
+    "recovery-worker",
     "agent-protocol",
     "agent-contract",
+    "agent-output-jobs",
+    "agent-output-jobs-opengl",
 }
 
 

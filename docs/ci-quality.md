@@ -1,6 +1,6 @@
 # Tekrarlanabilir kalite hattı (A10)
 
-[Graphite CI](../.github/workflows/ci.yml) her push ve pull request'te çalışır; elle de başlatılabilir. Editör ile ajan aynı Release kaynak ağacından derlenir. CMake depodaki sürüm etiketleriyle C++ bağımlılıklarını, [CI gereksinimleri](../ci/requirements.txt) Python araçlarının sürümlerini belirler.
+[Graphite CI](../.github/workflows/ci.yml) push ve pull request tetikleyicileri içerir. İş akışı, yalnız geliştirme dalındayken `workflow_dispatch` varsayılan dal koşulunu sağlamaz. Editör ile ajan aynı Release kaynak ağacından derlenir. CMake depodaki sürüm etiketleriyle C++ bağımlılıklarını, [CI gereksinimleri](../ci/requirements.txt) Python araçlarının sürümlerini belirler.
 
 | İş | Derleme ve zorunlu testler |
 | --- | --- |
@@ -17,16 +17,8 @@ Ubuntu/Debian'da CMake, C++20 araç takımı, Python 3.12, Git ve şu sistem pak
 sudo apt-get install ninja-build libx11-dev libxrandr-dev libxinerama-dev \
   libxcursor-dev libxi-dev libgl1-mesa-dri mesa-utils xvfb xauth
 python -m pip install --requirement ci/requirements.txt
-python_path="$(command -v python)"
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGLFW_BUILD_WAYLAND=OFF \
-  -DBUILD_TESTING=ON -DGRAPHITE_BUILD_AGENT=ON -DGRAPHITE_REQUIRE_OPENGL_TESTS=ON \
-  "-DPython_EXECUTABLE=$python_path" "-DPython3_EXECUTABLE=$python_path"
-cmake --build build --parallel 2
-LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
-  xvfb-run -a -s '-screen 0 1280x800x24 +extension GLX' bash -ec '
-    glxinfo -B
-    ctest --test-dir build --output-on-failure --no-tests=error
-  '
+bash ci/linux.sh build build
+bash ci/linux.sh test build
 ```
 
 ## Windows'ta CI adımlarını çalıştır
@@ -44,3 +36,7 @@ ctest --test-dir build -C Release --output-on-failure --no-tests=error -E '^edit
 Windows'taki OpenGL 4.5 testini yerel sürücüyle zorunlu çalıştırmak için CMake'i `-DGRAPHITE_REQUIRE_OPENGL_TESTS=ON` ile yapılandırıp `ctest --test-dir build -C Release --output-on-failure --no-tests=error -R '^editor-opengl$'` çalıştır. Yazılımsal Mesa sonucu fiziksel GPU ölçümü yerine geçmez.
 
 Resmî referanslar: [GitHub runner etiketleri](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job), [Windows Server 2025 imajı](https://github.com/actions/runner-images/blob/main/images/windows/Windows2025-Readme.md), [CTest atlama kodu](https://cmake.org/cmake/help/latest/prop_test/SKIP_RETURN_CODE.html).
+
+## GitHub sunucu kabulü
+
+Push, işleri oluşturuyor. [Graphite CI örnek koşusundaki not](https://github.com/inkbytefo/graphite-studio/actions/runs/46933607728#annotations) hesap faturalandırma kilidi nedeniyle Linux ve Windows işlerinin başlatılmadığını bildiriyor. Bu bir derleme/test hatası değil; yerel koşu bunun yerine GitHub başarısı sayılmaz. Kilit kalktığında en güncel geliştirme dalı commit’ini açıp yalnızca Linux işini yeniden çalıştır. Windows kabulü, kullanıcı kararıyla ertelendi.
