@@ -1,5 +1,5 @@
 #include "core/BrushEngine.h"
-#include "core/Compositor.h"
+#include "render2d/Compositor.h"
 #include "core/DocumentCommands.h"
 #include "core/GroupOperations.h"
 #include "core/Image.h"
@@ -24,6 +24,7 @@
 
 namespace {
 using namespace core;
+using namespace render2d;
 
 void Check(bool success, const char* message) {
     if (!success) throw std::runtime_error(message);
@@ -1190,6 +1191,36 @@ void TestProductionTileBudget() {
         "Unused same-size depth buffers are released on successful recomposition");
 }
 
+void TestIndependentRasterUploads() {
+    const std::array<unsigned char, 4> pixel{37, 85, 201, 255};
+    auto doc = Document::Create("Shared raster revisions", 8, 8, pixel);
+    auto& raster = *doc->layers.At(0)->image;
+    const auto snapshot = raster.Capture();
+    Compositor editor, worker;
+    Check(editor.Init() && worker.Init(), "Initialize two independent texture caches");
+    Check(editor.Sample(doc->layers, 0, 0) == pixel && worker.Sample(doc->layers, 0, 0) == pixel,
+        "Both caches start from the same document pixels");
+    raster.Pixels()[0] = 113;
+    raster.Changed({0, 0, 1, 1});
+    doc->layers.Touch();
+    auto stroke = pixel;
+    stroke[0] = 113;
+    Check(editor.Sample(doc->layers, 0, 0) == stroke && worker.Sample(doc->layers, 0, 0) == stroke,
+        "One consumer must not clear another consumer's pending texture changes");
+    for (int i = 0; i < 40; ++i) {
+        raster.Pixels()[0] = static_cast<unsigned char>(i + 20);
+        raster.Changed({0, 0, 1, 1});
+    }
+    doc->layers.Touch();
+    auto edited = pixel;
+    edited[0] = 59;
+    Check(worker.Sample(doc->layers, 0, 0) == edited, "A lagging cache refreshes its entire texture");
+    raster.Restore(snapshot);
+    doc->layers.Touch();
+    Check(editor.Sample(doc->layers, 0, 0) == pixel && worker.Sample(doc->layers, 0, 0) == pixel,
+        "Restoring an undo snapshot invalidates both renderer caches");
+}
+
 void TestCompositorScratchBudget() {
     const std::array<unsigned char, 4> color{22, 99, 180, 255};
     auto grouped = Document::Create("Budget group", 16, 16, color);
@@ -1284,6 +1315,7 @@ int GpuTests(bool measureTiles = false, const std::filesystem::path& signature =
     TestCompositor();
     TestGroupMergeGpu();
     TestGroupMergeGuardsGpu();
+    TestIndependentRasterUploads();
     TestCompositorScratchBudget();
     TestTiledCompositor();
     TestProductionTileBudget();

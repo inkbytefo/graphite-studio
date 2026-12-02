@@ -15,3 +15,7 @@ C++20, Dear ImGui ve BGFX ile geliştirilen yerel, katmanlı görüntü düzenle
 ## Geçerli kapsam
 
 Düzenleyici 8 bit RGBA çalışır. Windows’ta yerel dosya diyalogları, Linux’ta uygulama içi dosya yolu alanı ve sürükle bırak vardır. PSD açma desteği stb_image’ın düzleştirilmiş raster okumasıyla sınırlıdır. Katmanlı proje için `.gsp` kullanılır.
+
+## Project architecture
+
+See [the repository layout, dependency boundaries and worktree workflow](docs/architecture.md).

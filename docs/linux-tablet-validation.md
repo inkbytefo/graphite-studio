@@ -1,6 +1,6 @@
 # A07 Linux XInput2 doğrulaması
 
-Bu kayıt yazılım kabulünü fiziksel kalem kabulünden ayırır. X11 yolundaki üretim adaptörü `src/gui/X11TabletState.cpp`; GLFW işaretçi olayları ve X sunucusundaki abonelik `src/gui/TabletInput.cpp` dosyasındadır. Wayland için yerel kalem arka ucu yoktur.
+Bu kayıt yazılım kabulünü fiziksel kalem kabulünden ayırır. X11 yolundaki üretim adaptörü `apps/editor/src/input/X11TabletState.cpp`; GLFW işaretçi olayları ve X sunucusundaki abonelik `apps/editor/src/input/TabletInput.cpp` dosyasındadır. Wayland için yerel kalem arka ucu yoktur.
 
 ## Linux uygulama davranışı
 

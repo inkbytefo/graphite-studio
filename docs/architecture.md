@@ -1,39 +1,41 @@
-# Graphite Studio editör mimarisi
+# Graphite Studio architecture
 
-`core::Application` GLFW penceresini ve BGFX/ImGui yaşam döngüsünü yönetir. `gui::Workspace` belge sekmelerini, menüleri, komut aramasını, panel yerleşimini ve dosya diyaloglarını yönetir. `gui::CanvasView` piksel koordinatlarını, kamera görünümünü ve tuval hareketlerini işler. Çekirdek belge ve düzenleme testleri BGFX cihazı kurmadan çalışır; masaüstü ve ajan aynı kompozitör ve GPU kaynak sahipliğini kullanır.
+Graphite is one repository with a CPU-only document library, a BGFX 2D renderer and two product entry points. CMake dependencies enforce ownership; folders follow the targets. The refactor does not change GSP, the JSONL/MCP protocol, or the Silent Orbit assets and theme.
 
-```mermaid
-flowchart TD
-    W["Çalışma alanı"] --> C["Komutlar"]
-    W --> V["Tuval görünümü"]
-    C --> D["Belge"]
-    V --> B["Fırça ve seçim"]
-    B --> D
-    D --> H["Katman geçmişi"]
-    D --> G["BGFX kompozit"]
-    G --> V
-    G --> E["Görüntü exportu"]
+| Path | Responsibility | Internal build dependencies |
+| --- | --- | --- |
+| `modules/document` | Raster and layer model, history, document commands, brush and selection; project codec, recovery and CPU image codecs | None |
+| `modules/graphics` | BGFX device and native window bridge, resources and embedded shader programs | None |
+| `modules/render2d` | Composition, passes, preview/readback, renderer-side raster cache, composite export and render-backed edits | Document, graphics |
+| `modules/settings` | Read and atomically save the selected graphics backend | Document, graphics |
+| `modules/platform` | Native file-dialog adapter | None |
+| `apps/editor` | Desktop application wiring, workspace, view and input, accessibility, theme and assets | Renderer, settings, platform; optional agent host |
+| `apps/agent` | JSONL/MCP CLI, live transport, editor host, background outputs | Renderer and document operations |
+| `tests`, `benchmarks` | Executable behavior checks and performance measurements | Only the targets under test |
+
+The CPU document owns pixels, undo snapshots and a bounded revision journal. The renderer owns GPU textures. Each renderer can independently update from a previous revision; a missed journal window triggers a full upload. A weak lifetime marker prevents a recycled raster address from reusing an old GPU texture. BGFX remains the only rendering implementation; the settings selector chooses an API inside BGFX, not another Graphite engine. A future 3D renderer can sit beside `modules/render2d` and share `modules/graphics`; no 3D code or plugin ABI is introduced here.
+
+## Building and testing
+
+```sh
+cmake --preset document-only
+cmake --build --preset document-only
+ctest --preset document-only
 ```
 
-- `Document` tuval ölçüsünü, katman yığınını, geçici seçimi, kayıt yolunu ve geçmiş revizyonunu tutar. Sekme değiştirildiğinde her belgenin zoom ve pan durumu saklanır.
-- `LayerStack` katmanları alttan üste sıralar. Kalıcı oturum kimliği panel yeniden sıralaması ve geçmişten geri dönüşte katmanı bulur. Seçili katman ve piksel/maske hedefi belgeye aittir.
-- `Raster` CPU piksellerini ve gerektiğinde oluşturulan BGFX kaynak dokusunu tutar. GPU’ya değiştirilmiş alanı yükler. Geçmiş için 64 × 64 değişmez piksel bloklarını paylaşır.
-- `HistoryManager` değişmeyen rasterleri ve blokları tekrar kullanır. Her belge 50 durum ve 256 MiB blok depolama ile sınırlanır. Tek durumda katmanlar için de 256 MiB ham raster sınırı vardır. Devam eden fare sürüklemelerini fırça veya özellik işlemi bitince tek geçmiş kaydı temsil eder.
-- `Compositor` görünür katmanları maske, ofset, opaklık ve karışım durumuna göre iki BGFX render hedefi arasında işler. Belge revizyonu değişene kadar son kompoziti kullanır. Dışa aktarma en güncel revizyonu işler.
-- Menüler ve panel düğmeleri belgeyi yapısal olarak değiştiren komutları bir sonraki kareye kuyruklar. Böylece ImGui’nin çizeceği minyatür veya tuval dokusu aynı kare içinde yok edilmez.
+This preset disables both entry points, benchmarks and dependency downloads. It requires CMake, Ninja, a C++20 toolchain and Python for the tests, not a GPU/display SDK. It checks the brush, undo/redo, project codec, recovery worker and include boundaries. The full Linux acceptance is `bash ci/linux.sh build` then `bash ci/linux.sh test`. Executable names and build-root paths are unchanged. Configure with
+`-DGRAPHITE_BUILD_AGENT=OFF` for desktop without the live agent, or with
+`-DGRAPHITE_BUILD_DESKTOP=OFF -DGRAPHITE_BUILD_AGENT=ON` for the CLI/MCP
+agent without the desktop or ImGui. The standalone agent still needs the BGFX
+renderer for GPU-backed outputs.
 
-## Proje biçimi
+## Worktrees
 
-`.gsp` v1, `GRAPHITE` imzası ve 32 bit little-endian sürüm alanı ile başlar. Başlık tuval genişliğini, yüksekliğini, katman sayısını, seçili katman indeksini ve UTF-8 belge adını içerir. Her katman adı, tür, görünürlük, kilit, maske bayrağı, blend modu, opaklık, X/Y ofseti, parlaklık ve kontrast ile kaydedilir. Raster ve 8 bit maskeler ham ve satır sıralı tutulur. Güncel yazıcı gerekli en düşük GSP sürümünü seçer. v2, siyah nokta, beyaz nokta ve gamma alanlarını ekler. v3, Curves katmanında sıralı nokta çiftleri ve Black & White katmanında RGB ağırlıklarını taşır. v4, belge adından sonra PPI alanını ekler. v5, başlıkta sıralı katman çoklu seçimini, katman kayıtlarında grup üstü indeksini ve kırpma bayrağını taşır. Okuyucu v1–v5 dosyalarını açar. Seçimin piksel kapsamı oturuma aittir, maskeye çevrildiğinde dosyaya yazılır. Sonradan devam eden fırça hareketleri, seçim ve geçmiş oturuma aittir.
+Use one Git worktree and one build directory per active branch so CMake caches and edits stay isolated. Run `git worktree list` before creating another checkout; a branch already checked out elsewhere should be opened in its existing working directory. To open this branch without switching your existing checkout:
 
-Kaydetme geçici dosyayı hedefle aynı dizin ağacında tamamlar ve dosya kapatıldıktan sonra hedefi değiştirir. Başarılı kayıt, belge revizyonunu kaydedildi olarak işaretler. Okuyucu dosya sürümünü, boyut sınırlarını, sıra ve özellik alanlarını doğrular. Yüklenen belge başarılı doğrulamanın ardından çalışma alanına eklenir.
+```sh
+git fetch origin
+git worktree add --track -b work/bgfx-modular-architecture ../graphite-modular origin/work/bgfx-modular-architecture
+```
 
-[ArmorPaint 1.1 kaynak incelemesi](armorpaint-1.1-editor-analysis.md)
-
-## Ajan oturumu
-
-Masaüstü, CLI ve MCP ortak belge, katman, maske ve fırça fonksiyonlarını kullanır. Ajan oturumu bir düzenleme grubunu tek undo girdisine toplar ve hazırlanan belgenin revizyonunu kontrol eder. Önizleme PNG ürettikten sonra değişiklikleri geri alır. [CLI ve MCP kullanımı](agent-editor.md)
-
-## Kurtarma
-
-Masaüstü, hareket bittikten sonra değişmiş belgeler için yaklaşık 20 saniyelik aralıkla bir GSP kopyası yazar. Kopyanın yazılması asıl belgeyi kaydedildi olarak işaretlemez. Kaydı bitirmek veya belgeyi bilinçli olarak kapatmak oturumun kendi kopyasını kaldırır. Yeniden başlatıldığında **Recover documents** geçerli anlık görüntüleri kaydedilmemiş bağımsız kopya olarak açar.
+The parent is `work/bgfx-2d-rhi` at `08ef6d1`. Do not merge back or push to the parent branch as part of this refactor.

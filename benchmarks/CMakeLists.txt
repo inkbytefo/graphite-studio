@@ -1,0 +1,5 @@
+    add_executable(graphite-benchmark EditorBenchmark.cpp)
+    target_link_libraries(graphite-benchmark PRIVATE graphite_render2d glfw)
+    if(WIN32)
+        target_link_libraries(graphite-benchmark PRIVATE psapi)
+    endif()

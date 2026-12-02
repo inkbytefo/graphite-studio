@@ -1,0 +1,3 @@
+add_library(graphite_settings STATIC src/GraphicsPreferences.cpp)
+target_include_directories(graphite_settings PUBLIC include)
+target_link_libraries(graphite_settings PUBLIC graphite_gfx PRIVATE graphite_document)

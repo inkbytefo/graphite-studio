@@ -21,3 +21,6 @@ Thumbs.db
 
 # Dear ImGui local cache
 imgui.ini
+
+# Local runtime logs
+/console.log

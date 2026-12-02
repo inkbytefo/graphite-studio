@@ -1,0 +1,5 @@
+add_library(graphite_platform STATIC src/FileDialogs.cpp)
+target_include_directories(graphite_platform PUBLIC include)
+if(WIN32)
+    target_link_libraries(graphite_platform PRIVATE comdlg32)
+endif()

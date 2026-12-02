@@ -23,7 +23,7 @@ Bu belge Graphite Studio'nun görsel sözleşmesidir. Referans, `feature/layer-o
 
 ## Tema rolleri
 
-Adlandırılmış renk rollerinin kaynağı [ThemeTokens.h](../include/gui/ThemeTokens.h): `gui::theme::Editor`, `Welcome` ve `Splash`. [Theme.cpp](../src/gui/Theme.cpp), editör rollerini `ApplyGraphiteTheme()` üzerinden ImGui stiline bağlar; [Theme.h](../include/gui/Theme.h) mevcut editör çağrıları için uyumluluk adlarını sunar. Aşağıdaki swatch'lar referans commit'teki sRGB değerleridir. Ondalıklı ImGui değerlerinin 8 bit karşılıkları en yakın değere yuvarlanmıştır.
+Adlandırılmış renk rollerinin kaynağı [ThemeTokens.h](../apps/editor/include/gui/ThemeTokens.h): `gui::theme::Editor`, `Welcome` ve `Splash`. [Theme.cpp](../apps/editor/src/design/Theme.cpp), editör rollerini `ApplyGraphiteTheme()` üzerinden ImGui stiline bağlar; [Theme.h](../apps/editor/include/gui/Theme.h) mevcut editör çağrıları için uyumluluk adlarını sunar. Aşağıdaki swatch'lar referans commit'teki sRGB değerleridir. Ondalıklı ImGui değerlerinin 8 bit karşılıkları en yakın değere yuvarlanmıştır.
 
 | Aile | Rol | Referans |
 | --- | --- | --- |

@@ -1,5 +1,5 @@
 #include "core/BrushEngine.h"
-#include "core/Compositor.h"
+#include "render2d/Compositor.h"
 #include "gfx/Device.h"
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
@@ -112,7 +112,7 @@ int Run(Scenario spec) {
               << '\n' << "layers=" << spec.layers << '\n' << "samples=" << spec.samples
               << '\n' << "renderer=" << renderer << '\n';
     auto doc = Fixture(spec);
-    core::Compositor compositor;
+    render2d::Compositor compositor;
     Check(compositor.Init(), "Could not initialize compositor.");
     const auto rendererName = renderer;
     const auto before = AvailableVideoKiB(rendererName);
@@ -138,7 +138,7 @@ int Run(Scenario spec) {
             Check(bool(compositor.Render(doc->layers)), "Brush composition failed.");
             gfx::Frame();
         }));
-        core::CompositePreview reference;
+        render2d::CompositePreview reference;
         previews.push_back(Measure([&] {
             reference = compositor.ReadPreview(doc->layers, 256);
             Check(reference.width == 256 && reference.height > 0 && !reference.pixels.empty(), "Preview readback failed.");
@@ -148,7 +148,7 @@ int Run(Scenario spec) {
             Check(compositor.BeginAsyncPreview(doc->layers, 256), "Could not start asynchronous preview.");
         }));
         const auto deadline = beforeRead + std::chrono::seconds(5);
-        std::optional<core::CompositePreview> ready;
+        std::optional<render2d::CompositePreview> ready;
         do {
             ready = compositor.PollAsyncPreview();
             if (!ready && compositor.AsyncPreviewPending()) std::this_thread::sleep_for(std::chrono::milliseconds(1));

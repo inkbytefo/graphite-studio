@@ -1,0 +1,31 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "document-only",
+      "displayName": "Offline document library and tests",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/document-only",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TESTING": "ON",
+        "GRAPHITE_BUILD_DESKTOP": "OFF",
+        "GRAPHITE_BUILD_AGENT": "OFF",
+        "GRAPHITE_BUILD_BENCHMARKS": "OFF",
+        "FETCHCONTENT_FULLY_DISCONNECTED": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "document-only", "configurePreset": "document-only" }
+  ],
+  "testPresets": [
+    {
+      "name": "document-only",
+      "configurePreset": "document-only",
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error" }
+    }
+  ]
+}

@@ -16,6 +16,8 @@ REQUIRED = {
     "agent-contract",
     "agent-output-jobs",
     "agent-output-jobs-bgfx",
+    "document-only",
+    "architecture-boundaries",
 }
 
 
