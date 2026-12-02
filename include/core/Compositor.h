@@ -1,6 +1,7 @@
 #pragma once
 #include "core/Document.h"
 #include <optional>
+#include <unordered_map>
 
 namespace core {
 
@@ -30,7 +31,9 @@ class Compositor {
 public:
     // RGBA8 compositor scratch, excluding source rasters/history/driver bookkeeping.
     static constexpr std::size_t DefaultScratchLimit = 512ULL * 1024 * 1024;
-    explicit Compositor(std::size_t scratchLimit = DefaultScratchLimit) : m_ScratchLimit(scratchLimit) {}
+    static constexpr int DefaultTileEdge = 512;
+    explicit Compositor(std::size_t scratchLimit = DefaultScratchLimit, int tileEdge = DefaultTileEdge)
+        : m_ScratchLimit(scratchLimit), m_TileEdge(tileEdge > 0 ? tileEdge : DefaultTileEdge) {}
     ~Compositor();
     bool Init();
     std::size_t ScratchBytes() const;
@@ -59,24 +62,35 @@ private:
         GLFramebuffer framebuffers[2];
         int width = 0, height = 0, front = 0;
     };
+    struct StitchedOutput {
+        GLTexture texture;
+        GLFramebuffer framebuffer;
+        int width = 0, height = 0;
+    };
     struct PreviewSurface { GLuint texture; Rect bounds; };
+    using ChildLists = std::unordered_map<std::uint64_t, std::vector<int>>;
     std::optional<PreviewSurface> PreparePreview(const LayerStack& stack, int maxSide, PreviewFilter filter);
     void ReleasePreview();
     void ReleasePreviewTransfer();
     bool CanAllocateScratch(std::size_t bytes) const;
-    bool BeginSurface(Surface& surface, int width, int height);
-    void Draw(Surface& surface, const LayerProperties& props, GLuint content, GLuint mask, bool preserveAlpha);
-    bool DrawLayer(const LayerStack& stack, const Layer& layer, int depth, bool preserveAlpha,
-                   const LayerTransformPreview* preview, bool isolateBase = false);
-    bool DrawChildren(const LayerStack& stack, std::uint64_t parent, int depth, int first, int last,
-                      const LayerTransformPreview* preview);
+    bool BeginSurface(int depth);
+    bool PrepareStitchedOutput(int width, int height);
+    void Draw(Surface& surface, const LayerProperties& props, GLuint content, GLuint mask,
+              bool preserveAlpha, bool tiledContent);
+    bool DrawLayer(const LayerStack& stack, const ChildLists& children, const Layer& layer,
+                   int depth, bool preserveAlpha, const LayerTransformPreview* preview, bool isolateBase = false);
+    bool DrawChildren(const LayerStack& stack, const ChildLists& children, std::uint64_t parent,
+                      int depth, int first, int last, const LayerTransformPreview* preview);
     GLuint Compose(const LayerStack& stack, int first, int last, const LayerTransformPreview* preview = nullptr,
                    std::uint64_t parent = 0, const Layer* isolated = nullptr);
     Bytes ReadTexture(GLuint texture, const LayerStack& stack);
 
     std::size_t m_ScratchLimit;
+    int m_TileEdge;
+    int m_TileWidth = 0, m_TileHeight = 0, m_UsedSurfaces = 0;
     std::string_view m_Error;
     std::array<Surface, LayerStack::MaxGroupDepth * 2 + 3> m_Surfaces;
+    StitchedOutput m_Stitched;
     GLVertexArray m_Vao;
     GLTexture m_PreviewTarget;
     GLFramebuffer m_PreviewFramebuffer;

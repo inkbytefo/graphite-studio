@@ -12,11 +12,13 @@
 #endif
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 namespace {
 using namespace core;
@@ -1047,6 +1049,125 @@ void TestLiveAgent() {
 }
 #endif
 
+void TestTiledCompositor() {
+    constexpr int width = 67, height = 45, edge = 16;
+    auto doc = Document::Create("Tile parity", width, height, {27, 36, 62, 182});
+    auto& stack = doc->layers;
+    const auto independent = [&](int seed, bool mask = false) {
+        Bytes pixels(width * height * (mask ? 1 : 4));
+        for (int y = 0; y < height; ++y)
+            for (int x = 0; x < width; ++x) {
+                auto* p = pixels.data() + (y * width + x) * (mask ? 1 : 4);
+                p[0] = (x * 17 + y * 29 + seed * 19) % 256;
+                if (!mask) {
+                    p[1] = (x * 5 + y * 7 + seed * 11) % 256;
+                    p[2] = (x * 13 + y * 3 + seed * 23) % 256;
+                    p[3] = (x * 11 + y * 17 + seed * 31) % 256;
+                }
+            }
+        return pixels;
+    };
+    LayerProperties rootGroup{"Outer"};
+    rootGroup.kind = LayerKind::Group;
+    rootGroup.blend = BlendMode::Multiply;
+    rootGroup.opacity = .7f;
+    const auto outer = stack.Insert(stack.Count(), rootGroup, {}, independent(1, true))->id;
+    LayerProperties innerGroup{"Inner"};
+    innerGroup.kind = LayerKind::Group;
+    innerGroup.parent = outer;
+    innerGroup.opacity = .65f;
+    const auto inner = stack.Insert(stack.Count(), innerGroup, {}, independent(2, true))->id;
+    LayerProperties base{"Affine base"};
+    base.parent = inner;
+    base.x = -7;
+    base.y = 9;
+    base.affine = {-1.25f, .75f, 33.0f, 44.0f, 22.0f};
+    const auto baseId = stack.Insert(stack.Count(), base, independent(3), independent(4, true))->id;
+    LayerProperties clipped{"Clipped paint"};
+    clipped.parent = inner;
+    clipped.clipped = true;
+    clipped.blend = BlendMode::Screen;
+    clipped.x = 7;
+    stack.Insert(stack.Count(), clipped, independent(5));
+    LayerProperties tone{"Clipped tone outside inner group"};
+    tone.parent = outer;
+    tone.clipped = true;
+    tone.kind = LayerKind::BrightnessContrast;
+    tone.brightness = .1f;
+    stack.Insert(stack.Count(), tone, {}, independent(6, true));
+    commands::Commit(*doc, "Tile fixture");
+
+    Compositor reference(Compositor::DefaultScratchLimit, Document::MaxDimension);
+    Compositor tiled(Compositor::DefaultScratchLimit, edge);
+    Check(reference.Init() && tiled.Init(), "Initialize one-tile reference and tiled compositor");
+    const auto expected = reference.ReadPixels(stack);
+    Check(!expected.empty() && tiled.ReadPixels(stack) == expected, "Nested masks/clipping/offset/affine parity across edge tiles");
+
+    constexpr auto fullBytes = std::size_t(width) * height * 4;
+    constexpr auto maxTiled = fullBytes + std::size_t(edge) * edge * 8 * (LayerStack::MaxGroupDepth * 2 + 3);
+    Check(tiled.ScratchBytes() <= maxTiled && tiled.ScratchBytes() < reference.ScratchBytes(),
+        "Large path bounds depth buffers to the tile while retaining one full output");
+
+    const LayerTransformPreview draft{baseId, 23, -11, {.8f, -1.21f, -33.0f, 30.0f, 16.0f}};
+    const auto readDraft = [&](Compositor& compositor) {
+        const auto texture = compositor.Render(stack, &draft);
+        Check(texture != 0, "Render non-destructive tiled affine preview");
+        Bytes pixels(fullBytes);
+        glGetTextureImage(texture, 0, GL_RGBA, GL_UNSIGNED_BYTE, static_cast<GLsizei>(pixels.size()), pixels.data());
+        return pixels;
+    };
+    const auto expectedDraft = readDraft(reference);
+    Check(expectedDraft != expected && readDraft(tiled) == expectedDraft, "Pending affine preview remains seam-free");
+    Check(commands::SetCanvasCrop(*doc, {13, 7, 43, 35}), "Fixture crop spans irregular tile edges");
+    const auto cropped = reference.ReadPreview(stack, 100);
+    const auto tilesCrop = tiled.ReadPreview(stack, 100);
+    Check(cropped.width == 43 && cropped.height == 35 && tilesCrop.pixels == cropped.pixels,
+        "Cropped tile assembly preserves source offsets and row order");
+    const auto referenceSmall = reference.ReadPreview(stack, 23, PreviewFilter::Linear);
+    const auto tiledSmall = tiled.ReadPreview(stack, 23, PreviewFilter::Linear);
+    Check(tiledSmall.width == referenceSmall.width && tiledSmall.height == referenceSmall.height &&
+        tiledSmall.pixels == referenceSmall.pixels, "Linear downscale is byte-identical from stitched output");
+    Check(tiled.BeginAsyncPreview(stack, 100), "Queue cropped stitched readback");
+    glFinish();
+    const auto pbo = tiled.PollAsyncPreview();
+    Check(pbo && pbo->pixels == cropped.pixels, "Stitched output supports asynchronous readback");
+
+    stack.Select(stack.At(stack.Children(inner).back())->id);
+    Check(reference.Merge(*doc, false), "Reference isolated sibling merge");
+    const auto referenceMerge = reference.ReadPixels(stack);
+    Check(doc->history.Undo(stack) && tiled.Merge(*doc, false) && tiled.ReadPixels(stack) == referenceMerge,
+        "Isolated sibling merge reads exact pixels from stitched tiles");
+    Check(doc->history.Undo(stack) && reference.RasterizeGroup(*doc, outer), "Reference isolated group raster");
+    const auto referenceRaster = reference.ReadPixels(stack);
+    Check(doc->history.Undo(stack) && tiled.RasterizeGroup(*doc, outer) && tiled.ReadPixels(stack) == referenceRaster,
+        "Group rasterization reads exact pixels and keeps exterior blend");
+}
+
+void TestProductionTileBudget() {
+    constexpr int width = 1025, height = 769;
+    constexpr std::size_t budget = 11U * 1024 * 1024;
+    constexpr std::array<unsigned char, 4> pixel{37, 129, 57, 168};
+    auto doc = Document::Create("Production tile bounds", width, height, pixel);
+    Check(commands::GroupSelection(*doc) && commands::GroupSelection(*doc),
+        "Two nested groups create three simultaneous compositing depths");
+    Compositor boundedTiles(budget);
+    Compositor boundedReference(budget, Document::MaxDimension);
+    Check(boundedTiles.Init() && boundedReference.Init(), "Initialize production and reference memory fixtures");
+    Check(boundedTiles.Sample(doc->layers, 512, 512) == pixel &&
+        boundedTiles.Sample(doc->layers, width - 1, height - 1) == pixel,
+        "Production default assembles both interior and last one-column tiles under budget");
+    Check(!boundedReference.Render(doc->layers) && !boundedReference.Error().empty(),
+        "Reference whole-surface composer rejects the same deep document under the same budget");
+    constexpr std::size_t stitched = std::size_t(width) * height * 4;
+    constexpr std::size_t tilePair = std::size_t(Compositor::DefaultTileEdge) * Compositor::DefaultTileEdge * 8;
+    Check(boundedTiles.ScratchBytes() == stitched + 3 * tilePair && boundedTiles.ScratchBytes() <= budget,
+        "Production scratch equals one full texture and the active three tile pairs");
+
+    auto flat = Document::Create("Same-size flatter document", width, height, pixel);
+    Check(boundedTiles.Render(flat->layers) && boundedTiles.ScratchBytes() == stitched + tilePair,
+        "Unused same-size depth buffers are released on successful recomposition");
+}
+
 void TestCompositorScratchBudget() {
     const std::array<unsigned char, 4> color{22, 99, 180, 255};
     auto grouped = Document::Create("Budget group", 16, 16, color);
@@ -1092,7 +1213,27 @@ void TestAsyncCompositePreview() {
         << std::chrono::duration_cast<std::chrono::microseconds>(finished - start).count() << " us\n";
 }
 
-int GpuTests() {
+void MeasureCompositeTiles() {
+    constexpr std::array<unsigned char, 4> color{28, 106, 193, 255};
+    constexpr std::array sizes{std::pair{3840, 2160}, std::pair{7680, 4320}};
+    std::cout << "Renderer: " << reinterpret_cast<const char*>(glGetString(GL_RENDERER)) << '\n';
+    for (const auto [width, height] : sizes) {
+        auto doc = Document::Create("Tile scaling probe", width, height, color);
+        Check(doc && commands::GroupSelection(*doc) && commands::GroupSelection(*doc), "Create UHD tile fixture");
+        Compositor tiled;
+        Check(tiled.Init(), "Create UHD tile compositor");
+        const auto start = std::chrono::steady_clock::now();
+        Check(tiled.Render(doc->layers), "Render UHD fixture");
+        glFinish();
+        const auto done = std::chrono::steady_clock::now();
+        Check(tiled.Sample(doc->layers, width - 1, height - 1) == color, "UHD last pixel");
+        std::cout << width << 'x' << height << " scratch_bytes=" << tiled.ScratchBytes()
+            << " first_render_including_source_upload_ms="
+            << std::chrono::duration_cast<std::chrono::milliseconds>(done - start).count() << '\n';
+    }
+}
+
+int GpuTests(bool measureTiles = false) {
     if (!glfwInit()) {
         glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_NULL);
         if (!glfwInit()) return 77;
@@ -1117,10 +1258,16 @@ int GpuTests() {
         ~GLFWCleanup() { glfwDestroyWindow(window); glfwTerminate(); }
     } cleanup{window};
     Check(gladLoadGL(glfwGetProcAddress) != 0, "Load OpenGL");
+    if (measureTiles) {
+        MeasureCompositeTiles();
+        return 0;
+    }
     TestCompositor();
     TestGroupMergeGpu();
     TestGroupMergeGuardsGpu();
     TestCompositorScratchBudget();
+    TestTiledCompositor();
+    TestProductionTileBudget();
     TestAsyncCompositePreview();
     TestCropGpu();
     TestAffineGpu();
@@ -1138,6 +1285,7 @@ int GpuTests() {
 int main(int argc, char** argv) {
     try {
         if (argc > 1 && std::string_view(argv[1]) == "--gpu") return GpuTests();
+        if (argc > 1 && std::string_view(argv[1]) == "--tile-metrics") return GpuTests(true);
         TestCanvasCrop();
         TestSelectionComposition();
         TestSnapshotTransfer();

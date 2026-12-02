@@ -34,6 +34,9 @@ layout(location=27) uniform vec2 curves[64];
 layout(location=91) uniform vec2 hueSaturation;
 layout(location=25) uniform bool preserveAlpha;
 layout(location=26) uniform vec3 inverseY;
+layout(location=92) uniform ivec2 tileOrigin;
+layout(location=93) uniform ivec2 canvasSize;
+layout(location=94) uniform bool tiledContent;
 out vec4 result;
 
 vec3 blend(vec3 dst, vec3 src) {
@@ -99,9 +102,9 @@ vec3 adjust(vec3 color) {
 void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     vec4 dst = texelFetch(below, p, 0);
-    vec3 point = vec3(gl_FragCoord.xy, 1.0);
+    vec3 point = vec3(gl_FragCoord.xy + vec2(tileOrigin), 1.0);
     ivec2 local = ivec2(floor(vec2(dot(inverseX, point), dot(inverseY, point))));
-    if (any(lessThan(local, ivec2(0))) || any(greaterThanEqual(local, textureSize(below, 0)))) {
+    if (any(lessThan(local, ivec2(0))) || any(greaterThanEqual(local, canvasSize))) {
         result = dst;
         return;
     }
@@ -110,7 +113,9 @@ void main() {
         result = dst.a > 0.0 ? vec4(mix(dst.rgb, adjust(dst.rgb), amount), dst.a) : dst;
         return;
     }
-    vec4 src = texelFetch(content, local, 0);
+    // Only isolated group/clipping content is tile-local. Layer masks and
+    // transformed raster texels always use the full source coordinate space.
+    vec4 src = texelFetch(content, tiledContent ? p : local, 0);
     float alpha = src.a * amount;
     if (preserveAlpha) {
         result = dst.a > 0.0 ? vec4(mix(dst.rgb, blend(dst.rgb, src.rgb), alpha), dst.a) : dst;
@@ -206,7 +211,8 @@ bool Compositor::Init() {
 }
 
 std::size_t Compositor::ScratchBytes() const {
-    std::size_t bytes = std::size_t(m_PreviewWidth) * m_PreviewHeight * 4 +
+    std::size_t bytes = std::size_t(m_Stitched.width) * m_Stitched.height * 4 +
+        std::size_t(m_PreviewWidth) * m_PreviewHeight * 4 +
         std::size_t(m_TransferBounds.w) * m_TransferBounds.h * 4;
     for (const auto& target : m_Surfaces)
         bytes += std::size_t(target.width) * target.height * 8;
@@ -224,7 +230,10 @@ void Compositor::ReleasePreview() {
     m_PreviewWidth = m_PreviewHeight = 0;
 }
 
-bool Compositor::BeginSurface(Surface& surface, int width, int height) {
+bool Compositor::BeginSurface(int depth) {
+    auto& surface = m_Surfaces[depth];
+    const int width = m_TileWidth, height = m_TileHeight;
+    m_UsedSurfaces = std::max(m_UsedSurfaces, depth + 1);
     if (surface.width != width || surface.height != height) {
         surface = {};
         const std::size_t bytes = std::size_t(width) * height * 8;
@@ -259,7 +268,8 @@ bool Compositor::BeginSurface(Surface& surface, int width, int height) {
     return true;
 }
 
-void Compositor::Draw(Surface& surface, const LayerProperties& props, GLuint content, GLuint mask, bool preserveAlpha) {
+void Compositor::Draw(Surface& surface, const LayerProperties& props, GLuint content, GLuint mask,
+                      bool preserveAlpha, bool tiledContent) {
     const int back = 1 - surface.front;
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, surface.framebuffers[back].GetId());
     glBindTextureUnit(0, surface.targets[surface.front].GetId());
@@ -291,17 +301,18 @@ void Compositor::Draw(Surface& surface, const LayerProperties& props, GLuint con
     }
     if (kind == LayerKind::HueSaturation) glUniform2f(91, props.hue, props.saturation);
     glUniform1i(25, preserveAlpha);
+    glUniform1i(94, tiledContent);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     surface.front = back;
 }
 
-bool Compositor::DrawLayer(const LayerStack& stack, const Layer& layer, int depth, bool preserveAlpha,
-                           const LayerTransformPreview* preview, bool isolateBase) {
+bool Compositor::DrawLayer(const LayerStack& stack, const ChildLists& children, const Layer& layer,
+                           int depth, bool preserveAlpha, const LayerTransformPreview* preview, bool isolateBase) {
     if (!layer.props.visible || layer.props.opacity <= 0 || (layer.image && !layer.image->HasCoverage()) ||
         (layer.mask && !layer.mask->HasCoverage())) return true;
     GLuint content = layer.image ? layer.image->Texture() : 0;
     if (layer.props.kind == LayerKind::Group) {
-        if (!DrawChildren(stack, layer.id, depth + 1, 0, stack.Count(), preview)) return false;
+        if (!DrawChildren(stack, children, layer.id, depth + 1, 0, stack.Count(), preview)) return false;
         const auto& group = m_Surfaces[depth + 1];
         content = group.targets[group.front].GetId();
     }
@@ -312,36 +323,69 @@ bool Compositor::DrawLayer(const LayerStack& stack, const Layer& layer, int dept
         props.affine = preview->affine;
     }
     if (isolateBase) props.blend = BlendMode::Normal;
-    Draw(m_Surfaces[depth], props, content, layer.mask ? layer.mask->Texture() : 0, preserveAlpha);
+    Draw(m_Surfaces[depth], props, content, layer.mask ? layer.mask->Texture() : 0,
+        preserveAlpha, layer.props.kind == LayerKind::Group);
     return true;
 }
 
-bool Compositor::DrawChildren(const LayerStack& stack, std::uint64_t parent, int depth, int first, int last,
-                              const LayerTransformPreview* preview) {
+bool Compositor::DrawChildren(const LayerStack& stack, const ChildLists& groups, std::uint64_t parent,
+                              int depth, int first, int last, const LayerTransformPreview* preview) {
     if (depth >= static_cast<int>(m_Surfaces.size())) return false;
     auto& surface = m_Surfaces[depth];
-    if (!BeginSurface(surface, stack.Width(), stack.Height())) return false;
-    const auto children = stack.Children(parent);
+    if (!BeginSurface(depth)) return false;
+    const auto siblings = groups.find(parent);
+    if (siblings == groups.end()) return true;
+    const auto& children = siblings->second;
     for (std::size_t i = 0; i < children.size();) {
         const int index = children[i++];
         const auto& layer = *stack.At(index);
         if (index < first || index >= last || layer.props.clipped) continue;
         const bool canClip = layer.props.kind == LayerKind::Raster || layer.props.kind == LayerKind::Group;
         if (!canClip || i == children.size() || children[i] >= last || !stack.At(children[i])->props.clipped) {
-            if (!DrawLayer(stack, layer, depth, false, preview)) return false;
+            if (!DrawLayer(stack, groups, layer, depth, false, preview)) return false;
             continue;
         }
         if (depth + 1 >= static_cast<int>(m_Surfaces.size())) return false;
         auto& clipping = m_Surfaces[depth + 1];
-        if (!BeginSurface(clipping, stack.Width(), stack.Height()) || !DrawLayer(stack, layer, depth + 1, false, preview, true))
+        if (!BeginSurface(depth + 1) || !DrawLayer(stack, groups, layer, depth + 1, false, preview, true))
             return false;
         while (i < children.size() && children[i] < last && stack.At(children[i])->props.clipped) {
-            if (!DrawLayer(stack, *stack.At(children[i++]), depth + 1, true, preview)) return false;
+            if (!DrawLayer(stack, groups, *stack.At(children[i++]), depth + 1, true, preview)) return false;
         }
         LayerProperties composite;
         composite.blend = layer.props.blend;
-        Draw(surface, composite, clipping.targets[clipping.front].GetId(), 0, false);
+        Draw(surface, composite, clipping.targets[clipping.front].GetId(), 0, false, true);
     }
+    return true;
+}
+
+bool Compositor::PrepareStitchedOutput(int width, int height) {
+    if (m_Stitched.width == width && m_Stitched.height == height) return true;
+    m_Stitched = {};
+    const auto bytes = std::size_t(width) * height * 4;
+    if (!CanAllocateScratch(bytes)) {
+        ReleasePreview();
+        for (auto& surface : m_Surfaces) surface = {};
+    }
+    if (!CanAllocateScratch(bytes)) {
+        m_Error = "GPU scratch memory limit reached while preparing the output texture.";
+        return false;
+    }
+    m_Stitched.texture.Create(GL_TEXTURE_2D);
+    m_Stitched.texture.AllocateStorage2D(1, GL_RGBA8, width, height);
+    m_Stitched.texture.SetParameteri(GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    m_Stitched.texture.SetParameteri(GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    m_Stitched.texture.SetParameteri(GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    m_Stitched.texture.SetParameteri(GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    m_Stitched.framebuffer.Create();
+    m_Stitched.framebuffer.AttachTexture(GL_COLOR_ATTACHMENT0, m_Stitched.texture, 0);
+    if (!m_Stitched.framebuffer.CheckStatus(GL_FRAMEBUFFER)) {
+        m_Stitched = {};
+        m_Error = "OpenGL could not allocate the compositor output texture.";
+        return false;
+    }
+    m_Stitched.width = width;
+    m_Stitched.height = height;
     return true;
 }
 
@@ -352,23 +396,47 @@ GLuint Compositor::Compose(const LayerStack& stack, int first, int last, const L
         m_Error = "The OpenGL compositor is not available.";
         return 0;
     }
-    if (m_Surfaces[0].width != stack.Width() || m_Surfaces[0].height != stack.Height()) {
+    const int width = stack.Width(), height = stack.Height();
+    const int tileWidth = std::min(width, m_TileEdge), tileHeight = std::min(height, m_TileEdge);
+    const bool stitch = width != tileWidth || height != tileHeight;
+    if (m_TileWidth != tileWidth || m_TileHeight != tileHeight) {
         for (auto& surface : m_Surfaces) surface = {};
         ReleasePreview();
+        m_TileWidth = tileWidth;
+        m_TileHeight = tileHeight;
     }
+    if (!stitch) m_Stitched = {};
+    else if (!PrepareStitchedOutput(width, height)) return 0;
+
+    // Reuse the same stable sibling order across tiles instead of rescanning
+    // the flat layer stack for each group on every tile.
+    ChildLists children;
+    for (int i = 0; i < stack.Count(); ++i) children[stack.At(i)->props.parent].push_back(i);
     DrawState state;
-    glViewport(0, 0, stack.Width(), stack.Height());
     glUseProgram(m_Program);
     m_Vao.Bind();
-    const bool drawn = isolated
-        ? BeginSurface(m_Surfaces[0], stack.Width(), stack.Height()) && DrawLayer(stack, *isolated, 0, false, preview, true)
-        : DrawChildren(stack, parent, 0, first, last, preview);
-    if (!drawn) {
-        if (m_Error.empty()) m_Error = "The layer tree exceeds the compositor surface limit.";
-        return 0;
+    glUniform2i(93, width, height);
+    m_UsedSurfaces = 0;
+    auto& root = m_Surfaces[0];
+    for (int y = 0; y < height; y += tileHeight) {
+        for (int x = 0; x < width; x += tileWidth) {
+            const int spanX = std::min(tileWidth, width - x), spanY = std::min(tileHeight, height - y);
+            glUniform2i(92, x, y);
+            glViewport(0, 0, spanX, spanY);
+            const bool drawn = isolated
+                ? BeginSurface(0) && DrawLayer(stack, children, *isolated, 0, false, preview, true)
+                : DrawChildren(stack, children, parent, 0, first, last, preview);
+            if (!drawn) {
+                if (m_Error.empty()) m_Error = "The layer tree exceeds the compositor surface limit.";
+                return 0;
+            }
+            if (stitch)
+                glCopyImageSubData(root.targets[root.front].GetId(), GL_TEXTURE_2D, 0, 0, 0, 0,
+                    m_Stitched.texture.GetId(), GL_TEXTURE_2D, 0, x, y, 0, spanX, spanY, 1);
+        }
     }
-    const auto& root = m_Surfaces[0];
-    return root.targets[root.front].GetId();
+    for (auto i = m_UsedSurfaces; i < static_cast<int>(m_Surfaces.size()); ++i) m_Surfaces[i] = {};
+    return stitch ? m_Stitched.texture.GetId() : root.targets[root.front].GetId();
 }
 
 GLuint Compositor::Render(const LayerStack& stack, const LayerTransformPreview* preview) {
@@ -468,12 +536,13 @@ std::optional<Compositor::PreviewSurface> Compositor::PreparePreview(const Layer
         m_PreviewHeight = smallHeight;
     }
     const auto& root = m_Surfaces[0];
-    const int framebuffer = source == root.targets[0].GetId() ? 0 : 1;
+    const auto framebuffer = m_Stitched.texture.GetId() == source ? m_Stitched.framebuffer.GetId()
+        : root.framebuffers[source == root.targets[0].GetId() ? 0 : 1].GetId();
     const auto scissor = glIsEnabled(GL_SCISSOR_TEST);
     const auto srgb = glIsEnabled(GL_FRAMEBUFFER_SRGB);
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_FRAMEBUFFER_SRGB);
-    glBlitNamedFramebuffer(root.framebuffers[framebuffer].GetId(), m_PreviewFramebuffer.GetId(),
+    glBlitNamedFramebuffer(framebuffer, m_PreviewFramebuffer.GetId(),
         left, top, left + width, top + height,
         0, 0, smallWidth, smallHeight, GL_COLOR_BUFFER_BIT, filter == PreviewFilter::Linear ? GL_LINEAR : GL_NEAREST);
     if (scissor) glEnable(GL_SCISSOR_TEST);
