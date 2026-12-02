@@ -1,0 +1,33 @@
+"""Fail the Linux CI gate if any CTest required results are absent or skipped."""
+import sys
+import xml.etree.ElementTree as ET
+
+REQUIRED = {
+    "editor-accessibility-settings",
+    "editor-core",
+    "editor-opengl",
+    "project-integrity",
+    "agent-protocol",
+    "agent-contract",
+}
+
+
+def validate(path):
+    cases = list(ET.parse(path).iter("testcase"))
+    names = [case.get("name", "<unnamed>") for case in cases]
+    missing = REQUIRED.difference(names)
+    nonpassing = {
+        name for name, case in zip(names, cases)
+        if any(case.find(tag) is not None for tag in ("skipped", "failure", "error"))
+        or case.get("status", "run") != "run"
+    }
+    if missing or nonpassing or len(set(names)) != len(names):
+        raise SystemExit(f"CTest gate failed: missing={sorted(missing)}, "
+                         f"nonpassing={sorted(nonpassing)}, duplicate_names={len(set(names)) != len(names)}")
+    print(f"Required Linux CTest gate: {len(cases)} passed; none missing or skipped.")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        raise SystemExit(f"Usage: {sys.argv[0]} CTEST-JUNIT")
+    validate(sys.argv[1])

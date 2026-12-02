@@ -84,3 +84,15 @@ Seçim araç şeridinde **Marquee → Rectangle / Ellipse** ve **Lasso → Freeh
 ## Klavye ve erişilebilirlik
 
 **Workspace → Accessibility…** (`Ctrl+Shift+F6`) arayüzü büyütür, görünür klavye odağını ayarlar ve komut/araç kısayollarını değiştirir. `Ctrl+F6` editör panelleri arasında dolaşır. Kısayol ve ekran okuyucu doğrulama sınırları [masaüstü erişilebilirlik belgesinde](desktop-accessibility.md) kayıtlıdır.
+
+### Linux CI ile aynı doğrulama
+
+GitHub'daki **Linux · Release · Mesa OpenGL 4.5** işinin derleme ve test kapıları yerelde de aynıdır. Yukarıdaki derleme bağımlılıklarına `ninja-build`, `libgl1-mesa-dri`, `mesa-utils`, `xvfb` ve `xauth` ekleyin. CTest JUnit raporu için CI çalıştırıcısında CMake 3.21 veya üstü gerekir (uygulamanın CMake 3.20 derleme desteği değişmez).
+
+```sh
+python -m pip install --requirement ci/requirements.txt
+bash ci/linux.sh build
+bash ci/linux.sh test
+```
+
+Test komutu bir ekran yoksa Xvfb açar; mevcut bir X11 ekranı varsa onu kullanır. Mesa llvmpipe kullanılır. Çekirdek, belge bütünlüğü, OpenGL, erişilebilirlik ayarları ve iki ajan protokol testi açıkça beklenir. Eksik veya atlanan test başarı sayılmaz.

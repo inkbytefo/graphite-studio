@@ -17,9 +17,6 @@ jobs:
     name: Linux · Release · Mesa OpenGL 4.5
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    env:
-      LIBGL_ALWAYS_SOFTWARE: '1'
-      GALLIUM_DRIVER: llvmpipe
     steps:
       - name: Check out source
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -35,18 +32,9 @@ jobs:
           sudo apt-get install -y ninja-build libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dri mesa-utils xvfb xauth
           python -m pip install --requirement ci/requirements.txt
       - name: Configure and build
-        run: |
-          python_path="$(command -v python)"
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGLFW_BUILD_WAYLAND=OFF \
-            -DBUILD_TESTING=ON -DGRAPHITE_BUILD_AGENT=ON -DGRAPHITE_REQUIRE_OPENGL_TESTS=ON \
-            "-DPython_EXECUTABLE=$python_path" "-DPython3_EXECUTABLE=$python_path"
-          cmake --build build --parallel 2
+        run: bash ci/linux.sh build
       - name: Run required core, integrity, OpenGL and protocol tests
-        run: |
-          xvfb-run -a -s '-screen 0 1280x800x24 +extension GLX' bash -ec '
-            glxinfo -B
-            ctest --test-dir build --output-on-failure --no-tests=error
-          '
+        run: bash ci/linux.sh test
 
   windows:
     name: Windows · Release · MSVC x64
