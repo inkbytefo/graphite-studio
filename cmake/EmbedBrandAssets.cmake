@@ -1,0 +1,12 @@
+function(append_asset name file)
+    file(READ "${ASSETS}/${file}" bytes HEX)
+    string(REGEX REPLACE "((..)(..)(..)(..)(..)(..)(..)(..))" "\\1\n" bytes "${bytes}")
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," bytes "${bytes}")
+    file(APPEND "${OUTPUT}" "inline constexpr unsigned char ${name}[] = {\n${bytes}\n};\n")
+endfunction()
+
+file(WRITE "${OUTPUT}" "#pragma once\nnamespace gui::brand_data {\n")
+append_asset(IconAtlas icons-atlas.png)
+append_asset(AppMark graphite_logo.png)
+append_asset(Wordmark logo2.png)
+file(APPEND "${OUTPUT}" "}\n")

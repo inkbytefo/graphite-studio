@@ -66,17 +66,28 @@ if(WIN32)
     target_link_libraries(graphite_core PRIVATE comdlg32)
 endif()
 
+set(brand_header "${CMAKE_CURRENT_BINARY_DIR}/GraphiteBrandData.h")
+add_custom_command(
+    OUTPUT "${brand_header}"
+    COMMAND "${CMAKE_COMMAND}" "-DASSETS=${CMAKE_CURRENT_SOURCE_DIR}/resources"
+        "-DOUTPUT=${brand_header}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBrandAssets.cmake"
+    DEPENDS resources/icons-atlas.png resources/graphite_logo.png resources/logo2.png cmake/EmbedBrandAssets.cmake
+    VERBATIM)
+
 add_executable(GraphiteStudio
+    "${brand_header}"
     src/main.cpp
     src/core/Application.cpp
     src/gui/CanvasView.cpp
     src/gui/Theme.cpp
+    src/gui/BrandAssets.cpp
     src/gui/Workspace.cpp
     src/gui/Toolbar.cpp
     src/gui/EditorPanels.cpp
     src/gui/ToneControls.cpp
     src/gui/EditorDialogs.cpp
     src/gui/Recovery.cpp)
+target_include_directories(GraphiteStudio PRIVATE resources "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(GraphiteStudio PRIVATE graphite_core graphite_imgui)
 if(MINGW)
     target_link_options(GraphiteStudio PRIVATE -municode)

@@ -3,6 +3,8 @@
 #include "core/DocumentCommands.h"
 #include "platform/FileDialogs.h"
 #include "imgui_internal.h"
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
 #include <algorithm>
 #include <cstdio>
 #include <exception>
@@ -380,12 +382,10 @@ void Workspace::RenderShortcuts() {
         if (ImGui::IsKeyChordPressed(tool.key)) m_Tool = tool.tool;
 }
 
-void Workspace::RenderMenu() {
+void Workspace::RenderMenu(GLFWwindow* window) {
     if (!ImGui::BeginMenuBar()) return;
-    ImGui::PushStyleColor(ImGuiCol_Text, Gold);
-    ImGui::TextUnformatted("GRAPHITE STUDIO");
-    ImGui::PopStyleColor();
-    ImGui::Dummy({12, 0});
+    m_Brand.DrawWordmark();
+    ImGui::Dummy({9, 0});
     for (int index = 0; index <= static_cast<int>(Group::Workspace); ++index) {
         if (!ImGui::BeginMenu(GroupName(static_cast<Group>(index)))) continue;
         for (const auto& command : Commands) {
@@ -400,6 +400,27 @@ void Workspace::RenderMenu() {
             ImGui::MenuItem("Properties", nullptr, &m_Docks.properties);
             ImGui::MenuItem("History", nullptr, &m_Docks.history);
             ImGui::MenuItem("Color", nullptr, &m_Docks.color);
+            ImGui::Separator();
+            ImGui::MenuItem("Icon library", nullptr, &m_ShowIconLibrary);
+            if (ImGui::BeginMenu("Window")) {
+                const auto control = [&](Icon icon, const char* label) {
+                    const bool activated = ImGui::MenuItem(label);
+                    if (ImGui::IsItemVisible()) {
+                        const auto first = ImGui::GetItemRectMin(), last = ImGui::GetItemRectMax();
+                        m_Brand.DrawIcon(icon, {first.x + 12, (first.y + last.y) * .5f}, 19, ImGui::GetColorU32(Gold));
+                    }
+                    return activated;
+                };
+                if (control(Icon::WindowMinimize, "     Minimize")) glfwIconifyWindow(window);
+                const bool maximized = glfwGetWindowAttrib(window, GLFW_MAXIMIZED);
+                if (maximized) {
+                    if (control(Icon::WindowRestore, "     Restore")) glfwRestoreWindow(window);
+                } else if (control(Icon::WindowMaximize, "     Maximize")) {
+                    glfwMaximizeWindow(window);
+                }
+                if (control(Icon::WindowClose, "     Close")) RequestQuit();
+                ImGui::EndMenu();
+            }
         }
         ImGui::EndMenu();
     }
@@ -430,7 +451,7 @@ void Workspace::CreateDock(ImGuiID id, ImVec2 size) {
     ImGui::DockBuilderFinish(id);
 }
 
-void Workspace::Render() {
+void Workspace::Render(GLFWwindow* window) {
     RenderShortcuts();
     auto* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowViewport(viewport->ID);
@@ -442,7 +463,7 @@ void Workspace::Render() {
         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_MenuBar |
         ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_NoScrollbar);
     ImGui::PopStyleVar(2);
-    RenderMenu();
+    RenderMenu(window);
     RenderOptions();
     const auto available = ImGui::GetContentRegionAvail();
     const ImVec2 size{std::max(1.0f, available.x), std::max(1.0f, available.y - 34.0f)};
@@ -485,6 +506,7 @@ void Workspace::Render() {
     RenderAgent();
 #endif
     RenderDialogs();
+    m_Brand.RenderLibrary(m_ShowIconLibrary);
 }
 
 void Workspace::RenderCanvas(ImVec2 size) {

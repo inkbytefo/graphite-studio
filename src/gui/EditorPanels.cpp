@@ -3,7 +3,6 @@
 #include "core/DocumentCommands.h"
 #include <algorithm>
 #include <cstdio>
-#include <numbers>
 
 namespace gui {
 namespace {
@@ -33,24 +32,6 @@ void Thumb(const core::Raster* raster, bool selected, const char* id, const char
         draw->AddLine({(p.x + q.x) * 0.5f, p.y + 4}, {(p.x + q.x) * 0.5f, q.y - 4}, ImGui::GetColorU32(Gold));
     }
     if (selected) draw->AddRect({a.x + 1, a.y + 1}, {b.x - 1, b.y - 1}, ImGui::GetColorU32(Gold), 3, 0, 1.6f);
-}
-
-void IconState(const char* id, bool state, bool lock) {
-    const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
-    const ImVec2 mid{(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f};
-    const auto color = ImGui::GetColorU32(state ? Gold : Muted);
-    auto* draw = ImGui::GetWindowDrawList();
-    if (lock) {
-        draw->AddRect({mid.x - 4.5f, mid.y - 0.5f}, {mid.x + 4.5f, mid.y + 6}, color, 1.5f, 0, 1.2f);
-        draw->PathArcTo({mid.x + (state ? 0.0f : 2.0f), mid.y - 1}, 3.4f, std::numbers::pi_v<float>, 2 * std::numbers::pi_v<float>, 12);
-        draw->PathStroke(color, ImDrawFlags_None, 1.2f);
-        ImGui::SetItemTooltip("%s", state ? "Unlock layer" : "Lock layer");
-    } else {
-        draw->AddQuad({mid.x - 7, mid.y}, {mid.x, mid.y - 4}, {mid.x + 7, mid.y}, {mid.x, mid.y + 4}, color, 1.2f);
-        if (state) draw->AddCircleFilled(mid, 2, color);
-        else draw->AddLine({mid.x - 5, mid.y + 6}, {mid.x + 5, mid.y - 6}, color, 1.4f);
-        ImGui::SetItemTooltip("%s", id);
-    }
 }
 
 } // namespace
@@ -150,7 +131,9 @@ void Workspace::RenderLayers() {
             props.visible = !props.visible;
             core::commands::UpdateLayer(*doc, layer.id, props, props.visible ? "Show layer" : "Hide layer");
         }
-        IconState(layer.props.visible ? "Hide layer" : "Show layer", layer.props.visible, false);
+        m_Brand.DrawItemIcon(layer.props.visible ? Icon::EyeOpen : Icon::EyeClosed, 21,
+            ImGui::GetColorU32(layer.props.visible ? Gold : Muted));
+        ImGui::SetItemTooltip("%s", layer.props.visible ? "Hide layer" : "Show layer");
         ImGui::SameLine();
         bool thumb = false;
         if (group) {
@@ -183,7 +166,9 @@ void Workspace::RenderLayers() {
             props.locked = !props.locked;
             core::commands::UpdateLayer(*doc, layer.id, props, props.locked ? "Lock layer" : "Unlock layer");
         }
-        IconState("", layer.props.locked, true);
+        m_Brand.DrawItemIcon(layer.props.locked ? Icon::Lock : Icon::Unlock, 19,
+            ImGui::GetColorU32(layer.props.locked ? Gold : Muted));
+        ImGui::SetItemTooltip("%s", layer.props.locked ? "Unlock layer" : "Lock layer");
         ImGui::SameLine();
         const auto item = "##Row";
         if (ImGui::Selectable(item, selected, ImGuiSelectableFlags_AllowDoubleClick, {0, 29})) {

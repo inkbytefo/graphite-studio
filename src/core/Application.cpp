@@ -55,6 +55,14 @@ bool Application::Init() {
         std::cerr << "Graphite Studio requires an OpenGL 4.5 core context.\n";
         return false;
     }
+    const auto platform = glfwGetPlatform();
+    if (platform == GLFW_PLATFORM_X11 || platform == GLFW_PLATFORM_WIN32) {
+        auto image = gui::BrandAssets::AppMark();
+        if (image.IsLoaded()) {
+            const GLFWimage icon{image.GetWidth(), image.GetHeight(), image.GetPixels()};
+            glfwSetWindowIcon(m_Window, 1, &icon);
+        }
+    }
     glfwSetWindowSizeLimits(m_Window, 850, 550, GLFW_DONT_CARE, GLFW_DONT_CARE);
     glfwMakeContextCurrent(m_Window);
     glfwSwapInterval(1);
@@ -122,7 +130,7 @@ void Application::Run() {
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
         m_Workspace->Tick();
-        if (!m_Workspace->WantsQuit()) m_Workspace->Render();
+        if (!m_Workspace->WantsQuit()) m_Workspace->Render(m_Window);
         ImGui::Render();
 
         int width = 0, height = 0;

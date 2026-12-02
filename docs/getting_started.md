@@ -35,3 +35,9 @@ Linux’ta `./build/GraphiteStudio` ile çalıştırın. Visual Studio jeneratö
 Katmanlar listesinde piksel veya maske minyatürüne tıklayarak fırça hedefini seçin. Siyah bir maske fırçası katmanı gizler, beyaz gösterir. **+ Tone** ile parlaklık/kontrast ekleyip değerleri Properties panelinden ayarlayın. **Workspace** menüsünden panel görünürlüğünü ve varsayılan yerleşimi yönetebilirsiniz.
 
 **+ Group** yeni grup oluşturur. Grubun yanındaki ok, çocuk katmanları açar veya kapatır. Bir katmanı gruba taşımak için Alt tuşu basılıyken katmanı grup satırına sürükleyin. Kırpma maskesini Layer menüsünden veya katman bağlam menüsünden oluşturabilirsiniz. Geçerli taban katmanı kırpılan katmanın altındaki aynı seviyede bulunur.
+
+## İkonlar ve uygulama logosu
+
+**Workspace → Icon library** bütün ikonları gösterir. Soluk çizilenler yol haritasındaki araçlara aittir. Araç şeridindeki renk düğmeleri ön ve arka rengi değiştirir veya varsayılan renklere döner. **Workspace → Window** pencere işlemlerine erişim sağlar.
+
+İkon ve logo kaynakları `resources` altında SVG olarak bulunur. Kaynakları düzenledikten sonra Inkscape kurulu bir ortamda `python3 tools/render_brand_assets.py` ile PNG çıktılarını yenileyin. CMake hazır PNG dosyalarını uygulamaya gömer ve normal derleme sırasında Inkscape gerekmez.

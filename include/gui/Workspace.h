@@ -2,6 +2,7 @@
 #include <set>
 
 #include "gui/CanvasView.h"
+#include "gui/BrandAssets.h"
 #ifdef GRAPHITE_LIVE_AGENT
 #include "agent/LiveSession.h"
 #endif
@@ -10,13 +11,15 @@
 #include <span>
 #include <utility>
 
+struct GLFWwindow;
+
 namespace gui {
 
 class Workspace {
 public:
-    bool Init() { return m_Canvas.Init(); }
+    bool Init() { return m_Canvas.Init() && m_Brand.Init(); }
     void Tick();
-    void Render();
+    void Render(GLFWwindow* window);
     void QueueOpen(const std::filesystem::path& path);
     void RequestQuit();
     void EnableRecovery(const std::filesystem::path& directory);
@@ -71,7 +74,7 @@ private:
     bool Enabled(Action action) const;
     void Execute(Action action);
     void RenderShortcuts();
-    void RenderMenu();
+    void RenderMenu(GLFWwindow* window);
     void RenderOptions();
     void RenderCanvas(ImVec2 size);
     void RenderToolbar();
@@ -124,6 +127,9 @@ private:
     std::vector<Tab> m_Tabs;
     std::uint64_t m_Current = 0, m_NextId = 1, m_Activate = 0, m_LastTabDrawn = 0;
     std::uint64_t m_ClosePrompt = 0, m_SaveThenClose = 0;
+    BrandAssets m_Brand;
+    std::array<float, 4> m_BackgroundInk{1, 1, 1, 1};
+    bool m_ShowIconLibrary = false;
     bool m_Focus = false, m_Reset = false, m_Quit = false, m_QuitRequested = false;
     Docks m_Docks;
     PropertyEdit m_Property;
