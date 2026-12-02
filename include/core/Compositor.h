@@ -24,8 +24,13 @@ struct LayerTransformPreview {
 
 class Compositor {
 public:
+    // RGBA8 compositor scratch, excluding source rasters/history/driver bookkeeping.
+    static constexpr std::size_t DefaultScratchLimit = 512ULL * 1024 * 1024;
+    explicit Compositor(std::size_t scratchLimit = DefaultScratchLimit) : m_ScratchLimit(scratchLimit) {}
     ~Compositor();
     bool Init();
+    std::size_t ScratchBytes() const;
+    std::string_view Error() const { return m_Error; }
     void Invalidate() { m_LastStack = nullptr; }
     GLuint Render(const LayerStack& stack, const LayerTransformPreview* preview = nullptr);
     std::optional<std::array<unsigned char, 4>> Sample(const LayerStack& stack, int x, int y);
@@ -44,6 +49,8 @@ private:
         GLFramebuffer framebuffers[2];
         int width = 0, height = 0, front = 0;
     };
+    void ReleasePreview();
+    bool CanAllocateScratch(std::size_t bytes) const;
     bool BeginSurface(Surface& surface, int width, int height);
     void Draw(Surface& surface, const LayerProperties& props, GLuint content, GLuint mask, bool preserveAlpha);
     bool DrawLayer(const LayerStack& stack, const Layer& layer, int depth, bool preserveAlpha,
@@ -54,6 +61,8 @@ private:
                    std::uint64_t parent = 0, const Layer* isolated = nullptr);
     Bytes ReadTexture(GLuint texture, const LayerStack& stack);
 
+    std::size_t m_ScratchLimit;
+    std::string_view m_Error;
     std::array<Surface, LayerStack::MaxGroupDepth * 2 + 3> m_Surfaces;
     GLVertexArray m_Vao;
     GLTexture m_PreviewTarget;

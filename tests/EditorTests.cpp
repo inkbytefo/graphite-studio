@@ -993,6 +993,25 @@ void TestLiveAgent() {
 }
 #endif
 
+void TestCompositorScratchBudget() {
+    const std::array<unsigned char, 4> color{22, 99, 180, 255};
+    auto grouped = Document::Create("Budget group", 16, 16, color);
+    Check(commands::GroupSelection(*grouped), "Create budget fixture group");
+    const auto revision = grouped->history.CurrentRevision();
+    const auto range = grouped->layers.Capture();
+    Compositor bounded(16 * 16 * 8);
+    Check(bounded.Init(), "Initialize bounded compositor");
+    Check(!bounded.Render(grouped->layers) && !bounded.Error().empty(), "Reject over-budget group");
+    Check(grouped->history.CurrentRevision() == revision && grouped->layers.Capture().layers == range.layers,
+        "Budget failure must not mutate layer data or history");
+    auto flat = Document::Create("Budget flat", 8, 8, color);
+    Check(bounded.Render(flat->layers) != 0 && bounded.Error().empty(), "Obsolete scratch must be reclaimed");
+    Check(bounded.ScratchBytes() == 8 * 8 * 8, "Count root ping-pong allocation");
+    const auto preview = bounded.ReadPreview(flat->layers, 4);
+    Check(preview.width == 4 && preview.pixels[0] == color[0] &&
+        bounded.ScratchBytes() == 8 * 8 * 8 + 4 * 4 * 4, "Bound and account for scaled preview");
+}
+
 int GpuTests() {
     if (!glfwInit()) {
         glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_NULL);
@@ -1021,6 +1040,7 @@ int GpuTests() {
     TestCompositor();
     TestGroupMergeGpu();
     TestGroupMergeGuardsGpu();
+    TestCompositorScratchBudget();
     TestCropGpu();
     TestAffineGpu();
     TestToneGpu();

@@ -504,7 +504,7 @@ Result EditorHost::Preview(const Json& args) {
     auto& doc = Document();
     const int limit = args.contains("max_side") ? Int(args.at("max_side"), 64, 768) : 512;
     const auto image = Compositor().ReadPreview(doc.layers, limit);
-    Require(!image.pixels.empty(), "Composite could not be rendered.", "render_error");
+    Require(!image.pixels.empty(), Compositor().Error().empty() ? "Composite could not be rendered." : std::string(Compositor().Error()), "render_error");
     core::Image preview(image.width, image.height);
     std::copy(image.pixels.begin(), image.pixels.end(), preview.GetPixels());
     auto png = preview.EncodePng();
@@ -615,7 +615,8 @@ Result EditorHost::Call(const std::string& tool, const Json& args) {
             const bool saved = doc.Save(path, error, overwrite);
             Require(saved, error, "io_error");
         } else {
-            Require(Compositor().Export(doc.layers, path, overwrite), "Export failed. Use PNG, JPEG, BMP or TGA.");
+            if (!Compositor().Export(doc.layers, path, overwrite))
+                Require(false, Compositor().Error().empty() ? "Export failed. Use PNG, JPEG, BMP or TGA." : std::string(Compositor().Error()));
         }
         return {{{"path", core::PathText(path.lexically_relative(m_Workspace))}, {"document_id", m_Id},
             {"revision", m_Revision}, {"dirty", doc.Dirty()}}, {}};

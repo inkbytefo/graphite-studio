@@ -745,7 +745,8 @@ bool Workspace::HandlePath(PathMode mode, std::uint64_t id, const std::filesyste
         }
     } else {
         success = m_Canvas.Composite().Export(doc.layers, path);
-        error = "Could not export. Check the path and image extension.";
+        error = m_Canvas.Composite().Error().empty() ? "Could not export. Check the path and image extension."
+            : std::string(m_Canvas.Composite().Error());
     }
     Report(success ? (mode == PathMode::Save ? "Project saved: " : "Image exported: ") +
         core::PathText(path.filename()) : error, !success);

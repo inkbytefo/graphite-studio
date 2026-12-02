@@ -204,9 +204,33 @@ bool Compositor::Init() {
     return linked == GL_TRUE;
 }
 
+std::size_t Compositor::ScratchBytes() const {
+    std::size_t bytes = std::size_t(m_PreviewWidth) * m_PreviewHeight * 4;
+    for (const auto& target : m_Surfaces)
+        bytes += std::size_t(target.width) * target.height * 8;
+    return bytes;
+}
+
+bool Compositor::CanAllocateScratch(std::size_t bytes) const {
+    const auto used = ScratchBytes();
+    return used <= m_ScratchLimit && bytes <= m_ScratchLimit - used;
+}
+
+void Compositor::ReleasePreview() {
+    m_PreviewFramebuffer.Destroy();
+    m_PreviewTarget.Destroy();
+    m_PreviewWidth = m_PreviewHeight = 0;
+}
+
 bool Compositor::BeginSurface(Surface& surface, int width, int height) {
     if (surface.width != width || surface.height != height) {
-        surface.width = surface.height = 0;
+        surface = {};
+        const std::size_t bytes = std::size_t(width) * height * 8;
+        if (!CanAllocateScratch(bytes)) ReleasePreview();
+        if (!CanAllocateScratch(bytes)) {
+            m_Error = "GPU scratch memory limit reached. Reduce the canvas size or group nesting.";
+            return false;
+        }
         for (int i = 0; i < 2; ++i) {
             auto& target = surface.targets[i];
             auto& framebuffer = surface.framebuffers[i];
@@ -218,7 +242,11 @@ bool Compositor::BeginSurface(Surface& surface, int width, int height) {
             target.SetParameteri(GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
             framebuffer.Create();
             framebuffer.AttachTexture(GL_COLOR_ATTACHMENT0, target, 0);
-            if (!framebuffer.CheckStatus(GL_FRAMEBUFFER)) return false;
+            if (!framebuffer.CheckStatus(GL_FRAMEBUFFER)) {
+                m_Error = "OpenGL could not allocate a compositor surface.";
+                surface = {};
+                return false;
+            }
         }
         surface.width = width;
         surface.height = height;
@@ -317,28 +345,42 @@ bool Compositor::DrawChildren(const LayerStack& stack, std::uint64_t parent, int
 
 GLuint Compositor::Compose(const LayerStack& stack, int first, int last, const LayerTransformPreview* preview,
                           std::uint64_t parent, const Layer* isolated) {
-    if (!m_Program) return 0;
+    m_Error = {};
+    if (!m_Program) {
+        m_Error = "The OpenGL compositor is not available.";
+        return 0;
+    }
+    if (m_Surfaces[0].width != stack.Width() || m_Surfaces[0].height != stack.Height()) {
+        for (auto& surface : m_Surfaces) surface = {};
+        ReleasePreview();
+    }
     DrawState state;
     glViewport(0, 0, stack.Width(), stack.Height());
     glUseProgram(m_Program);
     m_Vao.Bind();
-    if (isolated) {
-        if (!BeginSurface(m_Surfaces[0], stack.Width(), stack.Height()) ||
-            !DrawLayer(stack, *isolated, 0, false, preview, true)) return 0;
-    } else if (!DrawChildren(stack, parent, 0, first, last, preview)) return 0;
+    const bool drawn = isolated
+        ? BeginSurface(m_Surfaces[0], stack.Width(), stack.Height()) && DrawLayer(stack, *isolated, 0, false, preview, true)
+        : DrawChildren(stack, parent, 0, first, last, preview);
+    if (!drawn) {
+        if (m_Error.empty()) m_Error = "The layer tree exceeds the compositor surface limit.";
+        return 0;
+    }
     const auto& root = m_Surfaces[0];
     return root.targets[root.front].GetId();
 }
 
 GLuint Compositor::Render(const LayerStack& stack, const LayerTransformPreview* preview) {
     const auto key = preview ? std::optional(*preview) : std::nullopt;
-    if (m_LastStack == &stack && m_LastRevision == stack.Revision() && m_LastPreview == key) return m_Rendered;
+    if (m_LastStack == &stack && m_LastRevision == stack.Revision() && m_LastPreview == key) {
+        m_Error = {};
+        return m_Rendered;
+    }
     m_Rendered = Compose(stack, 0, stack.Count(), preview);
     if (m_Rendered) {
         m_LastStack = &stack;
         m_LastRevision = stack.Revision();
         m_LastPreview = key;
-    }
+    } else Invalidate();
     return m_Rendered;
 }
 
@@ -394,7 +436,10 @@ Bytes Compositor::ReadTexture(GLuint texture, const LayerStack& stack) {
 }
 
 CompositePreview Compositor::ReadPreview(const LayerStack& stack, int maxSide, PreviewFilter filter) {
-    if (maxSide <= 0) return {};
+    if (maxSide <= 0) {
+        m_Error = "Preview size must be positive.";
+        return {};
+    }
     const auto [left, top, width, height] = stack.CanvasBounds();
     const double scale = std::min(1.0, double(maxSide) / std::max(width, height));
     if (scale == 1.0) {
@@ -411,13 +456,20 @@ CompositePreview Compositor::ReadPreview(const LayerStack& stack, int maxSide, P
     const auto source = Render(stack);
     if (!source) return {};
     if (smallWidth != m_PreviewWidth || smallHeight != m_PreviewHeight) {
-        m_PreviewWidth = 0;
-        m_PreviewHeight = 0;
+        ReleasePreview();
+        if (!CanAllocateScratch(std::size_t(smallWidth) * smallHeight * 4)) {
+            m_Error = "GPU scratch memory limit reached while preparing the image preview.";
+            return {};
+        }
         m_PreviewTarget.Create(GL_TEXTURE_2D);
         m_PreviewTarget.AllocateStorage2D(1, GL_RGBA8, smallWidth, smallHeight);
         m_PreviewFramebuffer.Create();
         m_PreviewFramebuffer.AttachTexture(GL_COLOR_ATTACHMENT0, m_PreviewTarget, 0);
-        if (!m_PreviewFramebuffer.CheckStatus(GL_FRAMEBUFFER)) return {};
+        if (!m_PreviewFramebuffer.CheckStatus(GL_FRAMEBUFFER)) {
+            ReleasePreview();
+            m_Error = "OpenGL could not allocate a preview surface.";
+            return {};
+        }
         m_PreviewWidth = smallWidth;
         m_PreviewHeight = smallHeight;
     }

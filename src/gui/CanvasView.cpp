@@ -1,4 +1,5 @@
 #include "gui/CanvasView.h"
+#include "gui/Theme.h"
 #include "core/DocumentCommands.h"
 #include <algorithm>
 #include <cmath>
@@ -432,6 +433,17 @@ void CanvasView::DrawImage(ImDrawList* draw) {
         draw->AddImage(static_cast<ImTextureID>(texture), top, bottom,
             {float(x) / stack.Width(), float(y) / stack.Height()},
             {float(x + w) / stack.Width(), float(y + h) / stack.Height()});
+    else {
+        const auto error = m_Compositor.Error();
+        if (!error.empty()) {
+            const auto a = draw->GetClipRectMin(), b = draw->GetClipRectMax();
+            const auto size = ImGui::CalcTextSize(error.data(), error.data() + error.size());
+            const ImVec2 p{std::max(a.x + 8.0f, (a.x + b.x - size.x) * .5f), (a.y + b.y - size.y) * .5f};
+            draw->AddRectFilled({p.x - 6, p.y - 4}, {p.x + size.x + 6, p.y + size.y + 4}, ImGui::GetColorU32(CanvasColor), 3);
+            draw->AddText(p, ImGui::GetColorU32(theme::Editor::TextError), error.data(), error.data() + error.size());
+        }
+        return;
+    }
     if (m_Cropping) {
         DrawCropPreview(draw, top, bottom);
         return;
