@@ -35,6 +35,8 @@ Katman hedefi için `layer_id` belirtilebilir. Boş bırakılırsa seçili katma
 
 `layer.transform`, yalnızca görünür, kilitsiz bir raster katmanı için `x`, `y`, `scale_x`, `scale_y`, `rotation`, `pivot_x` ve `pivot_y` alanlarından gönderilenleri değiştirir. `x/y` kaynak tuvale göre tam piksel; pivot katman uzayında; açı −180…180 derece (saat yönü +); ölçek mutlak değeri 0,1…10 (negatif değer yansıtır). `inspect_document` bu alanları döndürür. Tuvaldeki fırça noktaları ters dönüşümle katmana eşlenir; fırça çapı katman uzayında ölçülür. Bu işlem özgün raster ve maskeyi yeniden örnekleyerek yazmaz; GSP v7 dönüşüm parametrelerini saklar.
 
+`selection.rectangle`, `selection.ellipse`, `selection.polygon` ve `selection.color_range` için isteğe bağlı `mode`: `replace` (varsayılan), `add`, `subtract`, `intersect`. Bileşim 8 bit kapsamı korur: birleştirme maksimum, çıkarma sıfırda sınırlı fark, kesişim minimumdur. `selection.invert` görünür tuvalde mevcut kapsamı 255'ten çıkarır; `selection.expand` ve `selection.contract` 1–128 px yarıçaplı kare komşuluk kullanır. Boş bileşim, ters çevirme veya daraltma sonucu seçimi kaldırır. Eşleşme bulmayan Replace renk aralığı mevcut seçimi korur. Seçim ve Feather görünür tuvali aşmaz; `mask.add` sonucu katmanın yerel kapsamına dönüştürür.
+
 `preview_document` güncel kompoziti PNG olarak verir. `preview_edit`, `edit_document` ile aynı işlemleri alır, değişiklikleri önizler ve geri sarar. Aynı revizyonu kullanarak `edit_document` çağırınca değişiklikler uygulanır. CLI PNG’yi `image_base64` alanında, MCP `image/png` içerik bloğunda döndürür.
 
 ## MCP istemcisi

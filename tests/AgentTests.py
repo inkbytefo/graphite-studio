@@ -159,6 +159,30 @@ def test_canvas_crop(binary, workspace):
     assert reopened["ok"] and reopened["result"]["canvas_bounds"] == crop
 
 
+def test_selection_composition(binary, workspace):
+    rev = lambda n: {"document_id": 1, "expected_revision": n}
+    def shape(op, x, y, w, h, mode="replace"):
+        return {"op": f"selection.{op}", "x": x, "y": y, "width": w, "height": h, "mode": mode}
+    replies = run(binary, "--jsonl", workspace, [
+        request("new_document", name="Selection", width=12, height=10),
+        request("edit_document", **rev(1), operations=[
+            shape("rectangle", 3, 3, 3, 3), shape("ellipse", 4, 3, 5, 5, "add")]),
+        request("edit_document", **rev(2), operations=[shape("rectangle", 3, 3, 3, 3, "invalid")]),
+        request("inspect_document"),
+        request("edit_document", **rev(2), operations=[
+            shape("rectangle", 4, 3, 3, 3, "intersect"), {"op": "selection.expand", "radius": 1},
+            {"op": "selection.contract", "radius": 1}, {"op": "selection.feather", "radius": 1},
+            {"op": "selection.invert"}, {"op": "mask.add"},
+        ]),
+    ])
+    assert [r["ok"] for r in replies] == [True, True, False, True, True]
+    assert replies[3]["result"] == replies[1]["result"]
+    assert replies[1]["result"]["selection"] == dict(x=3, y=3, width=6, height=5)
+    assert replies[1]["result"]["selection_has_coverage"]
+    assert replies[4]["result"]["selection"] == dict(x=0, y=0, width=12, height=10)
+    assert replies[4]["result"]["layers"][0]["has_mask"]
+
+
 def test_affine(binary, workspace, gpu):
     rev = lambda n: {"document_id": 1, "expected_revision": n}
     xform = {"op": "layer.transform", "layer_id": 1, "x": 5, "rotation": 90}
@@ -230,6 +254,7 @@ def test_mcp(binary, workspace, new, gpu):
     names = {operation["properties"]["op"]["const"] for operation in schema_operations}
     assert {"layer.select_many", "layer.group", "layer.ungroup", "layer.reparent", "layer.set_clipping",
         "document.crop_canvas", "document.reset_canvas_crop", "layer.transform"} <= names
+    assert {"selection.ellipse", "selection.invert", "selection.expand", "selection.contract"} <= names
     assert responses[3]["structuredContent"]["revision"] == 1
     if not gpu:
         return
@@ -266,4 +291,5 @@ if __name__ == "__main__":
         test_group_lifecycle(args.binary, workspace)
         test_canvas_crop(args.binary, workspace)
         test_affine(args.binary, workspace, args.gpu)
+        test_selection_composition(args.binary, workspace)
         test_mcp(args.binary, workspace, new, args.gpu)

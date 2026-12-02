@@ -67,7 +67,7 @@ void CanvasView::Bind(core::Document* document, ViewState* view) {
     m_Compositor.Invalidate();
 }
 
-bool CanvasView::Busy() const { return m_Gesture != Gesture::None; }
+bool CanvasView::Busy() const { return m_Gesture != Gesture::None || !m_Polygon.empty(); }
 
 void CanvasView::UseTool(Tool tool) {
     EndGesture();
@@ -241,13 +241,19 @@ void CanvasView::EndGesture(bool cancel) {
     if (!m_Document) return;
     auto& stack = m_Document->layers;
     if (m_Gesture == Gesture::Paint) m_Paint.End(cancel);
-    if (m_Gesture == Gesture::Marquee && cancel) {
-        m_Document->selection = m_SelectionBefore;
-        m_Document->selectionPixels = std::move(m_SelectionPixelsBefore);
+    m_Polygon.clear();
+    if (m_Gesture == Gesture::Marquee) {
+        if (!cancel && m_Dragged) {
+            if (m_Ellipse) core::commands::SelectEllipse(*m_Document, m_SelectionDraft, m_SelectionGestureMode);
+            else core::commands::SelectRectangle(*m_Document, m_SelectionDraft, m_SelectionGestureMode);
+        } else if (!cancel && m_SelectionGestureMode == core::commands::SelectionMode::Replace) {
+            core::commands::SetSelection(*m_Document, {});
+        }
+        m_SelectionDraft = {};
     }
-    m_SelectionPixelsBefore.reset();
     if (m_Gesture == Gesture::Lasso) {
-        if (!cancel && m_Lasso.size() >= 3) core::commands::SelectPolygon(*m_Document, m_Lasso);
+        if (!cancel && m_Lasso.size() >= 3)
+            core::commands::SelectPolygon(*m_Document, m_Lasso, m_SelectionGestureMode);
         m_Lasso.clear();
     }
     if (m_Gesture == Gesture::Move) {
@@ -290,6 +296,29 @@ void CanvasView::HandleInput(bool hovered) {
         pixel.x < bounds.x + bounds.w && pixel.y < bounds.y + bounds.h;
     m_Pixel = hovered && inside ? pixel : ImVec2{-1, -1};
     const bool pan = m_Tool == Tool::Hand || ImGui::IsKeyDown(ImGuiKey_Space);
+    const auto composition = [&] {
+        using Mode = core::commands::SelectionMode;
+        if (io.KeyShift && io.KeyAlt) return Mode::Intersect;
+        if (io.KeyShift) return Mode::Add;
+        if (io.KeyAlt) return Mode::Subtract;
+        return m_SelectionMode;
+    };
+    if (m_Tool == Tool::Lasso && m_PolygonTool && m_Gesture == Gesture::None &&
+        (!m_Polygon.empty() || (!pan && ImGui::IsMouseClicked(ImGuiMouseButton_Left)))) {
+        if (hovered && inside && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            if (m_Polygon.empty()) m_SelectionGestureMode = composition();
+            const std::array<float, 2> point{pixel.x, pixel.y};
+            if (m_Polygon.size() < 4096 && (m_Polygon.empty() ||
+                std::hypot(point[0] - m_Polygon.back()[0], point[1] - m_Polygon.back()[1]) * zoom > 1.0f))
+                m_Polygon.push_back(point);
+        }
+        if (m_Polygon.size() >= 3 && (ImGui::IsKeyPressed(ImGuiKey_Enter) ||
+            (hovered && inside && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)))) {
+            core::commands::SelectPolygon(*m_Document, m_Polygon, m_SelectionGestureMode);
+            m_Polygon.clear();
+        }
+        return;
+    }
 
     if (!Busy() && hovered) {
         m_MouseButton = ImGuiMouseButton_Left;
@@ -326,10 +355,11 @@ void CanvasView::HandleInput(bool hovered) {
             } else if (m_Tool == Tool::Marquee) {
                 m_Gesture = Gesture::Marquee;
                 m_DragStart = pixel;
-                m_SelectionBefore = m_Document->selection;
-                m_SelectionPixelsBefore = m_Document->selectionPixels;
+                m_SelectionGestureMode = composition();
+                m_SelectionDraft = {};
             } else if (m_Tool == Tool::Lasso) {
                 m_Gesture = Gesture::Lasso;
+                m_SelectionGestureMode = composition();
                 m_Lasso = {{pixel.x, pixel.y}};
             } else if (m_Tool == Tool::Eyedropper) {
                 Sample(static_cast<int>(pixel.x), static_cast<int>(pixel.y));
@@ -382,8 +412,7 @@ void CanvasView::HandleInput(bool hovered) {
         const int y = int(std::floor(std::min(pixel.y, m_DragStart.y)));
         const int right = int(std::ceil(std::max(pixel.x, m_DragStart.x)));
         const int bottom = int(std::ceil(std::max(pixel.y, m_DragStart.y)));
-        core::commands::SetSelection(*m_Document, {x, y, right - x, bottom - y});
-        if (!down && !m_Dragged) core::commands::SetSelection(*m_Document, {});
+        m_SelectionDraft = {x, y, right - x, bottom - y};
     }
     if (!down) EndGesture();
 }
@@ -448,13 +477,29 @@ void CanvasView::DrawImage(ImDrawList* draw) {
         SelectionEdge(draw, {a.x, b.y}, b, phase);
         SelectionEdge(draw, a, {a.x, b.y}, phase);
     }
-    if (m_Lasso.size() > 1) {
-        const auto point = [&](const auto& at) { return ImVec2{origin.x + at[0] * zoom, origin.y + at[1] * zoom}; };
-        for (std::size_t i = 1; i < m_Lasso.size(); ++i) {
-            draw->AddLine(point(m_Lasso[i - 1]), point(m_Lasso[i]), IM_COL32_BLACK, 3.0f);
-            draw->AddLine(point(m_Lasso[i - 1]), point(m_Lasso[i]), IM_COL32_WHITE);
+    if (!m_SelectionDraft.Empty()) {
+        const auto box = m_SelectionDraft;
+        const ImVec2 a{origin.x + box.x * zoom, origin.y + box.y * zoom};
+        const ImVec2 b{a.x + box.w * zoom, a.y + box.h * zoom};
+        if (m_Ellipse) {
+            const ImVec2 center{(a.x + b.x) / 2, (a.y + b.y) / 2};
+            const ImVec2 radii{(b.x - a.x) / 2, (b.y - a.y) / 2};
+            draw->AddEllipse(center, radii, IM_COL32_BLACK, 0, 0, 3);
+            draw->AddEllipse(center, radii, IM_COL32_WHITE);
+        } else {
+            draw->AddRect(a, b, IM_COL32_BLACK, 0, 0, 3);
+            draw->AddRect(a, b, IM_COL32_WHITE);
         }
     }
+    const auto point = [&](const auto& at) { return ImVec2{origin.x + at[0] * zoom, origin.y + at[1] * zoom}; };
+    const auto drawLine = [&](ImVec2 a, ImVec2 b) {
+        draw->AddLine(a, b, IM_COL32_BLACK, 3.0f);
+        draw->AddLine(a, b, IM_COL32_WHITE);
+    };
+    for (const auto* points : {&m_Lasso, &m_Polygon})
+        for (std::size_t i = 1; i < points->size(); ++i)
+            drawLine(point((*points)[i - 1]), point((*points)[i]));
+    if (!m_Polygon.empty() && m_Pixel.x >= 0) drawLine(point(m_Polygon.back()), ImGui::GetIO().MousePos);
     draw->PopClipRect();
 }
 

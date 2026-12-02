@@ -71,6 +71,33 @@ void TestAffineTransform() {
         "Restore affine, crop and original pixels");
 }
 
+void TestSelectionComposition() {
+    using commands::SelectionMode;
+    auto doc = Document::Create("Selection modes", 12, 10, {0, 0, 0, 0});
+    Check(commands::SetCanvasCrop(*doc, {1, 1, 9, 7}), "Crop selection canvas");
+    Check(commands::SelectRectangle(*doc, {3, 2, 3, 3}) &&
+        commands::SelectRectangle(*doc, {4, 3, 3, 3}, SelectionMode::Add), "Add overlapping selection");
+    Check(doc->SelectionCoverage(3, 2) == 255 && doc->SelectionCoverage(6, 5) == 255 &&
+        doc->SelectionCoverage(3, 5) == 0, "Added coverage is the union");
+    Check(commands::SelectRectangle(*doc, {4, 2, 2, 4}, SelectionMode::Intersect) &&
+        doc->SelectionCoverage(3, 2) == 0 && doc->SelectionCoverage(4, 3) == 255, "Intersect restricts coverage");
+    Check(commands::SelectRectangle(*doc, {5, 4, 1, 2}, SelectionMode::Subtract) &&
+        doc->SelectionCoverage(5, 4) == 0 && doc->SelectionCoverage(4, 4) == 255, "Subtract removes operand");
+    Check(commands::InvertSelection(*doc) && doc->SelectionCoverage(5, 4) == 255 &&
+        doc->SelectionCoverage(4, 4) == 0 && doc->SelectionCoverage(0, 0) == 0, "Invert is crop-relative");
+    Check(commands::SelectEllipse(*doc, {2, 2, 5, 5}) &&
+        doc->SelectionCoverage(4, 4) == 255 && doc->SelectionCoverage(2, 2) == 0, "Ellipse uses pixel centers");
+    Check(commands::SelectRectangle(*doc, {4, 3, 2, 2}) && commands::ResizeSelection(*doc, 1) &&
+        doc->selection == Rect{3, 2, 4, 4} && commands::ResizeSelection(*doc, -1) &&
+        doc->selection == Rect{4, 3, 2, 2}, "Expand then contract a rectangular selection");
+    Check(commands::FeatherSelection(*doc, 1), "Feather before composition");
+    const auto half = doc->SelectionCoverage(3, 3);
+    Check(half > 0 && half < 255 &&
+        commands::SelectRectangle(*doc, {3, 3, 1, 1}, SelectionMode::Intersect) &&
+        doc->SelectionCoverage(3, 3) == half && commands::AddMask(*doc) &&
+        doc->layers.Selected()->mask->Pixels()[3 * 12 + 3] == half, "Preserve fractional mask coverage");
+}
+
 void TestCanvasCrop() {
     Temp temp;
     auto doc = Document::Create("Crop", 8, 6, {10, 20, 30, 255});
@@ -781,6 +808,7 @@ int main(int argc, char** argv) {
     try {
         if (argc > 1 && std::string_view(argv[1]) == "--gpu") return GpuTests();
         TestCanvasCrop();
+        TestSelectionComposition();
         TestAffineTransform();
         TestHistory();
         TestProject();

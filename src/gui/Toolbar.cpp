@@ -94,6 +94,24 @@ void Workspace::RenderOptions() {
             brush.opacity = opacity / 100.0f;
     } else if (tool == Tool::Marquee || tool == Tool::Lasso) {
         ImGui::SameLine(112);
+        auto& alternative = tool == Tool::Marquee ? m_Canvas.EllipseSelection() : m_Canvas.PolygonSelection();
+        int shape = alternative ? 1 : 0;
+        ImGui::SetNextItemWidth(106);
+        if (ImGui::Combo("##SelectionShape", &shape,
+            tool == Tool::Marquee ? "Rectangle\0Ellipse\0" : "Freehand\0Polygon\0")) {
+            m_Canvas.EndGesture(true);
+            alternative = shape == 1;
+        }
+        if (alternative && tool == Tool::Lasso)
+            ImGui::SetItemTooltip("Click vertices. Double-click or press Enter to finish; Escape cancels.");
+        ImGui::SameLine();
+        auto mode = static_cast<int>(m_Canvas.SelectionMode());
+        ImGui::SetNextItemWidth(96);
+        if (ImGui::Combo("##SelectionMode", &mode, core::commands::SelectionModeNames,
+                         IM_ARRAYSIZE(core::commands::SelectionModeNames)))
+            m_Canvas.SelectionMode() = static_cast<core::commands::SelectionMode>(mode);
+        ImGui::SetItemTooltip("Selection mode. Shift: add; Alt: subtract; Shift+Alt: intersect.");
+        ImGui::SameLine();
         ImGui::BeginDisabled(!Enabled(Action::Deselect));
         if (ImGui::Button("Deselect")) Queue(Action::Deselect);
         ImGui::EndDisabled();

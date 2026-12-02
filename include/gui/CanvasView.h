@@ -2,6 +2,7 @@
 
 #include "core/BrushEngine.h"
 #include "core/Compositor.h"
+#include "core/DocumentCommands.h"
 #include "imgui.h"
 #include <optional>
 
@@ -50,6 +51,9 @@ public:
     core::BrushParams& Brush() { return m_Brush; }
     core::Compositor& Composite() { return m_Compositor; }
     bool& ShowGrid() { return m_ShowGrid; }
+    core::commands::SelectionMode& SelectionMode() { return m_SelectionMode; }
+    bool& EllipseSelection() { return m_Ellipse; }
+    bool& PolygonSelection() { return m_PolygonTool; }
 
 private:
     enum class Gesture { None, Paint, Move, Marquee, Lasso, Pan, Zoom };
@@ -76,8 +80,11 @@ private:
     int m_MouseButton = 0;
     int m_MoveX = 0, m_MoveY = 0;
     std::uint64_t m_MoveLayer = 0;
-    core::Rect m_SelectionBefore;
-    std::shared_ptr<const core::Bytes> m_SelectionPixelsBefore;
+    core::Rect m_SelectionDraft;
+    core::commands::SelectionMode m_SelectionMode = core::commands::SelectionMode::Replace;
+    core::commands::SelectionMode m_SelectionGestureMode = core::commands::SelectionMode::Replace;
+    bool m_Ellipse = false, m_PolygonTool = false;
+    std::vector<std::array<float, 2>> m_Polygon;
     std::vector<std::array<float, 2>> m_Lasso;
     float m_StartZoom = 1.0f;
     core::Rect m_CropDraft;

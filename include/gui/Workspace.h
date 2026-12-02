@@ -36,7 +36,7 @@ public:
 private:
     enum class Action {
         New, Open, Recover, PrintSize, Save, SaveAs, Export, Close, Quit,
-        Undo, Redo, Crop, ResetCrop, SelectAll, Deselect, ColorRange, Feather, ClearPixels,
+        Undo, Redo, Crop, ResetCrop, SelectAll, Deselect, ColorRange, Feather, InvertSelection, ExpandSelection, ContractSelection, ClearPixels,
         RasterLayer, Adjustment, Levels, Curves, BlackWhite, TransformLayer, Duplicate, Delete, MergeDown, MergeVisible, Up, Down,
         AddMask, InvertMask, RemoveMask, NewGroup, GroupLayers, Ungroup, Clip, Unclip, MoveOut,
         Fit, Actual, ZoomIn, ZoomOut, PixelGrid, Focus, ResetLayout, Palette
@@ -169,8 +169,10 @@ private:
     int m_Width = DocumentPresets[DefaultPreset].width, m_Height = DocumentPresets[DefaultPreset].height;
     int m_Ppi = DocumentPresets[DefaultPreset].ppi, m_Background = 1, m_Preset = DefaultPreset, m_PaletteIndex = 0;
     bool m_Create = false, m_ShowPrint = false;
-    bool m_ShowColorRange = false, m_ShowFeather = false;
-    int m_ColorTolerance = 20, m_FeatherRadius = 4;
+    bool m_ShowColorRange = false;
+    std::optional<Action> m_ShowSelectionRadius;
+    Action m_SelectionRadiusAction = Action::Feather;
+    int m_ColorTolerance = 20, m_SelectionRadius = 4;
     std::array<float, 3> m_RangeColor{};
     std::optional<std::pair<Action, std::uint64_t>> m_SelectionJob;
     std::optional<std::pair<std::uint64_t, int>> m_PrintJob;

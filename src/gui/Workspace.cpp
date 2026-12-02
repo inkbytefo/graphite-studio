@@ -58,6 +58,9 @@ const Workspace::Command Workspace::Commands[] = {
     {Action::Deselect, Group::Select, "Deselect", "Ctrl+D", Ctrl | ImGuiKey_D},
     {Action::ColorRange, Group::Select, "Color range", nullptr},
     {Action::Feather, Group::Select, "Feather selection", nullptr},
+    {Action::InvertSelection, Group::Select, "Invert selection", "Ctrl+Shift+I", Ctrl | Shift | ImGuiKey_I},
+    {Action::ExpandSelection, Group::Select, "Expand selection", nullptr},
+    {Action::ContractSelection, Group::Select, "Contract selection", nullptr},
     {Action::ClearPixels, Group::Select, "Clear selected pixels", "Delete", ImGuiKey_Delete},
     {Action::RasterLayer, Group::Layer, "New raster layer", "Ctrl+Shift+N", Ctrl | Shift | ImGuiKey_N},
     {Action::Adjustment, Group::Layer, "New brightness / contrast adjustment", nullptr},
@@ -184,7 +187,8 @@ bool Workspace::Enabled(Action action) const {
     case Action::ResetCrop: return layers.CanvasBounds() != layers.SourceBounds();
     case Action::Undo: return doc->history.CanUndo() || m_Canvas.Busy() || m_Property.layer;
     case Action::Redo: return doc->history.CanRedo() && !m_Canvas.Busy() && !m_Property.layer;
-    case Action::Deselect: case Action::Feather: return !doc->selection.Empty();
+    case Action::Deselect: case Action::Feather: case Action::InvertSelection:
+    case Action::ExpandSelection: case Action::ContractSelection: return !doc->selection.Empty();
     case Action::ClearPixels: return !doc->selection.Empty() && core::commands::CanPaint(*doc);
     case Action::RasterLayer: return canInsert(core::LayerKind::Raster);
     case Action::Adjustment: return canInsert(core::LayerKind::BrightnessContrast);
@@ -251,7 +255,10 @@ void Workspace::Execute(Action action) {
         std::copy_n(m_Canvas.Brush().color.begin(), 3, m_RangeColor.begin());
         m_ShowColorRange = true;
         break;
-    case Action::Feather: m_ShowFeather = true; break;
+    case Action::InvertSelection: InvertSelection(*doc); break;
+    case Action::Feather: case Action::ExpandSelection: case Action::ContractSelection:
+        m_ShowSelectionRadius = action;
+        break;
     case Action::ClearPixels: ClearSelectionPixels(*doc); break;
     case Action::RasterLayer: AddLayer(*doc, core::LayerKind::Raster); break;
     case Action::Adjustment: case Action::Levels: case Action::Curves: case Action::BlackWhite: {
@@ -368,12 +375,17 @@ void Workspace::Tick() {
             if (auto* tab = FindTab(tabId)) {
                 auto& doc = *tab->document;
                 if (action == Action::Feather) {
-                    if (!core::commands::FeatherSelection(doc, m_FeatherRadius)) Report("The feather did not produce a selection.", true);
+                    if (!core::commands::FeatherSelection(doc, m_SelectionRadius))
+                        Report("The feather did not produce a selection.", true);
+                } else if (action == Action::ExpandSelection || action == Action::ContractSelection) {
+                    if (!core::commands::ResizeSelection(doc,
+                        action == Action::ExpandSelection ? m_SelectionRadius : -m_SelectionRadius))
+                        Report("Could not resize the selection.", true);
                 } else {
                     std::array<unsigned char, 3> rgb{};
                     for (int i = 0; i < 3; ++i)
                         rgb[i] = static_cast<unsigned char>(std::clamp(m_RangeColor[i], 0.0f, 1.0f) * 255 + 0.5f);
-                    if (!core::commands::SelectColor(doc, m_Canvas.Composite().ReadPixels(doc.layers), rgb, m_ColorTolerance))
+                    if (!core::commands::SelectColor(doc, m_Canvas.Composite().ReadPixels(doc.layers), rgb, m_ColorTolerance, m_Canvas.SelectionMode()))
                         Report("No opaque pixels matched the selected color.", true);
                 }
             }

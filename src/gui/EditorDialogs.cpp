@@ -206,6 +206,10 @@ void Workspace::RenderSelectionDialogs() {
         ImGui::SetNextItemWidth(185);
         ImGui::ColorEdit3("Color", m_RangeColor.data(), ImGuiColorEditFlags_NoInputs);
         ImGui::SliderInt("Tolerance", &m_ColorTolerance, 0, 255);
+        auto mode = static_cast<int>(m_Canvas.SelectionMode());
+        if (ImGui::Combo("Mode", &mode, core::commands::SelectionModeNames,
+                         IM_ARRAYSIZE(core::commands::SelectionModeNames)))
+            m_Canvas.SelectionMode() = static_cast<core::commands::SelectionMode>(mode);
         if (ImGui::Button("Select")) {
             m_SelectionJob = {Action::ColorRange, m_Current};
             ImGui::CloseCurrentPopup();
@@ -214,12 +218,17 @@ void Workspace::RenderSelectionDialogs() {
         if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
-    if (std::exchange(m_ShowFeather, false)) ImGui::OpenPopup("Feather selection");
+    if (m_ShowSelectionRadius) {
+        m_SelectionRadiusAction = *std::exchange(m_ShowSelectionRadius, {});
+        ImGui::OpenPopup("Selection radius");
+    }
     CenterModal(390);
-    if (ImGui::BeginPopupModal("Feather selection", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::SliderInt("Radius (px)", &m_FeatherRadius, 1, 128);
+    if (ImGui::BeginPopupModal("Selection radius", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextUnformatted(m_SelectionRadiusAction == Action::Feather ? "Feather selection" :
+            m_SelectionRadiusAction == Action::ExpandSelection ? "Expand selection" : "Contract selection");
+        ImGui::SliderInt("Radius (px)", &m_SelectionRadius, 1, 128);
         if (ImGui::Button("Apply")) {
-            m_SelectionJob = {Action::Feather, m_Current};
+            m_SelectionJob = {m_SelectionRadiusAction, m_Current};
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();

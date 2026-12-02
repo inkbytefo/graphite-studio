@@ -198,14 +198,34 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
         Fields(edit, {"op", "ppi"});
         return SetPrintResolution(doc, Int(Field(edit, "ppi"), core::LayerStack::MinPpi, core::LayerStack::MaxPpi));
     }
-    if (operation == "selection.rectangle") {
-        Fields(edit, {"op", "x", "y", "width", "height"});
+    const auto selectionMode = [&] {
+        if (!edit.contains("mode")) return SelectionMode::Replace;
+        const auto mode = String(edit.at("mode"), 32);
+        if (mode == "replace") return SelectionMode::Replace;
+        if (mode == "add") return SelectionMode::Add;
+        if (mode == "subtract") return SelectionMode::Subtract;
+        if (mode == "intersect") return SelectionMode::Intersect;
+        throw std::runtime_error("Unknown selection composition mode.");
+    };
+    if (operation == "selection.rectangle" || operation == "selection.ellipse") {
+        Fields(edit, {"op", "x", "y", "width", "height", "mode"});
         constexpr auto Lo = std::numeric_limits<int>::min(), Hi = std::numeric_limits<int>::max();
-        return SetSelection(doc, {Int(Field(edit, "x"), Lo, Hi), Int(Field(edit, "y"), Lo, Hi),
-            Int(Field(edit, "width"), 1, Hi), Int(Field(edit, "height"), 1, Hi)});
+        const core::Rect box{Int(Field(edit, "x"), Lo, Hi), Int(Field(edit, "y"), Lo, Hi),
+            Int(Field(edit, "width"), 1, Hi), Int(Field(edit, "height"), 1, Hi)};
+        const auto mode = selectionMode();
+        return operation == "selection.rectangle" ? SelectRectangle(doc, box, mode) : SelectEllipse(doc, box, mode);
+    }
+    if (operation == "selection.invert") {
+        Fields(edit, {"op"});
+        return InvertSelection(doc);
+    }
+    if (operation == "selection.expand" || operation == "selection.contract") {
+        Fields(edit, {"op", "radius"});
+        const int radius = Int(Field(edit, "radius"), 1, 128);
+        return ResizeSelection(doc, operation == "selection.expand" ? radius : -radius);
     }
     if (operation == "selection.polygon") {
-        Fields(edit, {"op", "points"});
+        Fields(edit, {"op", "points", "mode"});
         const auto& raw = Field(edit, "points");
         Require(raw.is_array() && raw.size() >= 3 && raw.size() <= 4096, "Use 3 to 4096 polygon points.");
         std::vector<std::array<float, 2>> points;
@@ -215,15 +235,15 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
             points.push_back({Number(item.at(0), 0, float(doc.layers.Width())),
                 Number(item.at(1), 0, float(doc.layers.Height()))});
         }
-        return SelectPolygon(doc, points);
+        return SelectPolygon(doc, points, selectionMode());
     }
     if (operation == "selection.color_range") {
-        Fields(edit, {"op", "color", "tolerance"});
+        Fields(edit, {"op", "color", "tolerance", "mode"});
         const auto& values = Field(edit, "color");
         Require(values.is_array() && values.size() == 3, "Use RGB bytes [r,g,b].");
         std::array<unsigned char, 3> color{};
         for (int i = 0; i < 3; ++i) color[i] = static_cast<unsigned char>(Int(values.at(i), 0, 255));
-        return SelectColor(doc, Compositor().ReadPixels(doc.layers), color, Int(Field(edit, "tolerance"), 0, 255));
+        return SelectColor(doc, Compositor().ReadPixels(doc.layers), color, Int(Field(edit, "tolerance"), 0, 255), selectionMode());
     }
     if (operation == "selection.feather") {
         Fields(edit, {"op", "radius"});
@@ -574,6 +594,10 @@ Json EditorHost::Tools() {
         {{"type", "number"}, {"minimum", -10}, {"maximum", -0.1}},
         {{"type", "number"}, {"minimum", 0.1}, {"maximum", 10}}
     })}};
+    const Json selectionMode{{"type", "string"}, {"enum", {"replace", "add", "subtract", "intersect"}}};
+    const Json selectionRadius{{"type", "integer"}, {"minimum", 1}, {"maximum", 128}};
+    const Json selectionBox{{"x", integer}, {"y", integer}, {"width", positive}, {"height", positive},
+        {"mode", selectionMode}};
     Json edits = Json::array({
         Operation("document.crop_canvas", {{"x", {{"type", "integer"}, {"minimum", 0}}},
             {"y", {{"type", "integer"}, {"minimum", 0}}}, {"width", positive}, {"height", positive}},
@@ -608,13 +632,16 @@ Json EditorHost::Tools() {
         Operation("layer.delete", layer, Json::array()),
         Operation("layer.merge_down", layer, Json::array()),
         Operation("layer.merge_visible", Json::object(), Json::array()),
-        Operation("selection.rectangle", {{"x", integer}, {"y", integer}, {"width", positive}, {"height", positive}},
-            {"x", "y", "width", "height"}),
+        Operation("selection.rectangle", selectionBox, {"x", "y", "width", "height"}),
+        Operation("selection.ellipse", selectionBox, {"x", "y", "width", "height"}),
+        Operation("selection.invert", Json::object(), Json::array()),
+        Operation("selection.expand", {{"radius", selectionRadius}}, {"radius"}),
+        Operation("selection.contract", {{"radius", selectionRadius}}, {"radius"}),
         Operation("selection.polygon", {{"points", {{"type", "array"}, {"minItems", 3}, {"maxItems", 4096},
-            {"items", {{"type", "array"}, {"minItems", 2}, {"maxItems", 2}, {"items", {{"type", "number"}, {"minimum", 0}}}}}}}}, {"points"}),
+            {"items", {{"type", "array"}, {"minItems", 2}, {"maxItems", 2}, {"items", {{"type", "number"}, {"minimum", 0}}}}}}}, {"mode", selectionMode}}, {"points"}),
         Operation("selection.color_range", {{"color", {{"type", "array"}, {"minItems", 3}, {"maxItems", 3},
             {"items", {{"type", "integer"}, {"minimum", 0}, {"maximum", 255}}}}},
-            {"tolerance", {{"type", "integer"}, {"minimum", 0}, {"maximum", 255}}}}, {"color", "tolerance"}),
+            {"tolerance", {{"type", "integer"}, {"minimum", 0}, {"maximum", 255}}}, {"mode", selectionMode}}, {"color", "tolerance"}),
         Operation("selection.feather", {{"radius", {{"type", "integer"}, {"minimum", 1}, {"maximum", 128}}}}, {"radius"}),
         Operation("selection.clear", Json::object(), Json::array()),
         Operation("selection.all", Json::object(), Json::array()),

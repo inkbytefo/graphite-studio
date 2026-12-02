@@ -15,8 +15,16 @@ bool SetCanvasCrop(Document& document, Rect bounds);
 bool ResetCanvasCrop(Document& document);
 bool SetPrintResolution(Document& document, int ppi);
 bool SetSelection(Document& document, Rect bounds);
-bool SelectPolygon(Document& document, std::span<const std::array<float, 2>> points);
-bool SelectColor(Document& document, std::span<const unsigned char> rgba, std::array<unsigned char, 3> color, int tolerance);
+enum class SelectionMode { Replace, Add, Subtract, Intersect };
+inline constexpr const char* SelectionModeNames[]{"Replace", "Add", "Subtract", "Intersect"};
+bool SelectRectangle(Document& document, Rect bounds, SelectionMode mode = SelectionMode::Replace);
+bool SelectEllipse(Document& document, Rect bounds, SelectionMode mode = SelectionMode::Replace);
+bool InvertSelection(Document& document);
+bool ResizeSelection(Document& document, int radius); // Positive expands; negative contracts.
+bool SelectPolygon(Document& document, std::span<const std::array<float, 2>> points,
+                   SelectionMode mode = SelectionMode::Replace);
+bool SelectColor(Document& document, std::span<const unsigned char> rgba, std::array<unsigned char, 3> color, int tolerance,
+                 SelectionMode mode = SelectionMode::Replace);
 bool FeatherSelection(Document& document, int radius);
 bool RunBatch(Document& document, const std::string& name, const std::function<bool()>& apply);
 bool CanGroupSelection(const Document& document);

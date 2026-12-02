@@ -58,3 +58,6 @@ Katman dönüşümü bir rasterin özgün piksel ve maske verisini korur. **Laye
 İkon ve logo kaynakları `resources` altında SVG olarak bulunur. Kaynakları düzenledikten sonra Inkscape kurulu bir ortamda `python3 tools/render_brand_assets.py` ile PNG çıktılarını yenileyin. CMake hazır PNG dosyalarını uygulamaya gömer ve normal derleme sırasında Inkscape gerekmez.
 
 [Silent Orbit orijinali](../resources/artwork/silent-orbit-original.png) 1536 × 1024 PNG olarak depoda bulunur. Açılış ve karşılama ekranları, birlikte kullandıkları `resources/startup-study.jpg` dosyasını uygulamaya gömer.
+
+
+Seçim araç şeridinde **Marquee → Rectangle / Ellipse** ve **Lasso → Freehand / Polygon** biçimleri bulunur. Poligonda köşeleri tıklayın; çift tıklama veya Enter ile bitirin, Esc ile iptal edin. **Replace, Add, Subtract, Intersect** modlarını araç şeridinden seçin; sürükleme veya ilk köşe sırasında Shift, Alt ve Shift+Alt sırasıyla ekleme, çıkarma ve kesişim sağlar. **Select** menüsünde Invert, Expand, Contract ve Feather bulunur. **Make mask** yumuşak kapsamı koruyarak seçimi katman maskesine aktarır. Bu işlemler mevcut kırpmanın görünür sınırlarına bağlıdır.
