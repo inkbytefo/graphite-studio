@@ -109,7 +109,7 @@ bool Application::Init() {
     DrawStartup(0.0);
 
     m_Workspace = std::make_unique<gui::Workspace>(*m_Brand);
-    if (!m_Workspace->Init()) return false;
+    if (!m_Workspace->Init(m_Window)) return false;
     if (!dir.empty()) {
         m_Workspace->EnableRecovery(dir / "recovery");
         m_Workspace->LoadRecentProjects(dir / "recent-projects");
@@ -179,6 +179,7 @@ void Application::Run() {
     if (glfwWindowShouldClose(m_Window)) return;
     double fadeStart = -1.0;
     while (!m_Workspace->WantsQuit()) {
+        m_Workspace->BeginPointerFrame();
         glfwPollEvents();
         if (glfwWindowShouldClose(m_Window)) {
             glfwSetWindowShouldClose(m_Window, GLFW_FALSE);

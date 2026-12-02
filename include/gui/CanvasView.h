@@ -35,6 +35,7 @@ public:
     void Bind(core::Document* document, ViewState* view);
     void Render(ImVec2 size);
     void EndGesture(bool cancel = false);
+    void SetPenPressure(std::optional<float> pressure) { m_PenPressure = pressure; }
     bool Busy() const;
     bool Cropping() const { return m_Cropping; }
     void BeginCrop();
@@ -73,6 +74,7 @@ private:
     std::optional<core::LayerTransformPreview> m_Transform;
     core::BrushEngine m_Paint;
     core::BrushParams m_Brush;
+    std::optional<float> m_PenPressure, m_StrokePressure;
     Tool m_Tool = Tool::Brush;
     Gesture m_Gesture = Gesture::None;
     ImVec2 m_Center{}, m_Pixel{-1, -1};

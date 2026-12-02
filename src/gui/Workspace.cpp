@@ -542,6 +542,9 @@ void Workspace::CreateDock(ImGuiID id, ImVec2 size) {
 }
 
 void Workspace::Render(GLFWwindow* window) {
+    m_Tablet.Poll();
+    const auto cursor = ImGui::GetIO().MousePos;
+    m_Canvas.SetPenPressure(m_Tablet.PressureAt(cursor.x, cursor.y));
     RenderShortcuts();
     auto* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowViewport(viewport->ID);

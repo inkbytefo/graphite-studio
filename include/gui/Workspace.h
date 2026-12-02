@@ -2,6 +2,7 @@
 #include <set>
 
 #include "gui/CanvasView.h"
+#include "gui/TabletInput.h"
 #include "gui/DocumentPresets.h"
 #include "gui/RecentProjects.h"
 #ifdef GRAPHITE_LIVE_AGENT
@@ -21,8 +22,9 @@ class BrandAssets;
 class Workspace {
 public:
     explicit Workspace(const BrandAssets& brand) : m_Brand(brand) {}
-    bool Init() { return m_Canvas.Init(); }
+    bool Init(GLFWwindow* window) { m_Tablet.Init(window); return m_Canvas.Init(); }
     void LoadRecentProjects(std::filesystem::path file) { m_Recent.Load(std::move(file)); }
+    void BeginPointerFrame() { m_Tablet.BeginFrame(); }
     void Tick();
     void Render(GLFWwindow* window);
     void QueueOpen(const std::filesystem::path& path);
@@ -117,6 +119,7 @@ private:
                        const char* label, const core::LayerProperties& proposed, bool changed);
     void Report(std::string text, bool error = false);
 
+    TabletInput m_Tablet;
     CanvasView m_Canvas;
     struct RecoveryFile {
         std::filesystem::path path;

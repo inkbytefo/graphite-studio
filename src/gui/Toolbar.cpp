@@ -18,6 +18,45 @@ Icon ToolIcon(Tool tool) {
     }
     return Icon::Brush;
 }
+
+void BrushPercent(const char* label, float& value, float min = 0.0f, float max = 100.0f) {
+    float percent = value * 100.0f;
+    if (ImGui::DragFloat(label, &percent, 1, min, max, "%.0f%%", ImGuiSliderFlags_AlwaysClamp))
+        value = percent / 100.0f;
+}
+
+void BrushSettings(core::BrushParams& brush, const char* tabletStatus) {
+    if (ImGui::Button("Brush...")) ImGui::OpenPopup("Brush settings");
+    ImGui::SetItemTooltip("Presets, tip, flow, spacing, smoothing and pen pressure");
+    if (!ImGui::BeginPopup("Brush settings")) return;
+    ImGui::TextUnformatted("Brush settings");
+    ImGui::Separator();
+    ImGui::PushItemWidth(144);
+    if (ImGui::BeginCombo("Preset", "Choose a preset")) {
+        for (int i = 0; i < static_cast<int>(core::BrushPreset::Count); ++i) {
+            if (ImGui::Selectable(core::BrushPresetNames[i]))
+                brush = ApplyBrushPreset(brush, static_cast<core::BrushPreset>(i));
+        }
+        ImGui::EndCombo();
+    }
+    int tip = static_cast<int>(brush.tip);
+    if (ImGui::Combo("Tip", &tip, core::BrushTipNames, IM_ARRAYSIZE(core::BrushTipNames)))
+        brush.tip = static_cast<core::BrushTip>(tip);
+    BrushPercent("Flow", brush.flow);
+    ImGui::SetItemTooltip("Reduces paint per dab. Overlapping dabs build up.");
+    BrushPercent("Spacing", brush.spacing, core::BrushMinSpacing * 100.0f, core::BrushMaxSpacing * 100.0f);
+    ImGui::SetItemTooltip("Distance between dabs as a fraction of the brush diameter.");
+    BrushPercent("Smoothing", brush.smoothing);
+    ImGui::SetItemTooltip("Smooths motion while drawing and closes the remaining distance on release.");
+    ImGui::PopItemWidth();
+    ImGui::Separator();
+    ImGui::Checkbox("Pressure controls size", &brush.pressureSize);
+    ImGui::Checkbox("Pressure controls opacity", &brush.pressureOpacity);
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 260);
+    ImGui::TextDisabled("%s", tabletStatus);
+    ImGui::PopTextWrapPos();
+    ImGui::EndPopup();
+}
 }
 
 void Workspace::RenderToolbar() {
@@ -84,14 +123,12 @@ void Workspace::RenderOptions() {
         ImGui::DragFloat("Size", &brush.size, 1, 1, 500, "%.0f px", ImGuiSliderFlags_AlwaysClamp);
         ImGui::SameLine();
         ImGui::SetNextItemWidth(85);
-        float hardness = brush.hardness * 100.0f;
-        if (ImGui::DragFloat("Hardness", &hardness, 1, 0, 100, "%.0f%%", ImGuiSliderFlags_AlwaysClamp))
-            brush.hardness = hardness / 100.0f;
+        BrushPercent("Hardness", brush.hardness);
         ImGui::SameLine();
         ImGui::SetNextItemWidth(85);
-        float opacity = brush.opacity * 100.0f;
-        if (ImGui::DragFloat("Opacity", &opacity, 1, 0, 100, "%.0f%%", ImGuiSliderFlags_AlwaysClamp))
-            brush.opacity = opacity / 100.0f;
+        BrushPercent("Opacity", brush.opacity);
+        ImGui::SameLine();
+        BrushSettings(brush, m_Tablet.Description());
     } else if (tool == Tool::Marquee || tool == Tool::Lasso) {
         ImGui::SameLine(112);
         auto& alternative = tool == Tool::Marquee ? m_Canvas.EllipseSelection() : m_Canvas.PolygonSelection();

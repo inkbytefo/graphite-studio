@@ -58,6 +58,12 @@ Kırpma maskesini Layer menüsünden veya katman bağlam menüsünden oluşturab
 
 Katman dönüşümü bir rasterin özgün piksel ve maske verisini korur. **Layer → Transform layer** veya **Properties → Transform layer…** ile konum, ölçek, dönüş, yansıma ve pivotu tuval üzerinde önizleyin. **Lock proportions** var olan ölçek oranını korur. **Apply transform** tek bir geri alma adımı ekler; **Cancel transform** veya **Esc** belgeyi değiştirmez. Pivot katmanın yerel piksel koordinatındadır; saat yönünde dönüş pozitiftir. Yeniden ölçekleme ve dönüş özgün piksellerden, en yakın piksel ile hesaplanır. Fırça çapı katman uzayındadır ve katmanla birlikte ölçeklenir. Dönüşüm metadatası GSP v7 ile kaydedilir; eski proje sürümleri açılmaya devam eder.
 
+## Fırça ve kalem
+
+Fırça veya Silgi seçiliyken üst şeritteki **Brush…** düğmesi uç, akış, aralık, yumuşatma, basınç ve hazır ayarları açar. Dört hazır ayar (**Default**, **Fine ink**, **Soft shade**, **Square marker**) ön plan rengini değiştirmez. Aralık fırça çapına göre ölçülür. Akış, her damgada biriken miktarı azaltır; yumuşatma sürükleme boyunca çizgiyi dengeler ve bırakıldığında son konuma yetişir.
+
+Fare tam basınçla çalışır. X11'de uygulama bir XInput2 mutlak basınç ekseni görüyor mu bildirir. Windows'ta Windows Ink doğrulaması geçerli bir kalem basıncı örneği alındıktan sonra gösterilir. Basınç bulunamadığında veya platform yolu desteklenmediğinde fare çalışmaya devam eder. Wayland'a özel yerel tablet yolu yoktur. Fiziksel kalem doğrulaması için üretim Windows/X11 sürümünde hafiften kuvvetliye doğru bir çizgi çekip boyut ve opaklığı ayrı ayrı kontrol edin.
+
 ## İkonlar ve uygulama logosu
 
 **Workspace → Icon library** bütün ikonları gösterir. Soluk çizilenler yol haritasındaki araçlara aittir. Araç şeridindeki renk düğmeleri ön ve arka rengi değiştirir veya varsayılan renklere döner. **Workspace → Window** pencere işlemlerine erişim sağlar.

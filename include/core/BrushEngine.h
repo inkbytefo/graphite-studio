@@ -5,23 +5,41 @@
 
 namespace core {
 
+enum class BrushTip { Round, Square, Diamond };
+enum class BrushPreset { Default, FineInk, SoftShade, SquareMarker, Count };
+
+inline constexpr const char* BrushTipNames[]{"Round", "Square", "Diamond"};
+inline constexpr const char* BrushPresetNames[]{"Default", "Fine ink", "Soft shade", "Square marker"};
+inline constexpr float BrushMinSpacing = 0.02f;
+inline constexpr float BrushMaxSpacing = 2.0f;
+inline constexpr float BrushDefaultSpacing = 0.12f;
+
 struct BrushParams {
     float size = 28.0f;
     float hardness = 0.75f;
     float opacity = 1.0f;
     std::array<float, 4> color{0.10f, 0.09f, 0.08f, 1.0f};
     bool erase = false;
+    BrushTip tip = BrushTip::Round;
+    float flow = 1.0f;
+    float spacing = BrushDefaultSpacing;
+    float smoothing = 0.0f;
+    bool pressureSize = true;
+    bool pressureOpacity = true;
 };
+
+BrushParams ApplyBrushPreset(const BrushParams& current, BrushPreset preset);
 
 class BrushEngine {
 public:
-    bool Begin(Document& document, const BrushParams& params, float x, float y);
-    void Continue(float x, float y);
+    bool Begin(Document& document, const BrushParams& params, float x, float y, float pressure = 1.0f);
+    void Continue(float x, float y, float pressure = 1.0f);
     void End(bool cancel = false);
     bool Active() const { return m_Document != nullptr; }
 
 private:
-    Rect Stamp(float x, float y);
+    Rect Stamp(float x, float y, float pressure);
+    void MoveTo(float x, float y, float pressure);
     void Update(Rect changed);
 
     Document* m_Document = nullptr;
@@ -30,7 +48,8 @@ private:
     BrushParams m_Params;
     Rect m_Clip, m_Visible;
     PixelMap m_ToCanvas, m_ToLayer;
-    float m_LastX = 0, m_LastY = 0, m_UntilNext = 0;
+    float m_LastX = 0, m_LastY = 0, m_UntilNext = 0, m_LastPressure = 1.0f;
+    float m_RawX = 0, m_RawY = 0, m_RawPressure = 1.0f;
     bool m_Changed = false;
 };
 

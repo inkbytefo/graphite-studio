@@ -428,12 +428,25 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
             Fields(edit, {"op", "layer_id", "target"});
             return ClearSelectionPixels(doc);
         }
-        Fields(edit, {"op", "layer_id", "target", "points", "size", "hardness", "opacity", "color", "erase"});
+        Fields(edit, {"op", "layer_id", "target", "points", "size", "hardness", "opacity", "color", "erase",
+            "tip", "flow", "spacing", "smoothing", "pressure_size", "pressure_opacity"});
         core::BrushParams brush;
         if (edit.contains("size")) brush.size = Number(edit.at("size"), 1, 500);
         if (edit.contains("hardness")) brush.hardness = Number(edit.at("hardness"), 0, 1);
         if (edit.contains("opacity")) brush.opacity = Number(edit.at("opacity"), 0, 1);
         if (edit.contains("erase")) brush.erase = edit.at("erase").get<bool>();
+        if (edit.contains("pressure_size")) brush.pressureSize = edit.at("pressure_size").get<bool>();
+        if (edit.contains("pressure_opacity")) brush.pressureOpacity = edit.at("pressure_opacity").get<bool>();
+        if (edit.contains("flow")) brush.flow = Number(edit.at("flow"), 0, 1);
+        if (edit.contains("spacing")) brush.spacing = Number(edit.at("spacing"), core::BrushMinSpacing, core::BrushMaxSpacing);
+        if (edit.contains("smoothing")) brush.smoothing = Number(edit.at("smoothing"), 0, 1);
+        if (edit.contains("tip")) {
+            const auto tip = String(edit.at("tip"), 16);
+            if (tip == "round") brush.tip = core::BrushTip::Round;
+            else if (tip == "square") brush.tip = core::BrushTip::Square;
+            else if (tip == "diamond") brush.tip = core::BrushTip::Diamond;
+            else Require(false, "Unknown brush tip.");
+        }
         if (edit.contains("color")) {
             const auto& color = edit.at("color");
             Require(color.is_array() && color.size() == 4, "Color must be [r,g,b,a].");
@@ -441,14 +454,14 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
         }
         const auto& points = Field(edit, "points");
         Require(points.is_array() && !points.empty() && points.size() <= 4096, "Use 1 to 4096 brush points.");
-        std::vector<std::array<float, 2>> positions;
+        std::vector<std::array<float, 3>> positions;
         positions.reserve(points.size());
         float distance = 0;
         const auto mapped = core::CanvasToLayer(layer->props.x, layer->props.y, layer->props.affine);
         for (const auto& p : points) {
-            Require(p.is_array() && p.size() == 2, "Brush points must be [x,y].");
-            const std::array<float, 2> pos{Number(p[0], 0, static_cast<float>(stack.Width())),
-                Number(p[1], 0, static_cast<float>(stack.Height()))};
+            Require(p.is_array() && (p.size() == 2 || p.size() == 3), "Brush points must be [x,y] or [x,y,pressure].");
+            const std::array<float, 3> pos{Number(p[0], 0, static_cast<float>(stack.Width())),
+                Number(p[1], 0, static_cast<float>(stack.Height())), p.size() == 3 ? Number(p[2], 0, 1) : 1.0f};
             if (!positions.empty()) {
                 const auto a = mapped.Map(pos[0], pos[1]);
                 const auto b = mapped.Map(positions.back()[0], positions.back()[1]);
@@ -456,11 +469,14 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
             }
             positions.push_back(pos);
         }
-        Require(distance * brush.size <= 20'000'000.0f, "Stroke is too large. Split it into shorter strokes.");
+        // Bound the extra work of spacing below the legacy twelve-percent interval.
+        const auto spacingCost = std::max(1.0f, core::BrushDefaultSpacing / brush.spacing);
+        Require(distance * brush.size * spacingCost <= 20'000'000.0f,
+            "Stroke is too large. Split it into shorter strokes.");
         core::BrushEngine engine;
-        if (!engine.Begin(doc, brush, positions[0][0], positions[0][1])) return false;
+        if (!engine.Begin(doc, brush, positions[0][0], positions[0][1], positions[0][2])) return false;
         for (size_t i = 1; i < positions.size(); ++i)
-            engine.Continue(positions[i][0], positions[i][1]);
+            engine.Continue(positions[i][0], positions[i][1], positions[i][2]);
         engine.End();
         return true;
     }
@@ -614,6 +630,10 @@ Json EditorHost::Tools() {
     const Json integer{{"type", "integer"}};
     const Json unit{{"type", "number"}, {"minimum", 0}, {"maximum", 1}};
     const Json signedUnit{{"type", "number"}, {"minimum", -1}, {"maximum", 1}};
+    const Json coordinate{{"type", "number"}, {"minimum", 0}};
+    const Json brushPoints{{"type", "array"}, {"minItems", 1}, {"maxItems", 4096},
+        {"items", {{"type", "array"}, {"minItems", 2}, {"maxItems", 3}, {"items", coordinate},
+            {"prefixItems", Json::array({coordinate, coordinate, unit})}}}};
     const Json layer{{"layer_id", positive}};
     const Json target{{"type", "string"}, {"enum", {"pixels", "mask"}}};
     const Json layerTarget{{"layer_id", positive}, {"target", target}};
@@ -700,9 +720,11 @@ Json EditorHost::Tools() {
         Operation("mask.invert", layer, Json::array()),
         Operation("mask.remove", layer, Json::array()),
         Operation("brush.stroke", {{"layer_id", positive}, {"target", target}, {"size", {{"type", "number"}, {"minimum", 1}, {"maximum", 500}}},
-            {"hardness", unit}, {"opacity", unit}, {"color", color}, {"erase", boolean},
-            {"points", {{"type", "array"}, {"minItems", 1}, {"maxItems", 4096}, {"items",
-                {{"type", "array"}, {"minItems", 2}, {"maxItems", 2}, {"items", {{"type", "number"}, {"minimum", 0}}}}}}}}, {"points"})
+            {"hardness", unit}, {"opacity", unit}, {"color", color}, {"erase", boolean}, {"flow", unit}, {"smoothing", unit},
+            {"pressure_size", boolean}, {"pressure_opacity", boolean},
+            {"tip", {{"type", "string"}, {"enum", {"round", "square", "diamond"}}}},
+            {"spacing", {{"type", "number"}, {"minimum", core::BrushMinSpacing}, {"maximum", core::BrushMaxSpacing}}},
+            {"points", brushPoints}}, {"points"})
     });
     Json batch = revision;
     batch["label"] = {{"type", "string"}, {"minLength", 1}, {"maxLength", 160}};
@@ -715,7 +737,7 @@ Json EditorHost::Tools() {
         Tool("new_document", "Create a raster document with an optional RGBA background in [0,255].",
             {{"name", text}, {"width", positive}, {"height", positive}, {"background", background}, {"ppi", ppi}}, {"name", "width", "height"}),
         Tool("inspect_document", "Read the document revision, layers in bottom-to-top order, selection and history.", Json::object()),
-        Tool("edit_document", "Apply ordered operations as one reversible history entry. Omit layer_id to act on the currently selected layer. A new layer becomes selected. Brush points are top-left-origin document pixels; tone values are -1 to 1.", batch,
+        Tool("edit_document", "Apply ordered operations as one reversible history entry. Omit layer_id to act on the currently selected layer. A new layer becomes selected. Brush points are [x,y] document pixels with an optional third pressure value from 0 to 1; tone values are -1 to 1.", batch,
             {"document_id", "expected_revision", "operations"}),
         Tool("preview_edit", "Return a PNG of proposed edits and roll back the proposal. Use edit_document with the same revision to apply it.", previewEdit,
             {"document_id", "expected_revision", "operations"}),

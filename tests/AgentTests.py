@@ -251,6 +251,51 @@ def test_affine(binary, workspace, gpu):
         assert preview[1]["ok"] and preview[2]["result"] == preview[0]["result"]
 
 
+def test_brush_pressure(binary, workspace, gpu):
+    new = request("new_document", name="Pressure", width=32, height=22, background=[0, 0, 0, 0])
+    refs = {"document_id": 1, "expected_revision": 1}
+    brush = {"op": "brush.stroke", "points": [[6.5, 6.5, 0.25]], "size": 8, "hardness": 1, "color": [1, 0, 0, 1]}
+    mouse = dict(brush, points=[[20.5, 6.5]])
+    square = dict(brush, points=[[17.5, 17.5, 0.1]], size=6, tip="square", flow=0.5,
+                  pressure_size=False, pressure_opacity=False, spacing=0.35, smoothing=0.25)
+    bad_points = ([-0.1, 0, 1], [1, 1, 1.1], [1, 1, 0.5, 0.5], [1, 1, "half"])
+    replies = run(binary, "--jsonl", workspace, [
+        new,
+        *[request("edit_document", **refs, operations=[dict(brush, points=[point])]) for point in bad_points],
+        request("inspect_document"),
+        request("edit_document", **refs, operations=[brush, mouse, square]),
+        *([request("sample_pixel", x=6, y=6), request("sample_pixel", x=8, y=6),
+           request("sample_pixel", x=20, y=6), request("sample_pixel", x=19, y=19)] if gpu else []),
+    ])
+    assert all(not r["ok"] for r in replies[1:5])
+    assert replies[5]["result"] == replies[0]["result"]
+    assert replies[6]["ok"], replies[6]
+    if gpu:
+        assert [r["result"]["rgba"][3] for r in replies[-4:]] == [63, 0, 255, 127]
+
+    methods = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05",
+         "capabilities": {}, "clientInfo": {"name": "pressure-replay", "version": "1"}}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+    ]
+    def call(i, tool, **args):
+        return {"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": tool, "arguments": args}}
+    methods += [call(3, "new_document", **new["arguments"]), call(4, "edit_document", **refs, operations=[brush])]
+    if gpu:
+        methods += [call(5, "sample_pixel", x=6, y=6)]
+    responses = {r["id"]: r["result"] for r in run(binary, "--mcp", workspace, methods)}
+    edit = next(t for t in responses[2]["tools"] if t["name"] == "edit_document")
+    operation = next(op for op in edit["inputSchema"]["properties"]["operations"]["items"]["oneOf"]
+                     if op["properties"]["op"].get("const") == "brush.stroke")
+    fields = operation["properties"]
+    assert {"flow", "spacing", "smoothing", "tip", "pressure_size", "pressure_opacity"} <= fields.keys()
+    assert fields["points"]["items"]["maxItems"] == 3
+    assert not responses[4].get("isError"), responses[4]
+    if gpu:
+        assert responses[5]["structuredContent"]["rgba"][3] == 63
+
+
 def test_mcp(binary, workspace, new, gpu):
     operations = [
         {"op": "layer.add", "kind": "brightness_contrast"},
@@ -368,4 +413,5 @@ if __name__ == "__main__":
         test_affine(args.binary, workspace, args.gpu)
         test_selection_composition(args.binary, workspace)
         test_color_tone(args.binary, workspace, args.gpu)
+        test_brush_pressure(args.binary, workspace, args.gpu)
         test_mcp(args.binary, workspace, new, args.gpu)

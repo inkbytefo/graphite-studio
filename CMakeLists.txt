@@ -82,6 +82,7 @@ add_executable(GraphiteStudio
     src/main.cpp
     src/core/Application.cpp
     src/gui/CanvasView.cpp
+    src/gui/TabletInput.cpp
     src/gui/Theme.cpp
     src/gui/BrandAssets.cpp
     src/gui/StartupScreen.cpp
@@ -97,6 +98,15 @@ add_executable(GraphiteStudio
     src/gui/Recovery.cpp)
 target_include_directories(GraphiteStudio PRIVATE resources "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(GraphiteStudio PRIVATE graphite_core graphite_imgui)
+if(WIN32)
+    target_link_libraries(GraphiteStudio PRIVATE comctl32)
+elseif(UNIX AND NOT APPLE AND GLFW_BUILD_X11)
+    find_package(X11 QUIET)
+    if(TARGET X11::Xi)
+        target_compile_definitions(GraphiteStudio PRIVATE GRAPHITE_TABLET_X11)
+        target_link_libraries(GraphiteStudio PRIVATE X11::X11 X11::Xi)
+    endif()
+endif()
 if(MINGW)
     target_link_options(GraphiteStudio PRIVATE -municode)
 endif()

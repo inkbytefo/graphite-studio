@@ -139,6 +139,59 @@ void TestCanvasCrop() {
         "Brush must change visible pixels without touching retained hidden pixels");
 }
 
+void TestBrushDynamics() {
+    BrushEngine engine;
+    BrushParams params;
+    params.size = 12;
+    params.hardness = 1;
+    const auto doc = Document::Create("Brush dynamics", 40, 30, {0, 0, 0, 0});
+    const auto alpha = [&](int x, int y) {
+        return doc->layers.Selected()->image->Pixels()[(y * 40 + x) * 4 + 3];
+    };
+    Check(engine.Begin(*doc, params, 9.5f, 9.5f, 0.25f), "Pressure dab");
+    engine.End();
+    Check(alpha(9, 9) == 63 && alpha(13, 9) == 0, "Pressure affects opacity and diameter");
+    Check(engine.Begin(*doc, params, 26.5f, 9.5f), "Legacy mouse dab");
+    engine.End();
+    Check(alpha(26, 9) == 255 && alpha(30, 9) == 255, "Mouse defaults to full pressure");
+    Check(engine.Begin(*doc, params, 9.5f, 24.5f, 0), "Zero pressure");
+    engine.End();
+    Check(alpha(9, 24) == 0, "No zero-pressure mark");
+    params.pressureSize = false;
+    params.pressureOpacity = false;
+    params.flow = 0.5f;
+    params.tip = BrushTip::Square;
+    Check(engine.Begin(*doc, params, 27.5f, 23.5f, 0.2f), "Square low-flow dab");
+    engine.End();
+    Check(alpha(32, 28) == 127, "Square corners, flow and pressure switches");
+    Check(doc->history.Undo(doc->layers) && alpha(32, 28) == 0, "Dynamic stroke is one undo");
+
+    BrushParams variable;
+    variable.size = 1;
+    variable.hardness = 1;
+    variable.spacing = 2;
+    variable.pressureSize = false;
+    Check(engine.Begin(*doc, variable, 1.5f, 2.5f, 0), "Start zero-pressure trajectory");
+    engine.Continue(11.5f, 2.5f, 1);
+    engine.End();
+    Check(alpha(1, 2) == 0 && alpha(5, 2) == 102 && alpha(6, 2) == 0 && alpha(11, 2) == 255,
+        "Pressure interpolates across spaced dabs");
+    Check(engine.Begin(*doc, variable, 19.5f, 2.5f, 0), "Start light stationary tap");
+    engine.Continue(19.5f, 2.5f, 0.5f);
+    engine.End();
+    Check(alpha(19, 2) == 127, "A stationary pen can ramp pressure without moving");
+
+    params = ApplyBrushPreset(params, BrushPreset::FineInk);
+    Check(params.tip == BrushTip::Round && params.hardness == 1.0f, "Built-in brush preset");
+    params.size = 3;
+    params.smoothing = 0.8f;
+    params.spacing = 0.4f;
+    Check(engine.Begin(*doc, params, 2.5f, 17.5f), "Smooth stroke");
+    engine.Continue(37.5f, 17.5f);
+    engine.End();
+    Check(alpha(37, 17) > 0, "Smoothing settles to the final position");
+}
+
 void TestHistory() {
     auto doc = Document::Create("Test", 256, 128, {255, 255, 255, 255});
     auto& layers = doc->layers;
@@ -988,6 +1041,7 @@ int main(int argc, char** argv) {
         TestSelectionComposition();
         TestAffineTransform();
         TestHistory();
+        TestBrushDynamics();
         TestProject();
         TestLayerOrganization();
         TestPopulatedGroupLifecycle();

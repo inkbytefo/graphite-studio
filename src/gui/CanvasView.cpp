@@ -344,7 +344,8 @@ void CanvasView::HandleInput(bool hovered) {
             if (m_Tool == Tool::Brush || m_Tool == Tool::Eraser) {
                 auto brush = m_Brush;
                 brush.erase = m_Tool == Tool::Eraser;
-                if (m_Paint.Begin(*m_Document, brush, pixel.x, pixel.y))
+                m_StrokePressure = m_PenPressure;
+                if (m_Paint.Begin(*m_Document, brush, pixel.x, pixel.y, m_StrokePressure.value_or(1.0f)))
                     m_Gesture = Gesture::Paint;
             } else if (m_Tool == Tool::Move && layer && layer->image && !layer->props.locked && layer->props.visible) {
                 m_Gesture = Gesture::Move;
@@ -379,7 +380,8 @@ void CanvasView::HandleInput(bool hovered) {
     if (m_Gesture == Gesture::Paint) {
         const float x = std::clamp(pixel.x, -512.0f, stack.Width() + 512.0f);
         const float y = std::clamp(pixel.y, -512.0f, stack.Height() + 512.0f);
-        m_Paint.Continue(x, y);
+        if (m_PenPressure) m_StrokePressure = m_PenPressure;
+        m_Paint.Continue(x, y, m_StrokePressure.value_or(1.0f));
     } else if (m_Gesture == Gesture::Pan) {
         m_View->pan = {m_DragPan.x + mouse.x - m_DragStart.x, m_DragPan.y + mouse.y - m_DragStart.y};
     } else if (m_Gesture == Gesture::Zoom) {
@@ -527,23 +529,31 @@ void CanvasView::Render(ImVec2 size) {
     if (!m_Cropping && !m_Transform && hovered && m_Pixel.x >= 0 && (m_Tool == Tool::Brush || m_Tool == Tool::Eraser) &&
         !ImGui::IsKeyDown(ImGuiKey_Space) && m_Gesture != Gesture::Pan && core::commands::CanPaint(*m_Document)) {
         const auto mouse = ImGui::GetIO().MousePos;
-        const float radius = std::max(2.0f, m_Brush.size * m_View->zoom * 0.5f);
+        const float pressure = m_Brush.pressureSize && m_Gesture == Gesture::Paint
+            ? m_StrokePressure.value_or(1.0f) : 1.0f;
+        const float radius = std::max(2.0f, m_Brush.size * pressure * m_View->zoom * 0.5f);
         const int segments = std::clamp(static_cast<int>(radius / 2), 24, 96);
         ImGui::SetMouseCursor(ImGuiMouseCursor_None);
         const auto& t = m_Document->layers.Selected()->props.affine;
-        if (t.scaleX == 1 && t.scaleY == 1 && t.degrees == 0) {
+        if (m_Brush.tip == core::BrushTip::Round && t.scaleX == 1 && t.scaleY == 1 && t.degrees == 0) {
             draw->AddCircle(mouse, radius + 1.0f, IM_COL32_BLACK, segments);
             draw->AddCircle(mouse, radius, IM_COL32_WHITE, segments);
         } else {
             const auto map = core::LayerToCanvas(0, 0, {t.scaleX, t.scaleY, t.degrees, 0, 0});
             std::array<ImVec2, 96> points{};
-            for (int i = 0; i < segments; ++i) {
-                const float angle = i * (6.28318530718f / segments);
-                const auto p = map.Map(radius * std::cos(angle), radius * std::sin(angle));
+            const int n = m_Brush.tip == core::BrushTip::Round ? segments : 4;
+            constexpr float square[4][2]{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+            constexpr float diamond[4][2]{{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
+            for (int i = 0; i < n; ++i) {
+                const float angle = i * (6.28318530718f / n);
+                std::array<float, 2> p;
+                if (m_Brush.tip == core::BrushTip::Square) p = map.Map(radius * square[i][0], radius * square[i][1]);
+                else if (m_Brush.tip == core::BrushTip::Diamond) p = map.Map(radius * diamond[i][0], radius * diamond[i][1]);
+                else p = map.Map(radius * std::cos(angle), radius * std::sin(angle));
                 points[i] = {mouse.x + p[0], mouse.y + p[1]};
             }
-            draw->AddPolyline(points.data(), segments, IM_COL32_BLACK, ImDrawFlags_Closed, 3.0f);
-            draw->AddPolyline(points.data(), segments, IM_COL32_WHITE, ImDrawFlags_Closed, 1.0f);
+            draw->AddPolyline(points.data(), n, IM_COL32_BLACK, ImDrawFlags_Closed, 3.0f);
+            draw->AddPolyline(points.data(), n, IM_COL32_WHITE, ImDrawFlags_Closed, 1.0f);
         }
     }
     draw->PopClipRect();
