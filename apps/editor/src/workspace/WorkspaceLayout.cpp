@@ -1,5 +1,6 @@
 #include "gui/Workspace.h"
 #include "gui/BrandAssets.h"
+#include "core/Document.h"
 #include "gui/Theme.h"
 #include "gui/WelcomeScreen.h"
 #include "imgui_internal.h"
@@ -7,53 +8,40 @@
 
 namespace gui {
 
+void Workspace::LoadLayout(const std::filesystem::path& configDirectory) {
+    if (configDirectory.empty()) return;
+    std::error_code error;
+    std::filesystem::create_directories(configDirectory, error);
+    if (error) return;
+    m_LayoutPath = core::PathText(configDirectory / "workspace-v3.ini");
+    ImGui::GetIO().IniFilename = m_LayoutPath.c_str();
+    ImGui::LoadIniSettingsFromDisk(m_LayoutPath.c_str());
+}
+
+void Workspace::SaveLayout() {
+    if (!m_LayoutPath.empty()) ImGui::SaveIniSettingsToDisk(m_LayoutPath.c_str());
+}
+
 void Workspace::CreateDock(ImGuiID id, ImVec2 size) {
     ImGui::DockBuilderRemoveNode(id);
     ImGui::DockBuilderAddNode(id, ImGuiDockNodeFlags_DockSpace);
     ImGui::DockBuilderSetNodeSize(id, size);
     ImGuiID left, right, middle, inspector, layers;
-    const auto preset = m_Theme;
-    const bool atelier = preset == WorkspaceTheme::Atelier;
-    const bool blueprint = preset == WorkspaceTheme::Blueprint;
-    const bool printroom = preset == WorkspaceTheme::Printroom;
-    const bool signal = preset == WorkspaceTheme::Signal;
-    const float scale = m_Accessibility.scalePercent / 100.0f;
-    const float toolWidth = signal ? 148.0f * scale : atelier ? 54.0f : 65.0f;
-    const float toolbar = std::clamp(toolWidth / size.x, .045f, signal ? .29f : .09f);
+    const float toolbar = std::clamp(65.0f / size.x, .045f, .09f);
     ImGui::DockBuilderSplitNode(id, ImGuiDir_Left, toolbar, &left, &middle);
-    const float sidebarWidth = atelier ? 249.0f : blueprint ? 355.0f : printroom ? 420.0f : signal ? 360.0f : 330.0f;
     ImGui::DockBuilderSplitNode(middle, ImGuiDir_Right,
-        std::clamp(sidebarWidth / size.x, atelier ? .16f : .20f, printroom ? .50f : .38f), &right, &middle);
-    ImGui::DockBuilderSplitNode(right, ImGuiDir_Up,
-        atelier ? .48f : blueprint ? .62f : printroom ? .71f : signal ? .28f : .41f, &inspector, &layers);
+        std::clamp(330.0f / size.x, .20f, .38f), &right, &middle);
+    ImGui::DockBuilderSplitNode(right, ImGuiDir_Up, .41f, &inspector, &layers);
 
-    if (atelier) {
-        m_SelectAtelierLayers = true;
-        ImGuiID shelf;
-        const float target = std::clamp(120.f * scale / size.y, .13f, .31f);
-        ImGui::DockBuilderSplitNode(middle, ImGuiDir_Down, target, &shelf, &middle);
-        ImGui::DockBuilderDockWindow(BrushStudioPanel::ShelfWindowTitle, shelf);
-    }
     for (auto node : {left, middle})
         if (auto* dock = ImGui::DockBuilderGetNode(node))
             dock->LocalFlags |= ImGuiDockNodeFlags_NoTabBar | ImGuiDockNodeFlags_NoDockingOverMe;
     ImGui::DockBuilderDockWindow("Tools", left);
     ImGui::DockBuilderDockWindow("Canvas", middle);
-    if (printroom) ImGui::DockBuilderDockWindow(PrintroomProof::WindowTitle, inspector);
-    if (atelier) ImGui::DockBuilderDockWindow(gui::ReferencePanel::WindowTitle, inspector);
-    ImGui::DockBuilderDockWindow("Color", atelier || printroom || blueprint ? layers : inspector);
-    ImGui::DockBuilderDockWindow("History", atelier || printroom || blueprint ? layers : inspector);
-    ImGui::DockBuilderDockWindow("Properties", atelier || printroom ? layers : inspector);
-    if (!atelier) ImGui::DockBuilderDockWindow(gui::ReferencePanel::WindowTitle, printroom || blueprint ? layers : inspector);
+    for (const auto* window : {"Properties", "Color", "History", NavigatorPanel::WindowTitle,
+            ReferencePanel::WindowTitle, BrushStudioPanel::ShelfWindowTitle, PrintroomProof::WindowTitle})
+        ImGui::DockBuilderDockWindow(window, inspector);
     ImGui::DockBuilderDockWindow("Layers", layers);
-    ImGui::DockBuilderDockWindow(NavigatorPanel::WindowTitle, atelier || printroom || blueprint ? layers : inspector);
-    for (const auto& [node, window] : {std::pair{inspector, printroom ? PrintroomProof::WindowTitle
-        : atelier ? gui::ReferencePanel::WindowTitle : blueprint ? "Properties" : nullptr},
-        std::pair{layers, preset != WorkspaceTheme::SilentOrbit ? "Layers" : nullptr}}) {
-        if (window)
-            if (auto* dock = ImGui::DockBuilderGetNode(node))
-                dock->SelectedTabId = ImHashStr(window);
-    }
     ImGui::DockBuilderFinish(id);
 }
 
@@ -63,7 +51,7 @@ void Workspace::Render(GLFWwindow* window) {
     const auto cursor = ImGui::GetIO().MousePos;
     m_Canvas.SetPenPressure(m_Tablet.PressureAt(cursor.x, cursor.y));
     ApplyAccessibility();
-    m_Canvas.SetBlueprintGuides(m_Theme == WorkspaceTheme::Blueprint);
+    m_Canvas.SetBlueprintGuides(m_ShowGuides);
     RenderShortcuts();
     auto* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowViewport(viewport->ID);
@@ -80,7 +68,7 @@ void Workspace::Render(GLFWwindow* window) {
     if (!welcome) RenderOptions();
     const auto available = ImGui::GetContentRegionAvail();
     const ImVec2 size{std::max(1.0f, available.x), std::max(1.0f, available.y - 34.0f)};
-    const auto id = ImGui::GetID("EditorDock-v1");
+    const auto id = ImGui::GetID("EditorDock-v3");
     if (m_Reset || !ImGui::DockBuilderGetNode(id)) {
         CreateDock(id, size);
         m_Reset = false;
@@ -134,11 +122,7 @@ void Workspace::Render(GLFWwindow* window) {
             m_Navigator.Render(m_Docks.navigator, m_Canvas);
         }
         if (m_Docks.properties) RenderProperties();
-        if (m_Docks.layers) {
-            if (std::exchange(m_SelectAtelierLayers, false) && m_Theme == WorkspaceTheme::Atelier)
-                ImGui::SetNextWindowFocus();
-            RenderLayers();
-        }
+        if (m_Docks.layers) RenderLayers();
         if (m_Docks.color) RenderColor();
         if (m_Docks.history) RenderHistory();
     }
@@ -153,12 +137,15 @@ void Workspace::Render(GLFWwindow* window) {
     if (std::exchange(m_FocusBrushStudio, false) && m_ShowBrushStudio) ImGui::SetNextWindowFocus();
     auto& activeBrush = m_Canvas.Brush();
     m_BrushStudio.Render(m_ShowBrushStudio, activeBrush, m_Canvas.SampleVisibleSmudge());
-    if (!welcome && !m_Focus && m_Theme == WorkspaceTheme::Atelier)
-        m_BrushStudio.RenderShelf(activeBrush, m_Canvas.SampleVisibleSmudge(), m_ShowBrushStudio);
-    if (!welcome && !m_Focus && m_Theme == WorkspaceTheme::Printroom)
-        m_PrintroomProof.Render(Active(), m_Canvas.Busy() || m_Canvas.Transforming() ||
+    if (!welcome && !m_Focus && m_ShowBrushShelf) {
+        if (std::exchange(m_FocusBrushShelf, false)) ImGui::SetNextWindowFocus();
+        m_BrushStudio.RenderShelf(m_ShowBrushShelf, activeBrush, m_Canvas.SampleVisibleSmudge(), m_ShowBrushStudio);
+    }
+    if (!welcome && !m_Focus && m_ShowProof) {
+        if (std::exchange(m_FocusProof, false)) ImGui::SetNextWindowFocus();
+        m_PrintroomProof.Render(m_ShowProof, Active(), m_Canvas.Busy() || m_Canvas.Transforming() ||
             m_Canvas.HasPaintDraft() || bool(m_Transfer) || m_Property.layer != 0);
-    else m_PrintroomProof.Suspend();
+    } else m_PrintroomProof.Suspend();
     if (m_BrushStudio.TakeApplied()) {
         const auto tool = m_Canvas.ActiveTool();
         const auto target = activeBrush.smudge ? Tool::Smudge : activeBrush.erase ? Tool::Eraser
@@ -220,8 +207,7 @@ void Workspace::RenderStatus() {
     if (!m_Message.empty() && ImGui::GetTime() < m_MessageUntil) {
         const float x = ImGui::GetWindowWidth() - ImGui::CalcTextSize(m_Message.c_str()).x - 16;
         ImGui::SameLine(std::max(ImGui::GetCursorPosX(), x));
-        const auto error = m_Theme == WorkspaceTheme::Printroom ? ImVec4(.49f, .14f, .11f, 1) : theme::Editor::TextError;
-        ImGui::TextColored(m_Error ? error : ActiveAccent(), "%s", m_Message.c_str());
+        ImGui::TextColored(m_Error ? theme::Editor::TextError : ActiveAccent(), "%s", m_Message.c_str());
     }
     ImGui::EndChild();
     ImGui::PopStyleColor();

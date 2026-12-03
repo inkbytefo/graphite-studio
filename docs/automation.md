@@ -9,7 +9,7 @@
 | Live JSONL | `graphite-agent --jsonl-live SESSION` | Reads the active document and proposes edits; only the desktop user can apply them. |
 | Live MCP | `graphite-agent --mcp-live SESSION` | Same live tools via MCP JSON-RPC over stdio. |
 
-`WORKSPACE` is a filesystem directory, not a Graphite workspace theme. Each request is one UTF-8 JSON line terminated by a newline. Keep the process open between dependent requests, read one response at a time, and keep application diagnostics separate from stdout. Requests larger than 1 MiB are rejected.
+`WORKSPACE` is a filesystem directory, not the desktop panel layout. Each request is one UTF-8 JSON line terminated by a newline. Keep the process open between dependent requests, read one response at a time, and keep application diagnostics separate from stdout. Requests larger than 1 MiB are rejected.
 
 ## Discover the contract
 

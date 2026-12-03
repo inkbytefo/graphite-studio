@@ -14,11 +14,11 @@ File import is handled by the bundled stb decoder. Common inputs include PNG, JP
 
 ## Project boundaries
 
-The current GSP reader accepts format versions 1–8. The writer chooses the version required by the document's contents. GSP stores the result of painting, not brush paths or dependencies on `.gbrush` files. The current undo timeline, live selection, external references, guides, theme, and print proof are not part of the file.
+The current GSP reader accepts format versions 1–8. The writer chooses the version required by the document's contents. GSP stores the result of painting, not brush paths or dependencies on `.gbrush` files. The current undo timeline, live selection, external references, guides, window layout, and print proof are not part of the file.
 
 The document core rejects either axis over 8,192 pixels or total area over 32 Mi pixels. The layer stack also limits layer count, nested groups, and raster memory. These are upper bounds, not a promise that every maximal document can render under a given GPU/driver budget. Painting, composition, and export operate on 8-bit channels.
 
-Save and export are separate operations. Cropping changes visible bounds and output size without deleting source pixels in GSP. Setting PPI does not resample the document. Physical output depends on the print software and printer; Printroom's fit preview is not a calibrated print proof.
+Save and export are separate operations. Cropping changes visible bounds and output size without deleting source pixels in GSP. Setting PPI does not resample the document. Physical output depends on the print software and printer; The on-screen fit preview is not a calibrated print proof.
 
 ## Save, export, recovery
 

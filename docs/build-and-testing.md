@@ -40,7 +40,7 @@ xvfb-run -a -s '-screen 0 1440x920x24 +extension GLX' \
   dbus-run-session -- bash ci/linux-atspi.sh "$PWD/build/linux"
 ```
 
-The AT-SPI script uses the distribution Python by default. Additional native editor smoke scripts in [apps/editor/tests](../apps/editor/tests/) cover paint drafts, canvas navigation, Brush Studio, Atelier, tab lifecycle, and theme switching. They are not CTest entries; see each script for its dependencies and arguments.
+The AT-SPI script uses the distribution Python by default. Additional native editor smoke scripts in [apps/editor/tests](../apps/editor/tests/) cover paint drafts, canvas navigation, Brush Studio, tab lifecycle, and the single workspace. They are not CTest entries; see each script for its dependencies and arguments.
 
 ## Windows desktop and agent
 

@@ -44,7 +44,7 @@ Application::Application() = default;
 
 Application::~Application() {
     gui::ShutdownNativeAccessibility();
-    if (m_Workspace && m_ImGui) m_Workspace->SaveThemeLayout();
+    if (m_Workspace && m_ImGui) m_Workspace->SaveLayout();
     if (m_ImGui) ImGui::GetIO().IniFilename = nullptr;
     m_Workspace.reset();
     m_Brand.reset();
@@ -128,7 +128,7 @@ bool Application::Init() {
 
     m_Workspace = std::make_unique<gui::Workspace>(*m_Brand);
     if (!m_Workspace->Init(m_Window)) return false;
-    m_Workspace->LoadThemes(dir);
+    m_Workspace->LoadLayout(dir);
     m_Workspace->SetGraphicsPreferences(graphicsFile, preferred, recovered, overridden);
     if (!dir.empty()) {
         m_Workspace->EnableRecovery(dir / "recovery");
@@ -161,7 +161,6 @@ bool Application::EnableAgent(const std::filesystem::path& path) {
 }
 
 void Application::BeginFrame() {
-    if (m_Workspace) m_Workspace->PrepareThemeFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
     if (!gui::NativeAccessibilityAvailable()) return;

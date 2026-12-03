@@ -116,9 +116,9 @@ void PrintroomProof::DrawPage(int sourceWidth, int sourceHeight) {
     ImGui::Dummy(size);
 }
 
-void PrintroomProof::Render(const core::Document* document, bool busy) {
+void PrintroomProof::Render(bool& open, const core::Document* document, bool busy) {
     ImGui::SetNextWindowSize({325, 495}, ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin(WindowTitle, nullptr, ImGuiWindowFlags_NoCollapse)) {
+    if (!ImGui::Begin(WindowTitle, &open, ImGuiWindowFlags_NoCollapse)) {
         ImGui::End();
         return;
     }

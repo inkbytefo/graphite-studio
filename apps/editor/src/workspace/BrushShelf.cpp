@@ -23,8 +23,8 @@ bool IsCurrent(const core::BrushDefinition& definition, const core::BrushParams&
 }
 }
 
-void BrushStudioPanel::RenderShelf(core::BrushParams& active, bool& smudgeVisible, bool& openStudio) {
-    if (!ImGui::Begin(ShelfWindowTitle, nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar |
+void BrushStudioPanel::RenderShelf(bool& open, core::BrushParams& active, bool& smudgeVisible, bool& openStudio) {
+    if (!ImGui::Begin(ShelfWindowTitle, &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar |
             ImGuiWindowFlags_NoScrollWithMouse)) {
         ImGui::End();
         return;

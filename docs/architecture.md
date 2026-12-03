@@ -11,7 +11,7 @@ The desktop and agent are separate applications built around a shared 2D documen
 | [`graphite_render2d`](../modules/render2d/) | Layer composition, blend/mask/adjustment passes, raster texture caching, preview and export readback, and compositing-dependent edits. |
 | [`graphite_settings`](../modules/settings/) | Persistence of the desired graphics backend. |
 | [`graphite_platform`](../modules/platform/) | Native file dialog boundary used by the desktop. |
-| [`GraphiteStudio`](../apps/editor/) | Window shell, workspace and tabs, input, canvas presentation, panels, themes, and native accessibility integration. |
+| [`GraphiteStudio`](../apps/editor/) | Window shell, workspace and tabs, input, canvas presentation, dockable panels, appearance tokens, and native accessibility integration. |
 | [`graphite-agent`](../apps/agent/) | Local JSONL/MCP transport, schema and typed input decoding, editor host, and optional live session. |
 
 ```text

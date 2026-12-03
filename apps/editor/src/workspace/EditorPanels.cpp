@@ -253,19 +253,7 @@ void Workspace::RenderLayers() {
                 draw->AddLine({a.x + 6, center + 3}, {a.x + 12, center + 3}, iconColor);
             }
             const float textX = a.x + (layer.props.clipped ? 16 : 7);
-            if (m_Theme == WorkspaceTheme::Signal) {
-                std::string state = primary ? "Selected" : selected ? "In selection" : "";
-                const auto appendState = [&state](const char* label) {
-                    if (!state.empty()) state += " / ";
-                    state += label;
-                };
-                if (!layer.props.visible) appendState("Hidden");
-                if (layer.props.locked) appendState("Locked");
-                draw->AddText({textX, a.y}, textColor, layer.props.name.c_str());
-                if (!state.empty())
-                    draw->AddText(ImGui::GetFont(), ImGui::GetFontSize() * .77f,
-                        {textX, a.y + ImGui::GetFontSize()}, ImGui::GetColorU32(ImGuiCol_TextDisabled), state.c_str());
-            } else draw->AddText({textX, a.y + (b.y - a.y - ImGui::GetFontSize()) * 0.5f},
+            draw->AddText({textX, a.y + (b.y - a.y - ImGui::GetFontSize()) * 0.5f},
                 textColor, layer.props.name.c_str());
             draw->PopClipRect();
         }

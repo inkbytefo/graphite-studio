@@ -42,14 +42,12 @@ void Workspace::RenderToolbar() {
             const bool selected = m_Canvas.ActiveTool() == tool.tool;
             if (selected) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
             const auto label = std::string(tool.name) + "###Tool";
-            const bool signal = m_Theme == WorkspaceTheme::Signal;
-            const bool activated = signal ? AccessibleButton(label.c_str(), {width, std::max(38.f, ImGui::GetFrameHeight())})
-                : AccessibleIconButton(label.c_str(), {width, 34});
+            const bool activated = AccessibleIconButton(label.c_str(), {width, 34});
             if (activated) m_Tool = tool.tool;
             if (selected) ImGui::PopStyleColor();
             const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
             const auto color = ImGui::GetColorU32(selected ? ActiveAccent() : ImGui::GetStyleColorVec4(ImGuiCol_Text));
-            if (!signal) m_Brand.DrawItemIcon(ToolIcon(tool.tool), 27, color);
+            m_Brand.DrawItemIcon(ToolIcon(tool.tool), 27, color);
             if (selected) ImGui::GetWindowDrawList()->AddLine({lo.x + 1, lo.y + 4}, {lo.x + 1, hi.y - 4}, color, 2);
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
                 const auto shortcut = ToolShortcutLabel(tool.name, tool.key);

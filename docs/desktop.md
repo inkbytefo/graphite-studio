@@ -15,22 +15,18 @@ Use the **Layers** dock for raster and adjustment layers, groups, clipping, visi
 
 **Workspace → Reference panel** opens an independently zoomable/pannable reference. It is not a layer, is not stored in GSP, and does not appear in exports.
 
-## Workspaces
+## Workspace tools
 
-Choose **Workspace → Appearance**. The selected profile and each profile's dock layout are saved locally. **Reset workspace layout** resets only the active profile's layout.
+This branch uses one editor layout. Panel placement is stored separately from earlier versions, and **Workspace → Reset workspace layout** restores the default docking arrangement. Documents and exports are not affected by window placement.
 
-| Workspace | Intended workflow |
-| --- | --- |
-| Silent Orbit | The default graphite-and-gold editor and branded welcome. |
-| Atelier | A wider canvas, a dedicated reference dock, and a brush shelf populated from favorites or a starter set. |
-| Blueprint | A dedicated layer inspector, adaptive pixel rulers, and view-only guides. Guide controls use visible-canvas coordinates. Guides do not snap the artwork, appear in exports, or persist in GSP. |
-| Printroom | The editable canvas next to an A4-shaped grayscale or threshold proof, with orientation and margins. It does not resample or export a stencil, simulate an ICC profile, or establish physical print size. |
-| Signal | High-contrast controls, named tools, a prominent keyboard focus indicator, and explicit layer states. |
+- **Workspace → Brush Shelf** exposes favorite recipes, or a starter set when there are no favorites.
+- **View → Rulers and guides** enables pixel rulers and view-only guides. They do not snap artwork or persist in GSP.
+- **View → Print proof** shows an optional A4-shaped grayscale or threshold proof with orientation and margins. It does not export a stencil, simulate an ICC profile, or establish physical print size.
 
 ## Canvas navigation
 
 **View → Mirror canvas view** (`F4`) flips the canvas view horizontally. **Rotate canvas view left/right** (`Alt+,` / `Alt+.`) steps 15°; the **Canvas angle** slider sets an arbitrary angle. **Reset canvas orientation** returns the tab to its upright, unmirrored view. Mirroring is applied in the source axes before rotation. Each open tab keeps its own orientation. These controls do not change the document, undo history, export, or saved project.
 
-Open **View → Navigator** for an upright overview. Its outline shows the viewport even when it is rotated or mirrored; click or drag to pan. Blueprint guides stay in document coordinates. The axis-aligned rulers return when the view is upright and unmirrored.
+Open **View → Navigator** for an upright overview. Its outline shows the viewport even when it is rotated or mirrored; click or drag to pan. Guides stay in document coordinates. The axis-aligned rulers return when the view is upright and unmirrored.
 
 Use `Ctrl+K` for command search and `F11` for canvas focus. **Workspace → Accessibility** offers UI scale, focus options, and shortcut remapping. `Ctrl+F6` cycles available panels; `Ctrl+Shift+F6` opens accessibility settings. The optional native accessibility bridge is for Linux AT-SPI. See [Build and testing](build-and-testing.md) for configuration and input/platform limits.

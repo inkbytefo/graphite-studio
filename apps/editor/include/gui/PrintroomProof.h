@@ -9,7 +9,7 @@ namespace gui {
 class PrintroomProof {
 public:
     static constexpr const char* WindowTitle = "Print proof";
-    void Render(const core::Document* document, bool busy);
+    void Render(bool& open, const core::Document* document, bool busy);
     void Suspend();
 private:
     struct Source {

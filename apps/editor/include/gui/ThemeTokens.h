@@ -6,22 +6,22 @@ namespace gui::theme {
 
 // Editor colors are functional roles, not sampled artwork colors.
 namespace Editor {
-inline constexpr ImVec4 Canvas{0.103f, 0.100f, 0.091f, 1.0f};
-inline constexpr ImVec4 Accent{0.82f, 0.71f, 0.53f, 1.0f};
-inline constexpr ImVec4 Text{0.91f, 0.89f, 0.84f, 1.0f};
-inline constexpr ImVec4 TextMuted{0.62f, 0.60f, 0.55f, 1.0f};
+inline constexpr ImVec4 Canvas{0.10f, 0.10f, 0.10f, 1.0f};
+inline constexpr ImVec4 Accent{0.66f, 0.78f, 0.95f, 1.0f};
+inline constexpr ImVec4 Text{0.92f, 0.92f, 0.92f, 1.0f};
+inline constexpr ImVec4 TextMuted{0.66f, 0.66f, 0.66f, 1.0f};
 inline constexpr ImVec4 TextError{1.0f, 0.66f, 0.57f, 1.0f};
-inline constexpr ImVec4 Panel{0.147f, 0.143f, 0.130f, 1.0f};
-inline constexpr ImVec4 Input{0.101f, 0.098f, 0.090f, 1.0f};
-inline constexpr ImVec4 Border{0.229f, 0.220f, 0.197f, 1.0f};
-inline constexpr ImVec4 Hover{0.253f, 0.236f, 0.195f, 1.0f};
-inline constexpr ImVec4 Selected{0.315f, 0.269f, 0.201f, 1.0f};
-inline constexpr ImVec4 Button{0.177f, 0.169f, 0.149f, 1.0f};
-inline constexpr ImVec4 Popup{0.170f, 0.163f, 0.147f, 1.0f};
-inline constexpr ImVec4 MenuBar{0.119f, 0.113f, 0.099f, 1.0f};
+inline constexpr ImVec4 Panel{0.15f, 0.15f, 0.15f, 1.0f};
+inline constexpr ImVec4 Input{0.10f, 0.10f, 0.10f, 1.0f};
+inline constexpr ImVec4 Border{0.27f, 0.27f, 0.27f, 1.0f};
+inline constexpr ImVec4 Hover{0.25f, 0.25f, 0.25f, 1.0f};
+inline constexpr ImVec4 Selected{0.22f, 0.29f, 0.38f, 1.0f};
+inline constexpr ImVec4 Button{0.18f, 0.18f, 0.18f, 1.0f};
+inline constexpr ImVec4 Popup{0.17f, 0.17f, 0.17f, 1.0f};
+inline constexpr ImVec4 MenuBar{0.12f, 0.12f, 0.12f, 1.0f};
 inline constexpr ImVec4 DockPreview{Accent.x, Accent.y, Accent.z, 0.58f};
 inline constexpr ImVec4 TextSelection{Accent.x, Accent.y, Accent.z, 0.29f};
-inline constexpr ImVec4 ModalDim{0.04f, 0.03f, 0.02f, 0.70f};
+inline constexpr ImVec4 ModalDim{0.02f, 0.02f, 0.02f, 0.70f};
 inline constexpr ImVec4 PreviewModalDim{0, 0, 0, 0};
 inline constexpr float PreviewModalWidth = 343.0f;
 inline constexpr float PreviewModalSideMargin = 16.0f;

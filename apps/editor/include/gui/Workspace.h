@@ -11,7 +11,6 @@
 #include "gui/ReferencePanel.h"
 #include "gui/NavigatorPanel.h"
 #include "gui/BrushStudioPanel.h"
-#include "gui/WorkspaceThemes.h"
 #include "gui/WorkspaceTabs.h"
 #include "gui/PrintroomProof.h"
 #ifdef GRAPHITE_LIVE_AGENT
@@ -36,9 +35,8 @@ public:
     explicit Workspace(const BrandAssets& brand) : m_Brand(brand) {}
     bool Init(GLFWwindow* window) { m_Tablet.Init(window); return m_Canvas.Init(); }
     void LoadRecentProjects(std::filesystem::path file) { m_Recent.Load(std::move(file)); }
-    void LoadThemes(const std::filesystem::path& configDirectory);
-    void PrepareThemeFrame();
-    void SaveThemeLayout();
+    void LoadLayout(const std::filesystem::path& configDirectory);
+    void SaveLayout();
     void BeginPointerFrame() { m_Tablet.BeginFrame(); }
     void SetGraphicsPreferences(std::filesystem::path path, gfx::Backend preferred, bool recovered, bool overridden);
     void LoadAccessibility(std::filesystem::path file);
@@ -60,7 +58,7 @@ private:
         RasterLayer, Adjustment, Levels, Curves, HueSaturation, BlackWhite, TransformLayer, Duplicate, Delete, MergeDown, MergeVisible, Up, Down,
         AddMask, InvertMask, RemoveMask, NewGroup, GroupLayers, Ungroup, RasterizeGroup, Clip, Unclip, MoveOut,
         Fit, Actual, ZoomIn, ZoomOut, PixelGrid, MirrorView, RotateViewLeft, RotateViewRight, ResetViewOrientation, Navigator,
-        Focus, ResetLayout, Palette, Accessibility, ReferencePanel, BrushStudio
+        Focus, ResetLayout, Palette, Accessibility, ReferencePanel, BrushStudio, Guides, BrushShelf, Proof
     };
     enum class Group { File, Edit, Select, Layer, View, Workspace };
     enum class PathMode { Open, Save, Export };
@@ -158,10 +156,6 @@ private:
     void RemoveCheckpoint(Tab& tab);
     void ScanRecovery();
     void CreateDock(ImGuiID id, ImVec2 size);
-    void RenderAppearanceMenu();
-    void ActivateTheme(WorkspaceTheme theme);
-    void LoadThemeLayout();
-    Docks DefaultDocks(WorkspaceTheme theme) const;
     void AskPath(PathMode mode, std::uint64_t tab = 0);
     bool HandlePath(PathMode mode, std::uint64_t tab, const std::filesystem::path& path, bool replace = false);
     bool Open(const std::filesystem::path& path);
@@ -225,13 +219,9 @@ private:
     bool m_ShowIconLibrary = false;
     bool m_Focus = false, m_Reset = false, m_Quit = false, m_QuitRequested = false;
     Docks m_Docks;
-    WorkspaceTheme m_Theme = WorkspaceTheme::SilentOrbit;
-    std::optional<WorkspaceTheme> m_RequestedTheme;
-    bool m_SelectAtelierLayers = false;
-    std::filesystem::path m_ThemeDirectory;
-    std::string m_ThemeLayoutPath;
-    std::array<std::optional<Docks>, WorkspaceThemes.size()> m_ThemeDocks;
-    std::array<std::string, WorkspaceThemes.size()> m_ThemeLayouts;
+    bool m_ShowGuides = false, m_ShowBrushShelf = false, m_ShowProof = false;
+    bool m_FocusBrushShelf = false, m_FocusProof = false;
+    std::string m_LayoutPath;
     PrintroomProof m_PrintroomProof;
     PropertyEdit m_Property;
     int m_CurvePoint = -1, m_CurveChannel = 0, m_HistogramChannel = 0;

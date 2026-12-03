@@ -10,7 +10,8 @@ namespace {
 
 constexpr ImGuiKeyChord Ctrl = ImGuiMod_Ctrl;
 constexpr ImGuiKeyChord Alt = ImGuiMod_Alt;
-constexpr std::array PanelNames{"Canvas", "Tools", "Layers", "Properties", "Color", "History", ReferencePanel::WindowTitle, NavigatorPanel::WindowTitle};
+constexpr std::array PanelNames{"Canvas", "Tools", "Layers", "Properties", "Color", "History", ReferencePanel::WindowTitle, NavigatorPanel::WindowTitle,
+    BrushStudioPanel::ShelfWindowTitle, PrintroomProof::WindowTitle};
 std::string CommandId(const char* name) { return "command:" + std::string(name); }
 std::string ToolId(std::string_view name) { return "tool:" + std::string(name); }
 
@@ -93,7 +94,7 @@ bool Workspace::SaveAccessibility(const AccessibilitySettings& settings) {
 
 void Workspace::ApplyAccessibility() {
     auto& io = ImGui::GetIO();
-    io.ConfigNavCursorVisibleAlways = m_Accessibility.alwaysShowFocus || m_Theme == WorkspaceTheme::Signal;
+    io.ConfigNavCursorVisibleAlways = m_Accessibility.alwaysShowFocus;
     if (const auto index = std::exchange(m_PendingPanelFocus, {}); index && Active() && !m_Focus) {
         ImGui::SetWindowFocus(PanelNames[*index]);
         ImGui::SetNavCursorVisible(true);
@@ -112,7 +113,8 @@ void Workspace::ApplyAccessibility() {
 
 void Workspace::CyclePanelFocus() {
     if (!Active() || m_Focus) return;
-    const std::array enabled{true, true, m_Docks.layers, m_Docks.properties, m_Docks.color, m_Docks.history, m_Docks.reference, m_Docks.navigator};
+    const std::array enabled{true, true, m_Docks.layers, m_Docks.properties, m_Docks.color, m_Docks.history, m_Docks.reference, m_Docks.navigator,
+        m_ShowBrushShelf, m_ShowProof};
     for (std::size_t i = 0; i < PanelNames.size(); ++i) {
         m_PanelFocusIndex = (m_PanelFocusIndex + 1) % PanelNames.size();
         if (!enabled[m_PanelFocusIndex]) continue;
@@ -124,7 +126,8 @@ void Workspace::CyclePanelFocus() {
 
 void Workspace::RenderPanelFocusMenu() {
     if (!ImGui::BeginMenu("Focus panel", Active() && !m_Focus)) return;
-    const std::array enabled{true, true, m_Docks.layers, m_Docks.properties, m_Docks.color, m_Docks.history, m_Docks.reference, m_Docks.navigator};
+    const std::array enabled{true, true, m_Docks.layers, m_Docks.properties, m_Docks.color, m_Docks.history, m_Docks.reference, m_Docks.navigator,
+        m_ShowBrushShelf, m_ShowProof};
     for (std::size_t i = 0; i < PanelNames.size(); ++i) {
         if (!ImGui::MenuItem(PanelNames[i], nullptr, false, enabled[i])) continue;
         m_PanelFocusIndex = i;

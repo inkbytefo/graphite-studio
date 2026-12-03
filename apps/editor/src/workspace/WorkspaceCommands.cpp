@@ -94,6 +94,9 @@ const Workspace::Command Workspace::Commands[] = {
     {Action::RotateViewLeft, Group::View, "Rotate canvas view left", "Alt+,", Alt | ImGuiKey_Comma},
     {Action::RotateViewRight, Group::View, "Rotate canvas view right", "Alt+.", Alt | ImGuiKey_Period},
     {Action::ResetViewOrientation, Group::View, "Reset canvas orientation", nullptr},
+    {Action::Guides, Group::View, "Rulers and guides", nullptr},
+    {Action::Proof, Group::View, "Print proof", nullptr},
+    {Action::BrushShelf, Group::Workspace, "Brush Shelf", nullptr},
     {Action::Navigator, Group::View, "Navigator", nullptr},
     {Action::Focus, Group::Workspace, "Canvas focus", "F11", ImGuiKey_F11},
     {Action::ResetLayout, Group::Workspace, "Reset workspace layout", nullptr},
@@ -128,7 +131,8 @@ bool Workspace::Enabled(Action action) const {
         return m_Canvas.CanNavigate();
     case Action::ResetViewOrientation:
         return m_Canvas.CanNavigate() && (m_Canvas.Mirrored() || m_Canvas.Rotation() != 0);
-    case Action::Navigator: return !m_Focus;
+    case Action::Guides: return true;
+    case Action::BrushShelf: case Action::Proof: case Action::Navigator: return !m_Focus;
     case Action::Crop: return !m_Canvas.Cropping();
     case Action::TransformLayer: return layer && layer->image && layer->props.visible && !layer->props.locked;
     case Action::ResetCrop: return layers.CanvasBounds() != layers.SourceBounds();
@@ -184,6 +188,15 @@ void Workspace::Execute(Action action) {
     case Action::RotateViewLeft: m_Canvas.SetRotation(m_Canvas.Rotation() - 15); return;
     case Action::RotateViewRight: m_Canvas.SetRotation(m_Canvas.Rotation() + 15); return;
     case Action::ResetViewOrientation: m_Canvas.ResetOrientation(); return;
+    case Action::Guides: m_ShowGuides = !m_ShowGuides; return;
+    case Action::BrushShelf:
+        m_ShowBrushShelf = !m_ShowBrushShelf;
+        m_FocusBrushShelf = m_ShowBrushShelf;
+        return;
+    case Action::Proof:
+        m_ShowProof = !m_ShowProof;
+        m_FocusProof = m_ShowProof;
+        return;
     case Action::Navigator:
         m_Docks.navigator = !m_Docks.navigator;
         m_FocusNavigator = m_Docks.navigator;
@@ -198,6 +211,7 @@ void Workspace::Execute(Action action) {
     using namespace core::commands;
     switch (action) {
     case Action::ReferencePanel: case Action::BrushStudio: case Action::Navigator:
+    case Action::Guides: case Action::BrushShelf: case Action::Proof:
     case Action::MirrorView: case Action::RotateViewLeft: case Action::RotateViewRight:
     case Action::ResetViewOrientation: break;
     case Action::New: m_ShowNew = true; break;
@@ -300,7 +314,7 @@ void Workspace::Execute(Action action) {
     case Action::ZoomOut: m_Canvas.ZoomStep(false); break;
     case Action::PixelGrid: m_Canvas.ShowGrid() = !m_Canvas.ShowGrid(); break;
     case Action::Focus: m_Focus = !m_Focus; m_LastTabDrawn = 0; break;
-    case Action::ResetLayout: m_Reset = true; m_Focus = false; m_Docks = {}; break;
+    case Action::ResetLayout: m_Reset = true; m_Focus = false; m_Docks = {}; m_ShowBrushShelf = m_ShowProof = m_ShowGuides = false; break;
     case Action::Accessibility: m_ShowAccessibility = true; break;
     case Action::Palette: m_ShowPalette = true; m_Search.fill(0); m_PaletteIndex = 0; break;
     }
@@ -334,10 +348,7 @@ void Workspace::RenderShortcuts() {
 
 void Workspace::RenderMenu(GLFWwindow* window) {
     if (!ImGui::BeginMenuBar()) return;
-    if (m_Theme == WorkspaceTheme::Printroom) {
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted("G  GRAPHITE STUDIO");
-    } else m_Brand.DrawWordmark();
+    m_Brand.DrawWordmark();
     ImGui::Dummy({9, 0});
     for (int index = 0; index <= static_cast<int>(Group::Workspace); ++index) {
         if (!ImGui::BeginMenu(GroupName(static_cast<Group>(index)))) continue;
@@ -346,6 +357,9 @@ void Workspace::RenderMenu(GLFWwindow* window) {
             const bool toggled = (command.action == Action::Focus && m_Focus) ||
                 (command.action == Action::PixelGrid && m_Canvas.ShowGrid()) ||
                 (command.action == Action::MirrorView && m_Canvas.Mirrored()) ||
+                (command.action == Action::Guides && m_ShowGuides) ||
+                (command.action == Action::BrushShelf && m_ShowBrushShelf) ||
+                (command.action == Action::Proof && m_ShowProof) ||
                 (command.action == Action::Navigator && m_Docks.navigator) ||
                 (command.action == Action::ReferencePanel && m_Docks.reference) ||
                 (command.action == Action::BrushStudio && m_ShowBrushStudio);
@@ -364,8 +378,6 @@ void Workspace::RenderMenu(GLFWwindow* window) {
             ImGui::EndDisabled();
         }
         if (index == static_cast<int>(Group::Workspace)) {
-            ImGui::Separator();
-            RenderAppearanceMenu();
             ImGui::Separator();
             ImGui::MenuItem("Layers", nullptr, &m_Docks.layers);
             ImGui::MenuItem("Properties", nullptr, &m_Docks.properties);
