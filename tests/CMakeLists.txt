@@ -1,4 +1,6 @@
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME repository-hygiene COMMAND Python3::Interpreter
+    "${CMAKE_CURRENT_SOURCE_DIR}/RepositoryHygiene.py" "${PROJECT_SOURCE_DIR}")
 if(TARGET GraphiteStudio)
     add_executable(graphite_accessibility_tests AccessibilityTests.cpp ${PROJECT_SOURCE_DIR}/apps/editor/src/accessibility/Accessibility.cpp)
     target_include_directories(graphite_accessibility_tests PRIVATE ${PROJECT_SOURCE_DIR}/apps/editor/include)
@@ -19,6 +21,12 @@ if(TARGET GraphiteStudio)
     target_include_directories(graphite_blueprint_ruler_tests PRIVATE ${PROJECT_SOURCE_DIR}/apps/editor/include)
     target_link_libraries(graphite_blueprint_ruler_tests PRIVATE graphite_imgui graphite_document)
     add_test(NAME editor-blueprint-rulers COMMAND graphite_blueprint_ruler_tests)
+    add_executable(graphite_brush_studio_catalog_tests
+        ${PROJECT_SOURCE_DIR}/apps/editor/tests/BrushStudioCatalogTests.cpp
+        ${PROJECT_SOURCE_DIR}/apps/editor/src/workspace/BrushStudioCatalog.cpp)
+    target_include_directories(graphite_brush_studio_catalog_tests PRIVATE ${PROJECT_SOURCE_DIR}/apps/editor/include)
+    target_link_libraries(graphite_brush_studio_catalog_tests PRIVATE graphite_document)
+    add_test(NAME editor-brush-studio-catalog COMMAND graphite_brush_studio_catalog_tests "${CMAKE_CURRENT_BINARY_DIR}")
 endif()
 if(TARGET GraphiteStudio AND UNIX AND NOT APPLE AND GLFW_BUILD_X11 AND TARGET X11::Xi)
     add_executable(graphite_x11_tablet_tests X11TabletTests.cpp ${PROJECT_SOURCE_DIR}/apps/editor/src/input/X11TabletState.cpp)

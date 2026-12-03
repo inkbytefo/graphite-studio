@@ -17,7 +17,7 @@ Icon ToolIcon(Tool tool) {
     case Tool::Hand: return Icon::Hand;
     case Tool::Zoom: return Icon::Zoom;
     case Tool::Gradient: return Icon::Gradient;
-    case Tool::Smudge: return Icon::HealingBrush;
+    case Tool::Smudge: return Icon::Smudge;
     case Tool::BrushPath: return Icon::Pen;
     }
     return Icon::Brush;

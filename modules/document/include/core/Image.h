@@ -27,7 +27,6 @@ public:
     // Getters
     int GetWidth() const { return m_Width; }
     int GetHeight() const { return m_Height; }
-    int GetChannels() const { return m_Channels; }
     const unsigned char* GetPixels() const { return m_Pixels.data(); }
     unsigned char* GetPixels() { return m_Pixels.data(); }
 

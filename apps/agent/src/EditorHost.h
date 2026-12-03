@@ -25,6 +25,7 @@ private:
     core::Document& RequireRevision(const Json& args) const;
     Json Describe() const;
     bool Edit(core::Document& doc, const Json& edit);
+    bool EditPaint(core::Document& doc, const Json& edit, core::Layer& layer, const std::string& operation);
     std::filesystem::path Resolve(const Json& args, bool input) const;
     Result Preview(const Json& args);
     Result DescribeOutputJob(OutputJobs::Job& job);
@@ -40,5 +41,4 @@ private:
     OutputJobs m_OutputJobs;
 };
 
-std::string Base64(const core::Bytes& bytes);
 }

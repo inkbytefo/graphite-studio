@@ -30,9 +30,14 @@ add_executable(GraphiteStudio
     src/shell/Application.cpp
     src/design/ImGuiRenderer.cpp
     src/workspace/CanvasView.cpp
+    src/workspace/CanvasInput.cpp
+    src/workspace/CanvasCrop.cpp
+    src/workspace/CanvasDrawing.cpp
     src/workspace/PaintDraft.cpp
     src/workspace/ReferencePanel.cpp
     src/workspace/BrushStudioPanel.cpp
+    src/workspace/BrushStudioCatalog.cpp
+    src/workspace/BrushStudioPreview.cpp
     src/input/TabletInput.cpp
     src/design/Theme.cpp
     src/design/WorkspaceThemes.cpp
@@ -49,6 +54,10 @@ add_executable(GraphiteStudio
     src/shell/RecentProjects.cpp
     src/shell/DocumentPresets.cpp
     src/workspace/Workspace.cpp
+    src/workspace/WorkspaceCommands.cpp
+    src/workspace/WorkspaceDocuments.cpp
+    src/workspace/WorkspaceLayout.cpp
+    src/workspace/WorkspaceTabs.cpp
     src/workspace/Toolbar.cpp
     src/workspace/EditorPanels.cpp
     src/workspace/ToneControls.cpp

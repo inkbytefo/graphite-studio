@@ -366,12 +366,4 @@ bool ClearSelectionPixels(Document& document) {
     return true;
 }
 
-bool CanMergeDown(const Document& document) {
-    return static_cast<bool>(PlanGroupRender(document.layers, GroupRenderAction::MergeDown));
-}
-
-bool CanMergeVisible(const Document& document) {
-    return static_cast<bool>(PlanGroupRender(document.layers, GroupRenderAction::MergeVisible));
-}
-
 } // namespace core::commands

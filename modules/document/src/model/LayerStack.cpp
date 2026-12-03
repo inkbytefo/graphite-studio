@@ -136,11 +136,6 @@ bool LayerStack::Ungroup(std::uint64_t id) {
     return true;
 }
 
-bool LayerStack::HasHierarchy() const {
-    return std::any_of(m_Layers.begin(), m_Layers.end(),
-        [](const auto& layer) { return layer->props.kind == LayerKind::Group || layer->props.clipped; });
-}
-
 std::size_t LayerStack::RasterBytes() const {
     std::size_t size = 0;
     for (const auto& layer : m_Layers) {

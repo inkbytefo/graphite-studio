@@ -64,7 +64,6 @@ public:
     int Sibling(std::uint64_t id, int direction) const;
     bool CanReparent(std::uint64_t id, std::uint64_t parent) const;
     bool SetParent(std::uint64_t id, std::uint64_t parent);
-    bool HasHierarchy() const;
 
     Layer* Insert(int index, LayerProperties props, Bytes image = {}, Bytes mask = {});
     LayerTreeError ValidateDuplicate(std::uint64_t id) const;

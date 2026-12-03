@@ -11,6 +11,7 @@
 #include "gui/ReferencePanel.h"
 #include "gui/BrushStudioPanel.h"
 #include "gui/WorkspaceThemes.h"
+#include "gui/WorkspaceTabs.h"
 #include "gui/PrintroomProof.h"
 #ifdef GRAPHITE_LIVE_AGENT
 #include "agent/LiveSession.h"
@@ -86,14 +87,7 @@ private:
         const char* shortcut;
         ImGuiKeyChord chord = 0;
     };
-    struct Tab {
-        std::uint64_t id;
-        std::unique_ptr<core::Document> document;
-        std::unique_ptr<ViewState> view;
-        std::filesystem::path checkpoint;
-        std::uint64_t savedCheckpoint = 0;
-        double recoveryDue = 0;
-    };
+    using Tab = WorkspaceTabs::Tab;
     struct Docks {
         bool layers = true, properties = true, history = true, color = true, reference = false;
     };
@@ -114,6 +108,9 @@ private:
     void Queue(Action action) { m_Action = action; }
     bool Enabled(Action action) const;
     void Execute(Action action);
+    void ProcessCloseRequests();
+    void ProcessPendingEdits();
+    void ProcessOpenRequests();
     void RenderShortcuts();
     void RenderAccessibility();
     void RenderGraphicsSettings();
@@ -129,7 +126,7 @@ private:
     std::string ToolShortcutLabel(std::string_view name, ImGuiKeyChord fallback) const;
     void RenderMenu(GLFWwindow* window);
     void RenderOptions();
-    void RenderCanvas(ImVec2 size);
+    void RenderCanvas();
     void RenderToolbar();
     void RenderLayers();
     void RenderProperties();
@@ -211,8 +208,8 @@ private:
     std::unique_ptr<agent::LiveSession> m_Live;
     bool m_HadAgentReview = false;
 #endif
-    std::vector<Tab> m_Tabs;
-    std::uint64_t m_Current = 0, m_NextId = 1, m_Activate = 0, m_LastTabDrawn = 0;
+    WorkspaceTabs m_Tabs;
+    std::uint64_t m_Current = 0, m_Activate = 0, m_LastTabDrawn = 0;
     std::uint64_t m_ClosePrompt = 0, m_SaveThenClose = 0;
     const BrandAssets& m_Brand;
     RecentProjects m_Recent;

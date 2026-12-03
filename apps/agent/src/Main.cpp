@@ -22,10 +22,26 @@ Json RpcError(Json id, int code, const std::string& message) {
     return {{"jsonrpc", "2.0"}, {"id", std::move(id)}, {"error", {{"code", code}, {"message", message}}}};
 }
 
+std::string Base64(const core::Bytes& bytes) {
+    constexpr char Alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string result;
+    result.reserve((bytes.size() + 2) / 3 * 4);
+    for (size_t i = 0; i < bytes.size(); i += 3) {
+        const unsigned a = bytes[i];
+        const unsigned b = i + 1 < bytes.size() ? bytes[i + 1] : 0;
+        const unsigned c = i + 2 < bytes.size() ? bytes[i + 2] : 0;
+        result.push_back(Alphabet[a >> 2]);
+        result.push_back(Alphabet[((a & 3) << 4) | (b >> 4)]);
+        result.push_back(i + 1 < bytes.size() ? Alphabet[((b & 15) << 2) | (c >> 6)] : '=');
+        result.push_back(i + 2 < bytes.size() ? Alphabet[c & 63] : '=');
+    }
+    return result;
+}
+
 Json ToolOutput(Result result) {
     Json content = Json::array({{{"type", "text"}, {"text", result.data.dump(-1, ' ', false, Json::error_handler_t::replace)}}});
     if (!result.png.empty())
-        content.push_back({{"type", "image"}, {"data", agent::Base64(result.png)}, {"mimeType", "image/png"}});
+        content.push_back({{"type", "image"}, {"data", Base64(result.png)}, {"mimeType", "image/png"}});
     return {{"content", std::move(content)}, {"structuredContent", std::move(result.data)}, {"isError", false}};
 }
 
@@ -77,7 +93,7 @@ Json Cli(EditorHost* local, const agent::LiveTransport* live, const Json& reques
         ? Result{{{"tools", live ? agent::LiveTransport::Tools() : EditorHost::Tools()}}, {}}
         : (live ? live->Call(name, args) : local->Call(name, args));
     auto data = result.data;
-    if (!result.png.empty()) data["image_base64"] = agent::Base64(result.png);
+    if (!result.png.empty()) data["image_base64"] = Base64(result.png);
     return {{"ok", true}, {"result", std::move(data)}};
 }
 

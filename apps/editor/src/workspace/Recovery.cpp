@@ -117,7 +117,7 @@ void Workspace::RenderRecovery() {
             ImGui::PushID(i);
             const auto& file = m_RecoveryFiles[i];
             if (ImGui::Selectable(core::PathText(file.path.filename()).c_str(), false, ImGuiSelectableFlags_NoAutoClosePopups) &&
-                m_Tabs.size() < 8) {
+                m_Tabs.HasRoom()) {
                 m_RecoveryJob = file.path;
                 ImGui::CloseCurrentPopup();
             }

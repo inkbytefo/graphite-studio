@@ -4,6 +4,11 @@ import xml.etree.ElementTree as ET
 
 REQUIRED = {
     "editor-accessibility-settings",
+    "editor-workspace-themes",
+    "editor-printroom-proof",
+    "editor-blueprint-rulers",
+    "editor-brush-studio-catalog",
+    "repository-hygiene",
     "editor-x11-tablet-adapter",
     "editor-core",
     "editor-bgfx-opengl",

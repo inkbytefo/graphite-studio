@@ -88,8 +88,10 @@ private:
     void DrawPaintPreviewNote(ImDrawList& draw) const;
     core::commands::Gradient DraftGradient() const;
     core::commands::BrushPath DraftPath() const;
+    static float SteppedZoom(float current, bool in);
     void ZoomAt(float zoom, ImVec2 anchor);
     void DrawImage(ImDrawList* draw);
+    void DrawBrushCursor(ImDrawList* draw, bool hovered) const;
     void Sample(int x, int y);
 
     core::Document* m_Document = nullptr;

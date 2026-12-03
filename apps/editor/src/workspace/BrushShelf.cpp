@@ -30,13 +30,7 @@ void BrushStudioPanel::RenderShelf(core::BrushParams& active, bool& smudgeVisibl
         return;
     }
 
-    std::vector<const core::BrushDefinition*> brushes;
-    const auto collect = [&](const auto& definitions) {
-        for (const auto& brush : definitions)
-            if (m_Favorites.contains(brush.id)) brushes.push_back(&brush);
-    };
-    collect(core::BuiltinBrushes());
-    collect(m_Presets);
+    auto brushes = m_Catalog.Matching({}, {}, true);
     const bool usingFallback = brushes.empty();
     if (usingFallback)
         for (const auto* id : StarterIds)
@@ -63,7 +57,7 @@ void BrushStudioPanel::RenderShelf(core::BrushParams& active, bool& smudgeVisibl
 
     if (ImGui::BeginChild("##ShelfCards", {0, 0}, ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar)) {
         constexpr float Insets = 8.f;
-        constexpr float Aspect = static_cast<float>(ThumbnailWidth) / ThumbnailHeight;
+        constexpr float Aspect = static_cast<float>(BrushStudioPreview::ThumbnailWidth) / BrushStudioPreview::ThumbnailHeight;
         const float cardHeight = std::clamp(availableHeight - ImGui::GetStyle().ScrollbarSize - 2.0f,
             ImGui::GetFrameHeight(), ImGui::GetFrameHeight() + 27.0f);
         const float cardWidth = std::clamp(ImGui::CalcTextSize("Visible-Layer Blend").x + Insets * 2, 118.f, 230.f);
@@ -99,7 +93,7 @@ void BrushStudioPanel::RenderShelf(core::BrushParams& active, bool& smudgeVisibl
             const auto imageY = at.y + labelHeight + 7.f;
             const auto imageHeight = std::min((cardWidth - Insets * 2) / Aspect, end.y - imageY - 4.f);
             if (imageHeight >= 6.f)
-                if (const auto view = Thumbnail(brush))
+                if (const auto view = m_Preview.Thumbnail(brush))
                     draw->AddImage(static_cast<ImTextureID>(view.UiId()), {at.x + Insets, imageY},
                         {at.x + Insets + imageHeight * Aspect, imageY + imageHeight});
             draw->PopClipRect();

@@ -1,41 +1,41 @@
-# Graphite Studio architecture
+# Graphite architecture
 
-Graphite is one repository with a CPU-only document library, a BGFX 2D renderer and two product entry points. CMake dependencies enforce ownership; folders follow the targets. The refactor does not change GSP, the JSONL/MCP protocol, or the Silent Orbit assets and theme.
+The desktop and agent are separate applications built around a shared 2D document model. The editor owns interaction and layout. The agent owns protocol validation and message dispatch. Both use the document commands and renderer rather than maintaining separate painting engines.
 
-| Path | Responsibility | Internal build dependencies |
-| --- | --- | --- |
-| `modules/document` | Raster and layer model, history, document commands, brush and selection; project codec, recovery and CPU image codecs | None |
-| `modules/graphics` | BGFX device and native window bridge, resources and embedded shader programs | None |
-| `modules/render2d` | Composition, passes, preview/readback, renderer-side raster cache, composite export and render-backed edits | Document, graphics |
-| `modules/settings` | Read and atomically save the selected graphics backend | Document, graphics |
-| `modules/platform` | Native file-dialog adapter | None |
-| `apps/editor` | Desktop application wiring, workspace, view and input, accessibility, theme and assets | Renderer, settings, platform; optional agent host |
-| `apps/agent` | JSONL/MCP CLI, live transport, editor host, background outputs | Renderer and document operations |
-| `tests`, `benchmarks` | Executable behavior checks and performance measurements | Only the targets under test |
+## Boundaries
 
-The CPU document owns pixels, undo snapshots and a bounded revision journal. The renderer owns GPU textures. Each renderer can independently update from a previous revision; a missed journal window triggers a full upload. A weak lifetime marker prevents a recycled raster address from reusing an old GPU texture. BGFX remains the only rendering implementation; the settings selector chooses an API inside BGFX, not another Graphite engine. A future 3D renderer can sit beside `modules/render2d` and share `modules/graphics`; no 3D code or plugin ABI is introduced here.
+| Target | Ownership |
+| --- | --- |
+| [`graphite_document`](../modules/document/) | CPU raster storage and layer topology, selection, brush dynamics and paint, undo/history, GSP/image I/O, staged writes, and recovery snapshots. No window-system or GPU dependency. |
+| [`graphite_gfx`](../modules/graphics/) | BGFX device, backend selection, textures, and compiled shaders. |
+| [`graphite_render2d`](../modules/render2d/) | Layer composition, blend/mask/adjustment passes, raster texture caching, preview and export readback, and compositing-dependent edits. |
+| [`graphite_settings`](../modules/settings/) | Persistence of the desired graphics backend. |
+| [`graphite_platform`](../modules/platform/) | Native file dialog boundary used by the desktop. |
+| [`GraphiteStudio`](../apps/editor/) | Window shell, workspace and tabs, input, canvas presentation, panels, themes, and native accessibility integration. |
+| [`graphite-agent`](../apps/agent/) | Local JSONL/MCP transport, schema and typed input decoding, editor host, and optional live session. |
 
-## Building and testing
-
-```sh
-cmake --preset document-only
-cmake --build --preset document-only
-ctest --preset document-only
+```text
+desktop input / local agent request
+              |
+        validated command
+              |
+ document state + undo history (CPU)
+              |
+       raster texture cache
+              |
+     BGFX 2D composition (GPU)
+              |
+  canvas / bounded preview / image export
 ```
 
-This preset disables both entry points, benchmarks and dependency downloads. It requires CMake, Ninja, a C++20 toolchain and Python for the tests, not a GPU/display SDK. It checks the brush, undo/redo, project codec, recovery worker and include boundaries. The full Linux acceptance is `bash ci/linux.sh build` then `bash ci/linux.sh test`. Executable names and build-root paths are unchanged. Configure with
-`-DGRAPHITE_BUILD_AGENT=OFF` for desktop without the live agent, or with
-`-DGRAPHITE_BUILD_DESKTOP=OFF -DGRAPHITE_BUILD_AGENT=ON` for the CLI/MCP
-agent without the desktop or ImGui. The standalone agent still needs the BGFX
-renderer for GPU-backed outputs.
+Ordinary CPU edits can be tested with the offline preset. Compositing-dependent operations such as merged-visible Smudge, merging, and flattened export need a renderer. A staged paint draft keeps its own preview until application, so canceling a draft does not commit to the document. GPU resources and readback are handled on the device-owning thread; asynchronous output can hand captured data to the writer.
 
-## Worktrees
+## Application code map
 
-Use one Git worktree and one build directory per active branch so CMake caches and edits stay isolated. Run `git worktree list` before creating another checkout; a branch already checked out elsewhere should be opened in its existing working directory. To open this branch without switching your existing checkout:
+- **Desktop:** `Workspace` orchestrates a frame. Document/tab lifecycle, command routing, and dock layout are separate implementation units. Canvas geometry, pointer routing, crop interactions, drawing, and paint drafts have separate responsibilities. Brush Studio separates catalog persistence and brush preview state from panel presentation.
+- **Agent:** `EditorHost` owns the session/document lifecycle. Schema construction, typed argument validation, inspection, document edits, and paint edits live in separate units. See [Local automation](automation.md) for the supported interface.
+- **Assets:** `resources/` holds the retained Silent Orbit artwork, SVG sources, and PNG assets used by the editor. The [brand asset tool](../tools/render_brand_assets.py) rebuilds the checked-in PNGs using Inkscape; [CMake](../cmake/EmbedBrandAssets.cmake) embeds runtime assets. Authoring files are intentionally kept even when only their generated output is read at runtime.
 
-```sh
-git fetch origin
-git worktree add --track -b work/bgfx-modular-architecture ../graphite-modular origin/work/bgfx-modular-architecture
-```
+## Where a change belongs
 
-The parent is `work/bgfx-2d-rhi` at `08ef6d1`. Do not merge back or push to the parent branch as part of this refactor.
+Put document mutations in shared core command code if they do not need graphics. Put GPU behavior in graphics/render2d. The desktop owns gestures and frontend preferences; the agent owns wire-level schema and parsing. Avoid exposing ImGui/GLFW/BGFX through the document target, and verify any shared editing change through both the CPU tests and its actual application entry points. See [Build and testing](build-and-testing.md).

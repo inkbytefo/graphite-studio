@@ -48,7 +48,5 @@ bool RemoveMask(Document& document);
 bool InvertMask(Document& document);
 bool ClearSelectionPixels(Document& document);
 bool CanPaint(const Document& document);
-bool CanMergeDown(const Document& document);
-bool CanMergeVisible(const Document& document);
 
 } // namespace core::commands

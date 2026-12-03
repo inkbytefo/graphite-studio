@@ -27,15 +27,6 @@ bool Upload(gfx::Texture& texture, const core::Image& image) {
         texture.Upload(0, 0, image.GetWidth(), image.GetHeight(), image.GetPixels(), std::size_t(image.GetWidth()) * 4);
 }
 
-bool IsPlanned(Icon icon) {
-    switch (icon) {
-    case Icon::CloneStamp: case Icon::Crop: case Icon::Dodge:
-    case Icon::Gradient: case Icon::HealingBrush: case Icon::HistoryBrush:
-    case Icon::MagicWand: case Icon::PathSelection: case Icon::Pen:
-    case Icon::Shape: case Icon::Text: return true;
-    default: return false;
-    }
-}
 }
 
 bool BrandAssets::Init() {
@@ -88,16 +79,14 @@ void BrandAssets::RenderLibrary(bool& open) const {
                 const auto icon = static_cast<Icon>(index);
                 ImGui::TableNextColumn();
                 ImGui::Dummy({25, 26});
-                DrawItemIcon(icon, 23, ImGui::GetColorU32(IsPlanned(icon) ? Muted : Gold));
+                DrawItemIcon(icon, 23, ImGui::GetColorU32(ActiveAccent()));
                 ImGui::SameLine();
                 ImGui::AlignTextToFramePadding();
                 ImGui::TextUnformatted(Labels[index]);
-                if (IsPlanned(icon)) ImGui::SetItemTooltip("Planned tool");
             }
             ImGui::PopStyleVar();
             ImGui::EndTable();
         }
-        ImGui::TextDisabled("Dimmed icons are for planned tools.");
     }
     ImGui::End();
 }

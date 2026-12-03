@@ -24,3 +24,8 @@ imgui.ini
 
 # Local runtime logs
 /console.log
+
+# Python tooling and native smoke tests
+.venv/
+__pycache__/
+*.py[cod]
