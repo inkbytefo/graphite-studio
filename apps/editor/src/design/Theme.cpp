@@ -28,6 +28,7 @@ void ApplyGraphiteTheme() {
     c[ImGuiCol_Text] = tokens::Text;
     c[ImGuiCol_TextDisabled] = tokens::TextMuted;
     c[ImGuiCol_WindowBg] = tokens::Panel;
+    c[ImGuiCol_ChildBg] = tokens::Panel;
     c[ImGuiCol_PopupBg] = tokens::Popup;
     c[ImGuiCol_Border] = c[ImGuiCol_Separator] = tokens::Border;
     c[ImGuiCol_FrameBg] = tokens::Input;
@@ -39,10 +40,10 @@ void ApplyGraphiteTheme() {
     c[ImGuiCol_ButtonHovered] = c[ImGuiCol_HeaderHovered] = tokens::Hover;
     c[ImGuiCol_ButtonActive] = c[ImGuiCol_HeaderActive] = tokens::Selected;
     c[ImGuiCol_Header] = tokens::Button;
-    c[ImGuiCol_Tab] = c[ImGuiCol_TabDimmed] = tokens::Input;
+    c[ImGuiCol_Tab] = c[ImGuiCol_TabDimmed] = tokens::MenuBar;
     c[ImGuiCol_TabHovered] = tokens::Hover;
-    c[ImGuiCol_TabSelected] = c[ImGuiCol_TabDimmedSelected] = tokens::Selected;
-    c[ImGuiCol_TabSelectedOverline] = tokens::Accent;
+    c[ImGuiCol_TabSelected] = c[ImGuiCol_TabDimmedSelected] = tokens::Input;
+    c[ImGuiCol_TabSelectedOverline] = c[ImGuiCol_TabDimmedSelectedOverline] = tokens::Accent;
     c[ImGuiCol_DockingEmptyBg] = tokens::Canvas;
     c[ImGuiCol_DockingPreview] = tokens::DockPreview;
     c[ImGuiCol_CheckMark] = c[ImGuiCol_SliderGrab] = c[ImGuiCol_SliderGrabActive] = tokens::Accent;

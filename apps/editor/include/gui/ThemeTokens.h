@@ -6,20 +6,20 @@ namespace gui::theme {
 
 // Editor colors are functional roles, not sampled artwork colors.
 namespace Editor {
-inline constexpr ImVec4 Canvas{0.10f, 0.10f, 0.10f, 1.0f};
-inline constexpr ImVec4 Accent{0.66f, 0.78f, 0.95f, 1.0f};
-inline constexpr ImVec4 Text{0.92f, 0.92f, 0.92f, 1.0f};
-inline constexpr ImVec4 TextMuted{0.66f, 0.66f, 0.66f, 1.0f};
+inline constexpr ImVec4 Canvas{0.075f, 0.075f, 0.080f, 1.0f};
+inline constexpr ImVec4 Accent{0.62f, 0.78f, 0.98f, 1.0f};
+inline constexpr ImVec4 Text{0.93f, 0.93f, 0.94f, 1.0f};
+inline constexpr ImVec4 TextMuted{0.75f, 0.75f, 0.77f, 1.0f};
 inline constexpr ImVec4 TextError{1.0f, 0.66f, 0.57f, 1.0f};
-inline constexpr ImVec4 Panel{0.15f, 0.15f, 0.15f, 1.0f};
-inline constexpr ImVec4 Input{0.10f, 0.10f, 0.10f, 1.0f};
-inline constexpr ImVec4 Border{0.27f, 0.27f, 0.27f, 1.0f};
-inline constexpr ImVec4 Hover{0.25f, 0.25f, 0.25f, 1.0f};
-inline constexpr ImVec4 Selected{0.22f, 0.29f, 0.38f, 1.0f};
-inline constexpr ImVec4 Button{0.18f, 0.18f, 0.18f, 1.0f};
-inline constexpr ImVec4 Popup{0.17f, 0.17f, 0.17f, 1.0f};
-inline constexpr ImVec4 MenuBar{0.12f, 0.12f, 0.12f, 1.0f};
-inline constexpr ImVec4 DockPreview{Accent.x, Accent.y, Accent.z, 0.58f};
+inline constexpr ImVec4 Panel{0.133f, 0.133f, 0.141f, 1.0f};
+inline constexpr ImVec4 Input{0.183f, 0.183f, 0.193f, 1.0f};
+inline constexpr ImVec4 Border{0.247f, 0.247f, 0.263f, 1.0f};
+inline constexpr ImVec4 Hover{0.218f, 0.218f, 0.231f, 1.0f};
+inline constexpr ImVec4 Selected{0.205f, 0.263f, 0.335f, 1.0f};
+inline constexpr ImVec4 Button{0.169f, 0.169f, 0.181f, 1.0f};
+inline constexpr ImVec4 Popup{0.177f, 0.177f, 0.189f, 1.0f};
+inline constexpr ImVec4 MenuBar{0.112f, 0.112f, 0.119f, 1.0f};
+inline constexpr ImVec4 DockPreview{Accent.x, Accent.y, Accent.z, 0.38f};
 inline constexpr ImVec4 TextSelection{Accent.x, Accent.y, Accent.z, 0.29f};
 inline constexpr ImVec4 ModalDim{0.02f, 0.02f, 0.02f, 0.70f};
 inline constexpr ImVec4 PreviewModalDim{0, 0, 0, 0};
@@ -34,10 +34,10 @@ inline constexpr ImVec2 FramePadding{9, 6};
 inline constexpr ImVec2 ItemSpacing{8, 7};
 inline constexpr ImVec2 ItemInnerSpacing{6, 4};
 inline constexpr ImVec2 WindowMinSize{46, 48};
-inline constexpr float WindowRounding = 0;
-inline constexpr float FrameRounding = 3;
-inline constexpr float PopupRounding = 5;
-inline constexpr float TabRounding = 3;
+inline constexpr float WindowRounding = 8;
+inline constexpr float FrameRounding = 5;
+inline constexpr float PopupRounding = 9;
+inline constexpr float TabRounding = 5;
 inline constexpr float ScrollbarRounding = 3;
 inline constexpr float GrabRounding = 2;
 inline constexpr float WindowBorderSize = 1;
@@ -46,18 +46,18 @@ inline constexpr float ScrollbarSize = 10;
 inline constexpr float BodyFontSize = 15.0f;
 }
 
-// The dark gallery is a branded surface. Its accent is reserved for the primary action.
+// The welcome UI uses the same roles; gallery artwork retains its original colors.
 namespace Welcome {
-inline constexpr ImU32 ImageMatte = IM_COL32(25, 23, 20, 255);
-inline constexpr ImU32 TitleText = IM_COL32(237, 224, 200, 255);
-inline constexpr ImU32 SecondaryText = IM_COL32(177, 163, 143, 255);
-inline constexpr ImU32 Divider = IM_COL32(80, 69, 56, 255);
-inline constexpr ImU32 CardCaption = IM_COL32(36, 32, 27, 255);
-inline constexpr ImU32 PrimaryShortcut = IM_COL32(76, 57, 35, 255);
-inline constexpr ImVec4 Primary{.88f, .76f, .57f, 1};
-inline constexpr ImVec4 PrimaryHover{.96f, .84f, .65f, 1};
-inline constexpr ImVec4 PrimaryPressed{.79f, .65f, .45f, 1};
-inline constexpr ImVec4 PrimaryText{.13f, .10f, .07f, 1};
+inline constexpr ImU32 ImageMatte = IM_COL32(27, 27, 29, 255);
+inline constexpr ImU32 TitleText = IM_COL32(237, 237, 240, 255);
+inline constexpr ImU32 SecondaryText = IM_COL32(191, 191, 196, 255);
+inline constexpr ImU32 Divider = IM_COL32(63, 63, 67, 255);
+inline constexpr ImU32 CardCaption = IM_COL32(36, 36, 39, 255);
+inline constexpr ImU32 PrimaryShortcut = IM_COL32(33, 45, 65, 255);
+inline constexpr ImVec4 Primary = Editor::Accent;
+inline constexpr ImVec4 PrimaryHover{.72f, .84f, .99f, 1};
+inline constexpr ImVec4 PrimaryPressed{.55f, .71f, .92f, 1};
+inline constexpr ImVec4 PrimaryText{.08f, .09f, .11f, 1};
 
 inline constexpr float MaxWidth = 1180.0f;
 inline constexpr float HorizontalMargin = 48.0f;

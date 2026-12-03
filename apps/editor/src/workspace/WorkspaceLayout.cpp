@@ -2,6 +2,7 @@
 #include "gui/BrandAssets.h"
 #include "core/Document.h"
 #include "gui/Theme.h"
+#include "gui/NativeAccessibility.h"
 #include "gui/WelcomeScreen.h"
 #include "imgui_internal.h"
 #include <algorithm>
@@ -27,11 +28,11 @@ void Workspace::CreateDock(ImGuiID id, ImVec2 size) {
     ImGui::DockBuilderAddNode(id, ImGuiDockNodeFlags_DockSpace);
     ImGui::DockBuilderSetNodeSize(id, size);
     ImGuiID left, right, middle, inspector, layers;
-    const float toolbar = std::clamp(65.0f / size.x, .045f, .09f);
+    const float toolbar = std::min(58.0f / size.x, .13f);
     ImGui::DockBuilderSplitNode(id, ImGuiDir_Left, toolbar, &left, &middle);
     ImGui::DockBuilderSplitNode(middle, ImGuiDir_Right,
-        std::clamp(330.0f / size.x, .20f, .38f), &right, &middle);
-    ImGui::DockBuilderSplitNode(right, ImGuiDir_Up, .41f, &inspector, &layers);
+        std::clamp(326.0f / size.x, .18f, .36f), &right, &middle);
+    ImGui::DockBuilderSplitNode(right, ImGuiDir_Up, .34f, &inspector, &layers);
 
     for (auto node : {left, middle})
         if (auto* dock = ImGui::DockBuilderGetNode(node))
@@ -43,6 +44,8 @@ void Workspace::CreateDock(ImGuiID id, ImVec2 size) {
         ImGui::DockBuilderDockWindow(window, inspector);
     ImGui::DockBuilderDockWindow("Layers", layers);
     ImGui::DockBuilderFinish(id);
+    if (auto* dock = ImGui::DockBuilderGetNode(inspector))
+        dock->SelectedTabId = ImHashStr("#TAB", 0, ImHashStr("Properties"));
 }
 
 void Workspace::Render(GLFWwindow* window) {
@@ -67,7 +70,9 @@ void Workspace::Render(GLFWwindow* window) {
     const bool welcome = m_Tabs.empty();
     if (!welcome) RenderOptions();
     const auto available = ImGui::GetContentRegionAvail();
-    const ImVec2 size{std::max(1.0f, available.x), std::max(1.0f, available.y - 34.0f)};
+    const float scale = ImGui::GetFontSize() / theme::Editor::BodyFontSize;
+    const float statusHeight = ImGui::GetFrameHeight() + 6.0f * scale;
+    const ImVec2 size{std::max(1.0f, available.x), std::max(1.0f, available.y - statusHeight - ImGui::GetStyle().ItemSpacing.y)};
     const auto id = ImGui::GetID("EditorDock-v3");
     if (m_Reset || !ImGui::DockBuilderGetNode(id)) {
         CreateDock(id, size);
@@ -104,7 +109,7 @@ void Workspace::Render(GLFWwindow* window) {
     } else {
         ImGui::DockSpace(id, size);
     }
-    RenderStatus();
+    RenderStatus(statusHeight);
     ImGui::End();
 
     if (!welcome && !m_Focus) {
@@ -157,7 +162,8 @@ void Workspace::Render(GLFWwindow* window) {
 }
 
 void Workspace::RenderCanvas() {
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {11, 7});
+    const float scale = ImGui::GetFontSize() / theme::Editor::BodyFontSize;
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {12 * scale, 6 * scale});
     if (ImGui::BeginTabBar("##Documents", ImGuiTabBarFlags_FittingPolicyScroll | ImGuiTabBarFlags_NoCloseWithMiddleMouseButton)) {
         const bool syncing = m_LastTabDrawn != m_Current;
         for (const auto& tab : m_Tabs) {
@@ -180,34 +186,59 @@ void Workspace::RenderCanvas() {
     m_Canvas.Render(ImGui::GetContentRegionAvail());
 }
 
-void Workspace::RenderStatus() {
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {12, 4});
+void Workspace::RenderStatus(float height) {
+    const float scale = ImGui::GetFontSize() / theme::Editor::BodyFontSize;
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {12 * scale, 3 * scale});
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_MenuBarBg));
-    ImGui::BeginChild("##Status", {0, 27}, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
-    if (const auto* doc = Active()) {
-        ImGui::Text("%.0f%%", m_Canvas.Zoom() * 100);
-        ImGui::SameLine(65);
-        ImGui::TextDisabled("%d × %d   /   RGBA 8-bit", doc->layers.CanvasBounds().w, doc->layers.CanvasBounds().h);
-        const auto point = m_Canvas.Pixel();
-        if (point.x >= 0) {
-            ImGui::SameLine(270);
-            ImGui::TextDisabled("X %d   Y %d", int(point.x) - doc->layers.CanvasBounds().x, int(point.y) - doc->layers.CanvasBounds().y);
-        }
+    ImGui::BeginChild("##Status", {0, height}, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
+    const auto* doc = Active();
+    const auto* focus = m_Focus ? "Docks" : "Focus";
+    const auto& style = ImGui::GetStyle();
+    const auto width = [&](const char* label) { return ImGui::CalcTextSize(label).x + 2 * style.FramePadding.x; };
+    const float right = ImGui::GetWindowContentRegionMax().x -
+        (doc ? width("Fit") + width("100%") + width(focus) + 2 * style.ItemSpacing.x : 0);
+    const auto text = ImGui::GetCursorScreenPos();
+    const float limit = ImGui::GetWindowPos().x + right - style.ItemSpacing.x;
+    ImGui::PushClipRect(text, {limit, text.y + ImGui::GetFrameHeight()}, true);
+
+    ImGui::AlignTextToFramePadding();
+    if (doc) {
+        const auto bounds = doc->layers.CanvasBounds();
+        ImGui::Text("%.0f%%", m_Canvas.Zoom() * 100.0f);
+        ImGui::SameLine(0, 12 * scale);
+        ImGui::TextDisabled("%d × %d px", bounds.w, bounds.h);
         if (doc->layers.EditingMask()) {
-            ImGui::SameLine(420);
-            ImGui::TextColored(ActiveAccent(), "Mask");
+            ImGui::SameLine(0, 12 * scale);
+            ImGui::TextUnformatted("Mask");
         }
         if (m_Canvas.Mirrored() || m_Canvas.Rotation() != 0.0f) {
-            ImGui::SameLine(doc->layers.EditingMask() ? 474 : 420);
-            ImGui::TextColored(ActiveAccent(), "View %.0f deg%s", m_Canvas.Rotation(), m_Canvas.Mirrored() ? " / Mirrored" : "");
+            ImGui::SameLine(0, 12 * scale);
+            ImGui::TextDisabled("%.0f°%s", m_Canvas.Rotation(), m_Canvas.Mirrored() ? " / Mirrored" : "");
+        }
+        const auto point = m_Canvas.Pixel();
+        if (point.x >= 0 && limit - ImGui::GetItemRectMax().x > 155.0f * scale) {
+            ImGui::SameLine(0, 12 * scale);
+            ImGui::TextDisabled("X %d  Y %d", int(point.x) - bounds.x, int(point.y) - bounds.y);
         }
     } else {
         ImGui::TextDisabled("Ready");
     }
     if (!m_Message.empty() && ImGui::GetTime() < m_MessageUntil) {
-        const float x = ImGui::GetWindowWidth() - ImGui::CalcTextSize(m_Message.c_str()).x - 16;
-        ImGui::SameLine(std::max(ImGui::GetCursorPosX(), x));
-        ImGui::TextColored(m_Error ? theme::Editor::TextError : ActiveAccent(), "%s", m_Message.c_str());
+        ImGui::SameLine(0, 16 * scale);
+        ImGui::TextColored(m_Error ? theme::Editor::TextError : ActiveMuted(), "%s", m_Message.c_str());
+        ImGui::SetItemTooltip("%s", m_Message.c_str());
+    }
+    ImGui::PopClipRect();
+    if (doc) {
+        ImGui::SameLine(right, 0);
+        if (AccessibleButton("Fit")) Queue(Action::Fit);
+        ImGui::SetItemTooltip("Fit canvas to available space");
+        ImGui::SameLine();
+        if (AccessibleButton("100%")) Queue(Action::Actual);
+        ImGui::SetItemTooltip("View actual pixels");
+        ImGui::SameLine();
+        if (AccessibleButton(focus)) Queue(Action::Focus);
+        ImGui::SetItemTooltip(m_Focus ? "Show workspace panels" : "Focus on canvas");
     }
     ImGui::EndChild();
     ImGui::PopStyleColor();

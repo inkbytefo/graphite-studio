@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 
 namespace gui {
 namespace {
@@ -101,37 +102,51 @@ void Workspace::RenderLayers() {
         }
         ImGui::EndDisabled();
     };
-    actionButton("+ Layer", Action::RasterLayer, "New raster layer");
-    sameLineIfFits("+ Mask");
-    actionButton("+ Mask", Action::AddMask, "Add editable layer mask");
-    sameLineIfFits("+ Tone");
-    if (AccessibleButton("+ Tone")) ImGui::OpenPopup("##Adjustments");
-    if (ImGui::BeginPopup("##Adjustments")) {
+    const float availableWidth = ImGui::GetContentRegionAvail().x;
+    const auto fits = [&](std::initializer_list<const char*> labels) {
+        auto remaining = availableWidth + style.ItemSpacing.x;
+        for (auto* label : labels) remaining -= buttonWidth(label) + style.ItemSpacing.x;
+        return remaining >= 0;
+    };
+    const auto adjustmentMenu = [&] {
         if (ImGui::MenuItem("Brightness / Contrast", nullptr, false, Enabled(Action::Adjustment))) Queue(Action::Adjustment);
         if (ImGui::MenuItem("Levels", nullptr, false, Enabled(Action::Levels))) Queue(Action::Levels);
         if (ImGui::MenuItem("Curves", nullptr, false, Enabled(Action::Curves))) Queue(Action::Curves);
         if (ImGui::MenuItem("Hue / Saturation", nullptr, false, Enabled(Action::HueSaturation))) Queue(Action::HueSaturation);
         if (ImGui::MenuItem("Black & White", nullptr, false, Enabled(Action::BlackWhite))) Queue(Action::BlackWhite);
-        ImGui::EndPopup();
+    };
+    const bool fullCreation = fits({"+ Layer", "+ Mask", "+ Tone", "+ Group"});
+    const char* addLayer = fullCreation ? "+ Layer" : "Layer";
+    const char* addMask = fullCreation ? "+ Mask" : "Mask";
+    actionButton(addLayer, Action::RasterLayer, "New raster layer");
+    sameLineIfFits(addMask);
+    actionButton(addMask, Action::AddMask, "Add editable layer mask");
+    if (fullCreation) {
+        ImGui::SameLine();
+        if (AccessibleButton("+ Tone")) ImGui::OpenPopup("##Adjustments");
+        if (ImGui::BeginPopup("##Adjustments")) {
+            adjustmentMenu();
+            ImGui::EndPopup();
+        }
+        ImGui::SameLine();
+        actionButton("+ Group", Action::NewGroup, "Create a layer group");
+    } else {
+        sameLineIfFits("Add…");
+        if (AccessibleButton("Add…###AddLayerType")) ImGui::OpenPopup("##AddLayerType");
+        if (ImGui::BeginPopup("##AddLayerType")) {
+            if (AccessibleMenuItem("New group", nullptr, false, Enabled(Action::NewGroup))) Queue(Action::NewGroup);
+            if (ImGui::BeginMenu("Adjustment")) {
+                adjustmentMenu();
+                ImGui::EndMenu();
+            }
+            ImGui::EndPopup();
+        }
     }
-
-    sameLineIfFits("+ Group");
-    actionButton("+ Group", Action::NewGroup, "Create a layer group");
     if (stack.MultiSelected().size() > 1) ImGui::TextDisabled("%zu layers selected", stack.MultiSelected().size());
     ImGui::Separator();
-    int footerRows = 1;
-    float rowWidth = 0;
-    const float availableWidth = ImGui::GetContentRegionAvail().x;
-    for (const auto* label : {"Up", "Down", "Duplicate", "Delete"}) {
-        const auto width = buttonWidth(label);
-        if (rowWidth > 0 && rowWidth + style.ItemSpacing.x + width > availableWidth) {
-            ++footerRows;
-            rowWidth = 0;
-        }
-        rowWidth += (rowWidth > 0 ? style.ItemSpacing.x : 0) + width;
-    }
+    const bool compactFooter = !fits({"Up", "Down", "Duplicate", "Delete"});
     const float height = std::max(38.0f, ImGui::GetContentRegionAvail().y -
-        footerRows * ImGui::GetFrameHeightWithSpacing() - 7);
+        ImGui::GetFrameHeightWithSpacing() - 7);
     ImGui::BeginChild("##LayerRows", {0, height});
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {5, 6});
     std::vector<int> rows;
@@ -156,10 +171,14 @@ void Workspace::RenderLayers() {
         const bool primary = stack.Selected() == &layer;
         const auto& selection = stack.MultiSelected();
         const bool selected = std::find(selection.begin(), selection.end(), layer.id) != selection.end();
-        if (selected)
-            ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetCursorScreenPos(),
-                {ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x, ImGui::GetCursorScreenPos().y + 30},
+        if (selected) {
+            const auto pos = ImGui::GetCursorScreenPos();
+            auto* draw = ImGui::GetWindowDrawList();
+            draw->AddRectFilled(pos, {pos.x + ImGui::GetContentRegionAvail().x, pos.y + 30},
                 ImGui::GetColorU32(ImGuiCol_Header), 3);
+            if (primary)
+                draw->AddLine({pos.x + 1, pos.y + 4}, {pos.x + 1, pos.y + 26}, ImGui::GetColorU32(ActiveAccent()), 2);
+        }
         if (AccessibleIconButton(layer.props.visible ? "Hide layer###Visibility" : "Show layer###Visibility", {23, 29})) {
             FinishProperty();
             auto props = layer.props;
@@ -167,7 +186,7 @@ void Workspace::RenderLayers() {
             core::commands::UpdateLayer(*doc, layer.id, props, props.visible ? "Show layer" : "Hide layer");
         }
         m_Brand.DrawItemIcon(layer.props.visible ? Icon::EyeOpen : Icon::EyeClosed, 21,
-            ImGui::GetColorU32(layer.props.visible ? ActiveAccent() : ActiveMuted()));
+            ImGui::GetColorU32(layer.props.visible ? ImGuiCol_Text : ImGuiCol_TextDisabled));
         ImGui::SetItemTooltip("%s", layer.props.visible ? "Hide layer" : "Show layer");
         ImGui::SameLine();
         bool thumb = false;
@@ -343,13 +362,24 @@ void Workspace::RenderLayers() {
         ImGui::EndPopup();
     }
     ImGui::Separator();
-    actionButton("Up", Action::Up, "Move layer up");
-    sameLineIfFits("Down");
-    actionButton("Down", Action::Down, "Move layer down");
-    sameLineIfFits("Duplicate");
-    actionButton("Duplicate", Action::Duplicate, "Duplicate the active layer and its descendants");
-    sameLineIfFits("Delete");
-    actionButton("Delete", Action::Delete, "Delete the active layer and its descendants");
+    if (compactFooter) {
+        if (AccessibleButton("Layer actions…")) ImGui::OpenPopup("##LayerFooterActions");
+        if (ImGui::BeginPopup("##LayerFooterActions")) {
+            if (AccessibleMenuItem("Move up", nullptr, false, Enabled(Action::Up))) Queue(Action::Up);
+            if (AccessibleMenuItem("Move down", nullptr, false, Enabled(Action::Down))) Queue(Action::Down);
+            if (AccessibleMenuItem("Duplicate", nullptr, false, Enabled(Action::Duplicate))) Queue(Action::Duplicate);
+            if (AccessibleMenuItem("Delete", nullptr, false, Enabled(Action::Delete))) Queue(Action::Delete);
+            ImGui::EndPopup();
+        }
+    } else {
+        actionButton("Up", Action::Up, "Move layer up");
+        ImGui::SameLine();
+        actionButton("Down", Action::Down, "Move layer down");
+        ImGui::SameLine();
+        actionButton("Duplicate", Action::Duplicate, "Duplicate the active layer and its descendants");
+        ImGui::SameLine();
+        actionButton("Delete", Action::Delete, "Delete the active layer and its descendants");
+    }
     ImGui::EndDisabled();
     ImGui::End();
 }
@@ -485,7 +515,7 @@ void Workspace::RenderHistory() {
 }
 
 void Workspace::RenderColor() {
-    if (ImGui::Begin("Color", &m_Docks.color, ImGuiWindowFlags_NoCollapse)) {
+    if (ImGui::Begin("Color", &m_Docks.color, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoFocusOnAppearing)) {
         auto& color = m_Canvas.Brush().color;
         ImGui::SetNextItemWidth(std::min(ImGui::GetContentRegionAvail().x, 260.0f));
         ImGui::ColorPicker4("##Foreground", color.data(), ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoSidePreview);

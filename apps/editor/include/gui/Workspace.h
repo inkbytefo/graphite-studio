@@ -89,7 +89,7 @@ private:
     };
     using Tab = WorkspaceTabs::Tab;
     struct Docks {
-        bool layers = true, properties = true, history = true, color = true, reference = false, navigator = false;
+        bool layers = true, properties = true, history = false, color = true, reference = false, navigator = false;
     };
     struct PropertyEdit {
         std::uint64_t layer = 0;
@@ -134,7 +134,7 @@ private:
     void RenderHistogram(const core::Document& document);
     void RenderHistory();
     void RenderColor();
-    void RenderStatus();
+    void RenderStatus(float height);
     void RenderDialogs();
     bool StartFileTransfer(PathMode mode, std::uint64_t tab, const std::filesystem::path& path, bool replace);
     void TickFileTransfer();

@@ -348,8 +348,17 @@ void Workspace::RenderShortcuts() {
 
 void Workspace::RenderMenu(GLFWwindow* window) {
     if (!ImGui::BeginMenuBar()) return;
-    m_Brand.DrawWordmark();
-    ImGui::Dummy({9, 0});
+    const float scale = ImGui::GetFontSize() / theme::Editor::BodyFontSize;
+    if (ImGui::GetWindowWidth() >= 940.0f * scale) {
+        m_Brand.DrawWordmark();
+    } else {
+        const float mark = ImGui::GetFontSize() + 2 * ImGui::GetStyle().FramePadding.y;
+        const auto pos = ImGui::GetCursorScreenPos();
+        m_Brand.DrawMark(*ImGui::GetWindowDrawList(), {pos.x + 4 * scale, pos.y + 3 * scale},
+            {pos.x + mark - 2 * scale, pos.y + mark - 3 * scale});
+        ImGui::Dummy({mark, 0});
+    }
+    ImGui::Dummy({6 * scale, 0});
     for (int index = 0; index <= static_cast<int>(Group::Workspace); ++index) {
         if (!ImGui::BeginMenu(GroupName(static_cast<Group>(index)))) continue;
         for (const auto& command : Commands) {
@@ -413,8 +422,15 @@ void Workspace::RenderMenu(GLFWwindow* window) {
         ImGui::EndMenu();
     }
     const auto binding = ActionShortcutLabel(Action::Palette);
-    const auto search = std::string("Search commands") + (binding.empty() ? "" : "   " + binding);
-    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - ImGui::CalcTextSize(search.c_str()).x - 24));
+    const auto wide = std::string("Search commands") + (binding.empty() ? "" : "   " + binding);
+    const float padding = 22.0f * scale;
+    const char* compact = ImGui::GetContentRegionAvail().x >= ImGui::CalcTextSize("Search").x + padding ? "Search" : "";
+    const auto search = ImGui::GetContentRegionAvail().x >= ImGui::CalcTextSize(wide.c_str()).x + padding ? wide : compact;
+    if (search.empty()) {
+        ImGui::EndMenuBar();
+        return;
+    }
+    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - ImGui::CalcTextSize(search.c_str()).x - padding));
     const bool clickedSearch = ImGui::MenuItem((search + "###CommandSearch").c_str());
     const bool nativeSearch = NativeAccessibleItem("Search commands", AccessibleRole::MenuItem, true);
     if (clickedSearch || nativeSearch) Queue(Action::Palette);

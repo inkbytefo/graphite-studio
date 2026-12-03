@@ -4,10 +4,10 @@ Use **File → New document** (`Ctrl+N`) or **Open project or image** (`Ctrl+O`)
 
 ## Painting and selection
 
-- Choose **Brush**, **Eraser**, or **Smudge** from Tools. Use the top bar for size, hardness, and opacity or Smudge strength. Smudge samples the active raster by default; visible-layer sampling still writes only to the active raster and is not available when painting a mask.
+- Choose **Brush**, **Eraser**, or **Smudge** from Tools. Use the top bar for size, hardness, and opacity or Smudge strength. In narrow windows, **More…** holds Brush Studio and Smudge sampling. Smudge samples the active raster by default; visible-layer sampling still writes only to the active raster and is not available when painting a mask.
 - Open **Workspace → Brush Studio** (`Shift+B`) to browse 12 factory brushes, favorite or duplicate recipes, try pressure in an isolated test pad, and import/export `.gbrush` files. A rotating stamp and anchored grain are independent. Size, opacity, flow, taper, spacing, and seeded variation are brush settings, not separate tools. The test pad never edits the project.
 - **Brush path** builds an editable cubic preview before application. The **Gradient** tool offers linear and radial fills with foreground and background stops. Both apply to a supported layer or mask; the preview can be canceled before applying. Once applied, these are raster edits, not persistent vector objects.
-- Use rectangular or elliptical marquee, freehand or polygonal lasso, or **Select → Color range**. Add, subtract, intersect, invert, expand, contract, or feather a selection. Use **Edit → Fill selection** to fill with the foreground color; a selection can also become a layer mask.
+- Use rectangular or elliptical marquee, freehand or polygonal lasso, or **Select → Color range**. Add, subtract, intersect, invert, expand, contract, or feather a selection. Use **Edit → Fill selection** to fill with the foreground color; a selection can also become a layer mask. Marquee and Lasso show **Make mask**, **Fill selection**, and **Deselect** when a selection exists and those commands apply. The controls stay above the canvas.
 
 ## Layers and references
 
@@ -17,7 +17,7 @@ Use the **Layers** dock for raster and adjustment layers, groups, clipping, visi
 
 ## Workspace tools
 
-This branch uses one editor layout. Panel placement is stored separately from earlier versions, and **Workspace → Reset workspace layout** restores the default docking arrangement. Documents and exports are not affected by window placement.
+Graphite uses one matte dark appearance. The menu and command search sit above contextual tool controls; the center holds document tabs and the canvas, with tools on the left and Layers beneath the right-hand inspector. Docks are resizable and movable. **Workspace → Reset workspace layout** restores the default arrangement without changing documents. Layout is stored in `workspace-v3.ini`, separate from earlier versions.
 
 - **Workspace → Brush Shelf** exposes favorite recipes, or a starter set when there are no favorites.
 - **View → Rulers and guides** enables pixel rulers and view-only guides. They do not snap artwork or persist in GSP.
@@ -29,4 +29,21 @@ This branch uses one editor layout. Panel placement is stored separately from ea
 
 Open **View → Navigator** for an upright overview. Its outline shows the viewport even when it is rotated or mirrored; click or drag to pan. Guides stay in document coordinates. The axis-aligned rulers return when the view is upright and unmirrored.
 
-Use `Ctrl+K` for command search and `F11` for canvas focus. **Workspace → Accessibility** offers UI scale, focus options, and shortcut remapping. `Ctrl+F6` cycles available panels; `Ctrl+Shift+F6` opens accessibility settings. The optional native accessibility bridge is for Linux AT-SPI. See [Build and testing](build-and-testing.md) for configuration and input/platform limits.
+The bottom bar shows zoom, document size, and relevant mask/view information; **Fit**, **100%**, and **Focus** stay on the right. Use `Ctrl+K` for command search and `F11` for canvas focus. **Workspace → Accessibility** offers UI scale, focus options, and shortcut remapping. `Ctrl+F6` cycles available panels; `Ctrl+Shift+F6` opens accessibility settings. The optional native accessibility bridge is for Linux AT-SPI. See [Build and testing](build-and-testing.md) for configuration and input/platform limits.
+
+
+## Design references and verification
+
+The layout takes its familiar editor organization from the [Adobe workspace overview](https://helpx.adobe.com/photoshop/desktop/get-started/learn-the-basics/workspace-overview.html). Graphite draws its own controls and keeps its original splash artwork. The Apple references informed these choices:
+
+- [Design principles](https://developer.apple.com/design/human-interface-guidelines/design-principles), [Designing for macOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos), [Layout](https://developer.apple.com/design/human-interface-guidelines/layout) and [Split views](https://developer.apple.com/design/human-interface-guidelines/split-views): prioritize the canvas and use restrained dividers, docking and keyboard-accessible ways to recover hidden panels.
+- [Dark Mode](https://developer.apple.com/design/human-interface-guidelines/dark-mode), [Color](https://developer.apple.com/design/human-interface-guidelines/color), [Materials](https://developer.apple.com/design/human-interface-guidelines/materials) and [Typography](https://developer.apple.com/design/human-interface-guidelines/typography): distinguish surface and text roles, with opaque elevated menus rather than translucency over artwork. Graphite does not adopt Liquid Glass or redistribute Apple symbols and fonts.
+- [Toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars), [Context menus](https://developer.apple.com/design/human-interface-guidelines/context-menus), [Keyboards](https://developer.apple.com/design/human-interface-guidelines/keyboards) and [Accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility): group related tools, expose relevant actions without relying on color, and keep secondary actions accessible at compact widths. These are design references, not a claim of native macOS behavior or accessibility conformance.
+
+For the Linux native workspace smoke, use a clean 1440×900 X11 display with Pillow (XCB enabled), Tesseract and xdotool:
+
+```sh
+python3 apps/editor/tests/WorkspaceDesignSmoke.py path/to/GraphiteStudio fixture.gsp expected-export.png output-directory
+```
+
+The fixture must open on a writable paint layer without a mask. Use an expected PNG exported from that fixture. The test checks the workspace at 1440×900 and 850×550 at 100% and 150%, and verifies exact PNG and GSP bytes after view interactions and undoing a mask edit.

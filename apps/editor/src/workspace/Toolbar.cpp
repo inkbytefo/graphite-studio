@@ -29,25 +29,34 @@ void BrushPercent(const char* label, float& value, float min = 0.0f, float max =
         value = percent / 100.0f;
 }
 
+float ButtonWidth(const char* label) {
+    return ImGui::CalcTextSize(label).x + 2.0f * ImGui::GetStyle().FramePadding.x;
+}
 
 }
 
 void Workspace::RenderToolbar() {
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {7, 10});
-    const bool visible = ImGui::Begin("Tools", nullptr, ImGuiWindowFlags_NoCollapse);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {7, 8});
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {4, 2});
+    const bool visible = ImGui::Begin("Tools", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar);
     if (visible) {
         const float width = ImGui::GetContentRegionAvail().x;
-        for (const auto& tool : Tools) {
+        const float height = std::clamp((ImGui::GetContentRegionAvail().y - 117.0f) / 11.0f - 2.0f, 25.0f, 35.0f);
+        constexpr Tool order[]{Tool::Move, Tool::Marquee, Tool::Lasso, Tool::Brush, Tool::Eraser,
+            Tool::Smudge, Tool::BrushPath, Tool::Gradient, Tool::Eyedropper, Tool::Hand, Tool::Zoom};
+        for (const auto id : order) {
+            const auto& tool = *std::find_if(std::begin(Tools), std::end(Tools), [id](const auto& info) { return info.tool == id; });
+            if (id == Tool::Brush || id == Tool::Eyedropper || id == Tool::Hand) ImGui::Separator();
             ImGui::PushID(static_cast<int>(tool.tool));
             const bool selected = m_Canvas.ActiveTool() == tool.tool;
-            if (selected) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
+            ImGui::PushStyleColor(ImGuiCol_Button, selected ? ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive) : ImVec4{});
             const auto label = std::string(tool.name) + "###Tool";
-            const bool activated = AccessibleIconButton(label.c_str(), {width, 34});
+            const bool activated = AccessibleIconButton(label.c_str(), {width, height});
             if (activated) m_Tool = tool.tool;
-            if (selected) ImGui::PopStyleColor();
+            ImGui::PopStyleColor();
             const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
             const auto color = ImGui::GetColorU32(selected ? ActiveAccent() : ImGui::GetStyleColorVec4(ImGuiCol_Text));
-            m_Brand.DrawItemIcon(ToolIcon(tool.tool), 27, color);
+            m_Brand.DrawItemIcon(ToolIcon(tool.tool), std::min(height - 4.0f, 26.0f), color);
             if (selected) ImGui::GetWindowDrawList()->AddLine({lo.x + 1, lo.y + 4}, {lo.x + 1, hi.y - 4}, color, 2);
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
                 const auto shortcut = ToolShortcutLabel(tool.name, tool.key);
@@ -79,62 +88,89 @@ void Workspace::RenderToolbar() {
         }
     }
     ImGui::End();
-    ImGui::PopStyleVar();
+    ImGui::PopStyleVar(2);
 }
 
 void Workspace::RenderOptions() {
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {12, 7});
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_WindowBg));
-    ImGui::BeginChild("##ToolOptions", {0, 42}, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
+    const auto& style = ImGui::GetStyle();
+    const float scale = ImGui::GetFontSize() / theme::Editor::BodyFontSize;
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {12 * scale, 5 * scale});
+    const float height = ImGui::GetFrameHeight() + 10 * scale;
+    ImGui::BeginChild("##ToolOptions", {0, height}, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
     const auto tool = m_Canvas.ActiveTool();
     for (const auto& info : Tools) {
         if (tool != info.tool) continue;
         ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(ActiveAccent(), "%s", info.name);
+        ImGui::TextUnformatted(info.name);
         break;
     }
 
     if (tool == Tool::Brush || tool == Tool::Eraser || tool == Tool::Smudge) {
         auto& brush = m_Canvas.Brush();
-        ImGui::SameLine(112);
-        ImGui::SetNextItemWidth(105);
+        const bool smudge = tool == Tool::Smudge;
+        const auto* amount = smudge ? "Strength" : "Opacity";
+        const auto* doc = Active();
+        const bool mask = doc && doc->layers.EditingMask();
+        const bool sampleFailed = smudge && m_Canvas.SmudgeCaptureFailed() && m_Canvas.SampleVisibleSmudge() && !mask;
+        const auto moveToGroup = [&] { ImGui::SameLine(0, 17 * scale); };
+        const float labels = ImGui::CalcTextSize("Size").x + ImGui::CalcTextSize("Hardness").x +
+            ImGui::CalcTextSize(amount).x + 3 * style.ItemInnerSpacing.x;
+        const float expanded = labels + (smudge ? 418.0f : 270.0f) * scale + ButtonWidth("Brush Studio…") +
+            (sampleFailed ? ImGui::CalcTextSize("Sample unavailable").x + style.ItemSpacing.x : 0.0f);
+        moveToGroup();
+        const bool compact = ImGui::GetContentRegionAvail().x < expanded;
+        const float valueWidth = std::clamp((ImGui::GetContentRegionAvail().x - labels -
+            ButtonWidth("More…") - 3 * style.ItemSpacing.x) / 3.0f, 44.0f * scale, 87.0f * scale);
+        ImGui::SetNextItemWidth(valueWidth);
         ImGui::DragFloat("Size", &brush.size, 1, 1, 500, "%.0f px", ImGuiSliderFlags_AlwaysClamp);
+        NativeAccessibleItem("Brush size", AccessibleRole::Slider);
         ImGui::SameLine();
-        ImGui::SetNextItemWidth(85);
+        ImGui::SetNextItemWidth(valueWidth);
         BrushPercent("Hardness", brush.hardness);
+        NativeAccessibleItem("Brush hardness", AccessibleRole::Slider);
         ImGui::SameLine();
-        ImGui::SetNextItemWidth(85);
-        if (tool == Tool::Smudge) {
-            BrushPercent("Strength", brush.smudgeStrength);
-            ImGui::SetItemTooltip("Drag existing paint; does not use the foreground color");
-        } else {
-            BrushPercent("Opacity", brush.opacity);
-        }
-        ImGui::SameLine();
-        if (AccessibleButton("Studio...")) {
-            m_ShowBrushStudio = true;
-            m_FocusBrushStudio = true;
-        }
-        ImGui::SetItemTooltip("Manage and edit brushes in Brush Studio");
-        if (tool == Tool::Smudge) {
-            ImGui::SameLine();
-            auto& visible = m_Canvas.SampleVisibleSmudge();
-            const auto* doc = Active();
-            const bool mask = doc && doc->layers.EditingMask();
-            int source = visible && !mask ? 1 : 0;
-            ImGui::SetNextItemWidth(145);
-            ImGui::BeginDisabled(mask);
-            if (ImGui::Combo("##SmudgeSource", &source, "Active layer\0Visible layers\0")) visible = source != 0;
-            ImGui::EndDisabled();
-            ImGui::SetItemTooltip(mask ? "Mask editing samples its own grayscale values only."
-                : "Pick up what is visible, but write only to the selected layer.");
-            if (m_Canvas.SmudgeCaptureFailed() && visible && !mask) {
-                ImGui::SameLine();
-                ImGui::TextDisabled("Could not sample visible layers");
+        ImGui::SetNextItemWidth(valueWidth);
+        BrushPercent(amount, smudge ? brush.smudgeStrength : brush.opacity);
+        NativeAccessibleItem(amount, AccessibleRole::Slider);
+
+        const auto brushExtras = [&](bool inlineRow) {
+            if (smudge) {
+                auto& visible = m_Canvas.SampleVisibleSmudge();
+                int source = visible && !mask ? 1 : 0;
+                ImGui::SetNextItemWidth(142 * scale);
+                ImGui::BeginDisabled(mask);
+                if (ImGui::Combo("##SmudgeSource", &source, "Active layer\0Visible layers\0")) visible = source != 0;
+                ImGui::SetItemTooltip(mask ? "Mask editing samples its own grayscale values only."
+                    : "Sample the chosen source; paint only on the selected layer.");
+                ImGui::EndDisabled();
+                if (sampleFailed) {
+                    if (inlineRow) ImGui::SameLine();
+                    ImGui::TextColored(theme::Editor::TextError, "Sample unavailable");
+                }
+                if (inlineRow) ImGui::SameLine();
             }
+            if (AccessibleButton("Brush Studio…")) {
+                m_ShowBrushStudio = true;
+                m_FocusBrushStudio = true;
+                if (!inlineRow) ImGui::CloseCurrentPopup();
+            }
+            ImGui::SetItemTooltip("Manage and edit brushes");
+        };
+
+        ImGui::SameLine(0, 12 * scale);
+        if (compact) {
+            if (AccessibleButton("More…###BrushOptions")) ImGui::OpenPopup("##MoreBrushOptions");
+            ImGui::SetItemTooltip("More brush options");
+            if (ImGui::BeginPopup("##MoreBrushOptions")) {
+                if (smudge) ImGui::TextDisabled("Sampling source");
+                brushExtras(false);
+                ImGui::EndPopup();
+            }
+        } else {
+            brushExtras(true);
         }
     } else if (tool == Tool::Marquee || tool == Tool::Lasso) {
-        ImGui::SameLine(112);
+        ImGui::SameLine(0, 17 * scale);
         auto& alternative = tool == Tool::Marquee ? m_Canvas.EllipseSelection() : m_Canvas.PolygonSelection();
         int shape = alternative ? 1 : 0;
         ImGui::SetNextItemWidth(106);
@@ -152,23 +188,22 @@ void Workspace::RenderOptions() {
                          IM_ARRAYSIZE(core::commands::SelectionModeNames)))
             m_Canvas.SelectionMode() = static_cast<core::commands::SelectionMode>(mode);
         ImGui::SetItemTooltip("Selection mode. Shift: add; Alt: subtract; Shift+Alt: intersect.");
-        ImGui::SameLine();
-        ImGui::BeginDisabled(!Enabled(Action::Deselect));
-        if (AccessibleButton("Deselect")) Queue(Action::Deselect);
-        ImGui::EndDisabled();
-        ImGui::SameLine();
-        ImGui::BeginDisabled(!Enabled(Action::AddMask) || !Enabled(Action::Deselect));
-        if (AccessibleButton("Make mask")) Queue(Action::AddMask);
-        ImGui::EndDisabled();
-        ImGui::SameLine();
-        ImGui::BeginDisabled(!Enabled(Action::FillSelection));
-        if (AccessibleButton("Fill selection")) Queue(Action::FillSelection);
-        ImGui::SetItemTooltip("Fill the selection with the foreground color");
-        ImGui::EndDisabled();
+        if (Enabled(Action::Deselect)) {
+            ImGui::SameLine(0, 16 * scale);
+            if (Enabled(Action::AddMask)) {
+                if (AccessibleButton("Make mask")) Queue(Action::AddMask);
+                ImGui::SameLine();
+            }
+            if (Enabled(Action::FillSelection)) {
+                if (AccessibleButton("Fill selection")) Queue(Action::FillSelection);
+                ImGui::SameLine();
+            }
+            if (AccessibleButton("Deselect")) Queue(Action::Deselect);
+        }
     } else if (tool == Tool::Gradient || tool == Tool::BrushPath) {
         const bool gradient = tool == Tool::Gradient;
         m_Canvas.SetGradientEnd(m_BackgroundInk);
-        ImGui::SameLine(112);
+        ImGui::SameLine(0, 17 * scale);
         if (gradient) {
             int kind = static_cast<int>(m_Canvas.GradientMode());
             ImGui::SetNextItemWidth(100);
@@ -219,11 +254,11 @@ void Workspace::RenderOptions() {
     } else if (tool == Tool::Move) {
         if (const auto* doc = Active(); doc && doc->layers.Selected()) {
             const auto& props = doc->layers.Selected()->props;
-            ImGui::SameLine(112);
+            ImGui::SameLine(0, 17 * scale);
             ImGui::TextDisabled("X %d px     Y %d px", props.x, props.y);
         }
     } else if (tool == Tool::Zoom) {
-        ImGui::SameLine(112);
+        ImGui::SameLine(0, 17 * scale);
         ImGui::BeginDisabled(!Active());
         if (AccessibleButton("−")) Queue(Action::ZoomOut);
         ImGui::SameLine();
@@ -231,25 +266,7 @@ void Workspace::RenderOptions() {
         ImGui::EndDisabled();
     }
 
-    const auto& style = ImGui::GetStyle();
-    const auto buttonWidth = [&](const char* label, float minimum) {
-        return std::max(minimum, ImGui::CalcTextSize(label).x + 2 * style.FramePadding.x);
-    };
-    const auto* focusLabel = m_Focus ? "Docks" : "Focus";
-    const float fitWidth = buttonWidth("Fit", 50);
-    const float actualWidth = buttonWidth("100%", 52);
-    const float focusWidth = buttonWidth(focusLabel, 55);
-    const float controlsWidth = fitWidth + actualWidth + focusWidth + 2 * style.ItemSpacing.x;
-    ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - controlsWidth - style.WindowPadding.x));
-    ImGui::BeginDisabled(!Active());
-    if (AccessibleButton("Fit", {fitWidth, 0})) Queue(Action::Fit);
-    ImGui::SameLine();
-    if (AccessibleButton("100%", {actualWidth, 0})) Queue(Action::Actual);
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    if (AccessibleButton(focusLabel, {focusWidth, 0})) Queue(Action::Focus);
     ImGui::EndChild();
-    ImGui::PopStyleColor();
     ImGui::PopStyleVar();
 }
 
