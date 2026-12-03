@@ -77,10 +77,10 @@ def choose(label, key):
     click(*locate("Workspace", (280, 0, 790, 35)))
     move(*locate("Appearance", (270, 24, 805, 440)))
     box = (625, 128, 1125, 425)
-    first = locate("Silent Orbit", box, "appearance-menu.png")
-    second = locate("Atelier", box)
+    second = locate("Atelier", box, "appearance-menu.png")
+    third = locate("Blueprint", box)
     row = ["Silent Orbit", "Atelier", "Blueprint", "Printroom", "Signal"].index(label)
-    click(first[0], first[1] + (second[1] - first[1]) * row)
+    click(second[0], second[1] + (third[1] - second[1]) * (row - 1))
     time.sleep(1.3)
     assert pref.read_text().strip() == key
 
