@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,9 @@ public:
     float Coverage(float u, float v) const noexcept;
     int Width() const noexcept { return m_Width; }
     int Height() const noexcept { return m_Height; }
+    std::span<const unsigned char> Samples() const noexcept { return m_Coverage; }
+    static std::shared_ptr<const BrushTipTexture> FromCoverage(int width, int height,
+                                                               std::vector<unsigned char> coverage);
 
 private:
     BrushTipTexture(int width, int height, std::vector<unsigned char> coverage);
@@ -27,9 +31,6 @@ private:
     int m_Width;
     int m_Height;
     std::vector<unsigned char> m_Coverage;
-
-    friend std::shared_ptr<const BrushTipTexture> BuiltInBrushTipTexture(BrushTexturePreset);
-    friend std::shared_ptr<const BrushTipTexture> LoadBrushTipTexture(const std::filesystem::path&, std::string&);
 };
 
 std::shared_ptr<const BrushTipTexture> BuiltInBrushTipTexture(BrushTexturePreset preset);

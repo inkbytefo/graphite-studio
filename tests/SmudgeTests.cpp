@@ -194,15 +194,14 @@ void RejectInvalidMergedSource() {
     Check(!brush.Begin(*doc, params, .5f, .5f) && !brush.Active(), "merged color never becomes mask coverage");
 }
 
-void ShortDragAndPreset() {
+void ShortDrag() {
     auto doc = Fixture();
     Seed(*doc, 1, 2, Red);
     Commit(*doc, "Seed short drag");
     auto params = Smudge();
     params.spacing = 2;
     params.smudgeStrength = .75f;
-    const auto preset = ApplyBrushPreset(params, BrushPreset::FineInk);
-    Check(preset.smudge && preset.smudgeStrength == .75f, "presets preserve smudge settings");
+
     BrushEngine brush;
     Check(brush.Begin(*doc, params, 1.5f, 2.5f), "begin short drag");
     brush.Continue(2.5f, 2.5f);
@@ -220,7 +219,7 @@ int main() {
         AffineCropAndPartialCoverage();
         MergedSourceRetouch();
         RejectInvalidMergedSource();
-        ShortDragAndPreset();
+        ShortDrag();
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

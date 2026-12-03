@@ -1,8 +1,10 @@
 #pragma once
 
 #include "core/Document.h"
+#include "core/BrushDynamics.h"
 #include <array>
 #include <memory>
+#include <vector>
 
 namespace core {
 
@@ -14,10 +16,8 @@ struct SmudgeSource {
 
 
 enum class BrushTip { Round, Square, Diamond };
-enum class BrushPreset { Default, FineInk, SoftShade, SquareMarker, Count };
 
 inline constexpr const char* BrushTipNames[]{"Round", "Square", "Diamond"};
-inline constexpr const char* BrushPresetNames[]{"Default", "Fine ink", "Soft shade", "Square marker"};
 inline constexpr float BrushMinSpacing = 0.02f;
 inline constexpr float BrushMaxSpacing = 2.0f;
 inline constexpr float BrushDefaultSpacing = 0.12f;
@@ -38,9 +38,8 @@ struct BrushParams {
     float smudgeStrength = .5f;
     std::shared_ptr<const SmudgeSource> smudgeSource;
     std::shared_ptr<const BrushTipTexture> tipTexture;
+    BrushDynamics dynamics;
 };
-
-BrushParams ApplyBrushPreset(const BrushParams& current, BrushPreset preset);
 
 class BrushEngine {
 public:
@@ -50,9 +49,18 @@ public:
     bool Active() const { return m_Document != nullptr; }
 
 private:
-    Rect Stamp(float x, float y, float pressure);
-    float FootprintWeight(int px, int py, float x, float y, float radius, float deposit) const;
-    Rect SmudgeStamp(Rect bounds, float x, float y, float radius, float deposit);
+    struct Dab {
+        float x, y, pressure, distance, direction;
+        std::uint32_t ordinal;
+    };
+    struct Footprint {
+        float x, y, radius, cosine, sine;
+    };
+    Rect EmitDab(float x, float y, float pressure, float distance);
+    Rect Stamp(const Dab& dab, float endFactor);
+    float FootprintWeight(int px, int py, const Footprint& foot, float deposit) const;
+    Rect SmudgeStamp(Rect bounds, const Footprint& foot, float deposit);
+    const unsigned char* StagedOriginal(int x, int y, float alpha);
     void MoveTo(float x, float y, float pressure);
     void Update(Rect changed);
 
@@ -65,9 +73,15 @@ private:
     float m_LastX = 0, m_LastY = 0, m_UntilNext = 0, m_LastPressure = 1.0f;
     float m_RawX = 0, m_RawY = 0, m_RawPressure = 1.0f;
     bool m_Changed = false;
+    bool m_InitialDabPending = false;
+    bool m_ReplayEndTaper = false;
+    float m_Travel = 0.0f, m_Direction = 0.0f, m_DabAtX = 0.0f, m_DabAtY = 0.0f;
+    std::uint32_t m_DabOrdinal = 0;
+    std::vector<Dab> m_DabLog;
+    using CoverageTile = std::array<unsigned char, Raster::TileSize * Raster::TileSize>;
+    std::vector<std::unique_ptr<CoverageTile>> m_Coverage;
     // RGBA reservoir is premultiplied; a mask uses the first component only.
     std::array<float, 4> m_SmudgeColor{};
-    float m_SmudgeAtX = 0.0f, m_SmudgeAtY = 0.0f;
     bool m_SmudgeHasSample = false;
 };
 

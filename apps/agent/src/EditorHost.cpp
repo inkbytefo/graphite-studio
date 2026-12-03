@@ -2,6 +2,7 @@
 #include "EditorContract.h"
 #include "core/BrushEngine.h"
 #include "core/BrushPath.h"
+#include "core/BrushLibrary.h"
 #include "core/BrushTipTexture.h"
 #include "render2d/VisibleSmudge.h"
 #include "core/Gradient.h"
@@ -82,8 +83,7 @@ std::array<float, 2> PaintPoint(const Json& point) {
     return {Number(point[0], -limit, limit), Number(point[1], -limit, limit)};
 }
 
-core::BrushParams PaintBrush(const Json& edit) {
-    core::BrushParams brush;
+core::BrushParams PaintBrush(const Json& edit, core::BrushParams brush) {
     if (edit.contains("size")) brush.size = Number(edit.at("size"), 1, 500);
     if (edit.contains("hardness")) brush.hardness = Number(edit.at("hardness"), 0, 1);
     if (edit.contains("opacity")) brush.opacity = Number(edit.at("opacity"), 0, 1);
@@ -102,6 +102,52 @@ core::BrushParams PaintBrush(const Json& edit) {
     }
     if (edit.contains("color")) brush.color = PaintColor(edit.at("color"));
     return brush;
+}
+
+void ReadDynamics(core::BrushDynamics& out, const Json& values) {
+    Fields(values, {"size_curve", "opacity_curve", "flow_curve", "pressure_flow", "taper_start", "taper_end",
+        "taper_floor", "angle", "follow_direction", "jitter_size", "jitter_opacity", "jitter_angle", "seed",
+        "grain_scale", "grain_depth", "deposit"});
+    const auto curve = [&](const char* key, core::PressureCurve& dest) {
+        if (!values.contains(key)) return;
+        const auto& points = values.at(key);
+        Require(points.is_array() && points.size() == dest.size(), "A pressure curve needs four response values.");
+        for (std::size_t i = 0; i < dest.size(); ++i) dest[i] = Number(points[i], 0, 1);
+    };
+    curve("size_curve", out.sizeCurve);
+    curve("opacity_curve", out.opacityCurve);
+    curve("flow_curve", out.flowCurve);
+    if (values.contains("flow_curve")) out.pressureFlow = true;
+    if (values.contains("pressure_flow")) {
+        Require(values.at("pressure_flow").is_boolean(), "pressure_flow must be a boolean.");
+        out.pressureFlow = values.at("pressure_flow").get<bool>();
+    }
+    if (values.contains("follow_direction")) {
+        Require(values.at("follow_direction").is_boolean(), "follow_direction must be a boolean.");
+        out.followDirection = values.at("follow_direction").get<bool>();
+    }
+    const auto number = [&](const char* key, float& field, float min, float max) {
+        if (values.contains(key)) field = Number(values.at(key), min, max);
+    };
+    number("taper_start", out.taperStart, 0, 2048);
+    number("taper_end", out.taperEnd, 0, 2048);
+    number("taper_floor", out.taperFloor, 0, 1);
+    number("angle", out.angle, -180, 180);
+    number("jitter_size", out.jitterSize, 0, 1);
+    number("jitter_opacity", out.jitterOpacity, 0, 1);
+    number("jitter_angle", out.jitterAngle, 0, 180);
+    number("grain_scale", out.grainScale, 1, 4096);
+    number("grain_depth", out.grainDepth, 0, 1);
+    if (values.contains("seed")) {
+        const auto seed = Identifier(values.at("seed"), true);
+        Require(seed <= std::numeric_limits<std::uint32_t>::max(), "Seed must be an unsigned 32-bit integer.");
+        out.seed = static_cast<std::uint32_t>(seed);
+    }
+    if (values.contains("deposit")) {
+        const auto type = String(values.at("deposit"), 20);
+        Require(type == "build_up" || type == "even_opacity", "Unknown paint deposition mode.");
+        out.deposit = type == "build_up" ? core::BrushDeposit::BuildUp : core::BrushDeposit::EvenOpacity;
+    }
 }
 
 void CheckWritable(const std::filesystem::path& path, bool overwrite) {
@@ -483,28 +529,56 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
             Require(ValidGradient(gradient), "Gradient needs distinct endpoints and valid colors.");
             return ApplyGradient(doc, gradient);
         }
-        const auto readTexturedBrush = [&] {
-            auto brush = PaintBrush(edit);
-            Require(!(edit.contains("tip_texture") && edit.contains("tip_image")),
-                "Choose a built-in texture or a custom image, not both.");
-            if (edit.contains("tip_texture")) {
-                const auto kind = String(edit.at("tip_texture"), 16);
-                Require(kind == "solid" || kind == "grain" || kind == "dry", "Unknown brush texture.");
-                if (kind != "solid") brush.tipTexture = core::BuiltInBrushTipTexture(
-                    kind == "grain" ? core::BrushTexturePreset::Grain : core::BrushTexturePreset::Dry);
-            } else if (edit.contains("tip_image")) {
-                Require(!m_Workspace.empty(),
-                    "Custom tip image files are only available in a standalone workspace.");
-                std::string error;
-                const auto file = Resolve(Json{{"path", edit.at("tip_image")}}, true);
-                brush.tipTexture = core::LoadBrushTipTexture(file, error);
-                Require(bool(brush.tipTexture), error, "io_error");
+        bool sampleVisible = false;
+        const auto readStudioBrush = [&] {
+            core::BrushParams base;
+            Require(!(edit.contains("preset") && edit.contains("preset_file")),
+                "Use either a built-in preset ID or a preset file.");
+            const auto assign = [&](const core::BrushDefinition& def) {
+                if (def.params.smudge) Require(operation == "brush.smudge", "Use brush.smudge for a Smudge preset.");
+                base = def.params;
+                base.smudgeSource.reset();
+                sampleVisible = def.smudgeVisible;
+            };
+            if (edit.contains("preset")) {
+                const auto id = String(edit.at("preset"), 80);
+                const auto* preset = core::FindBuiltinBrush(id);
+                Require(preset != nullptr, "Unknown built-in brush preset: " + id);
+                assign(*preset);
             }
+            if (edit.contains("preset_file")) {
+                Require(!m_Workspace.empty(), "Custom preset paths are only available in a standalone workspace.");
+                std::string error;
+                const auto file = Resolve(Json{{"path", edit.at("preset_file")}}, true);
+                const auto preset = core::LoadBrush(file, error);
+                Require(preset.has_value(), error, "io_error");
+                assign(*preset);
+            }
+            auto brush = PaintBrush(edit, std::move(base));
+            if (edit.contains("dynamics")) ReadDynamics(brush.dynamics, edit.at("dynamics"));
+            const auto texture = [&](const char* builtIn, const char* path,
+                    std::shared_ptr<const core::BrushTipTexture>& destination) {
+                Require(!(edit.contains(builtIn) && edit.contains(path)), "Choose a built-in texture or a custom image, not both.");
+                if (edit.contains(builtIn)) {
+                    const auto kind = String(edit.at(builtIn), 16);
+                    Require(kind == "solid" || kind == "grain" || kind == "dry", "Unknown brush texture.");
+                    destination = kind == "solid" ? nullptr : core::BuiltInBrushTipTexture(
+                        kind == "grain" ? core::BrushTexturePreset::Grain : core::BrushTexturePreset::Dry);
+                } else if (edit.contains(path)) {
+                    Require(!m_Workspace.empty(), "Custom texture paths are only available in a standalone workspace.");
+                    std::string error;
+                    const auto file = Resolve(Json{{"path", edit.at(path)}}, true);
+                    destination = core::LoadBrushTipTexture(file, error);
+                    Require(bool(destination), error, "io_error");
+                }
+            };
+            texture("tip_texture", "tip_image", brush.tipTexture);
+            texture("grain_texture", "grain_image", brush.dynamics.grainTexture);
             return brush;
         };
         if (operation == "brush.path") {
             Fields(edit, {"op", "layer_id", "target", "points", "size", "hardness", "opacity", "color", "erase",
-                "tip", "flow", "spacing", "pressure_size", "pressure_opacity", "start_pressure", "end_pressure", "tip_texture", "tip_image"});
+                "tip", "flow", "spacing", "pressure_size", "pressure_opacity", "start_pressure", "end_pressure", "tip_texture", "tip_image", "dynamics", "preset", "preset_file", "grain_texture", "grain_image"});
             BrushPath path;
             const auto& points = Field(edit, "points");
             Require(points.is_array() && points.size() == path.points.size(),
@@ -512,18 +586,19 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
             for (std::size_t i = 0; i < path.points.size(); ++i) path.points[i] = PaintPoint(points[i]);
             if (edit.contains("start_pressure")) path.startPressure = Number(edit.at("start_pressure"), 0, 1);
             if (edit.contains("end_pressure")) path.endPressure = Number(edit.at("end_pressure"), 0, 1);
-            auto brush = readTexturedBrush();
+            auto brush = readStudioBrush();
             return ApplyBrushPath(doc, path, brush);
         }
         const bool smudge = operation == "brush.smudge";
         if (smudge) {
             Fields(edit, {"op", "layer_id", "target", "points", "strength", "sample", "size", "hardness", "opacity",
-                "tip", "flow", "spacing", "smoothing", "pressure_size", "pressure_opacity"});
+                "tip", "flow", "spacing", "smoothing", "pressure_size", "pressure_opacity",
+                "dynamics", "preset", "preset_file", "grain_texture", "grain_image"});
         } else {
             Fields(edit, {"op", "layer_id", "target", "points", "size", "hardness", "opacity", "color", "erase",
-                "tip", "flow", "spacing", "smoothing", "pressure_size", "pressure_opacity", "tip_texture", "tip_image"});
+                "tip", "flow", "spacing", "smoothing", "pressure_size", "pressure_opacity", "tip_texture", "tip_image", "dynamics", "preset", "preset_file", "grain_texture", "grain_image"});
         }
-        auto brush = readTexturedBrush();
+        auto brush = readStudioBrush();
         brush.smudge = smudge;
         if (smudge && edit.contains("strength")) brush.smudgeStrength = Number(edit.at("strength"), 0, 1);
         const auto& points = Field(edit, "points");
@@ -550,12 +625,13 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
         if (smudge && edit.contains("sample")) {
             const auto mode = String(edit.at("sample"), 24);
             Require(mode == "active_layer" || mode == "visible_layers", "Unknown smudge sample source.");
-            if (mode == "visible_layers") {
-                Require(target != "mask", "Visible-layer sampling is not available when editing a mask.");
-                Require(CanPaint(doc), "Select an editable raster layer for visible-layer sampling.");
-                brush.smudgeSource = render2d::CaptureVisibleSmudge(Compositor(), stack);
-                Require(bool(brush.smudgeSource), "Could not capture visible layers (limit 16 Mi-pixels).", "render_error");
-            }
+            sampleVisible = mode == "visible_layers";
+        }
+        if (smudge && sampleVisible) {
+            Require(target != "mask", "Visible-layer sampling is not available when editing a mask.");
+            Require(CanPaint(doc), "Select an editable raster layer for visible-layer sampling.");
+            brush.smudgeSource = render2d::CaptureVisibleSmudge(Compositor(), stack);
+            Require(bool(brush.smudgeSource), "Could not capture visible layers (limit 16 Mi-pixels).", "render_error");
         }
         core::BrushEngine engine;
         if (!engine.Begin(doc, brush, positions[0][0], positions[0][1], positions[0][2])) return false;
@@ -621,6 +697,10 @@ Result EditorHost::Call(const std::string& tool, const Json& args) {
     if (tool == "get_editor_contract") {
         Fields(args, {});
         return {EditorContract(m_LiveDocument != nullptr), {}};
+    }
+    if (tool == "list_brush_presets") {
+        Fields(args, {});
+        return {BrushCatalog(), {}};
     }
     const bool review = tool == "preview_edit" || tool == "edit_document";
     const bool outputJob = tool == "start_output_job" || tool == "output_job_status" || tool == "cancel_output_job";
@@ -794,10 +874,22 @@ Json EditorHost::Tools() {
     const Json paintPoint{{"type", "array"}, {"minItems", 2}, {"maxItems", 2},
         {"items", {{"type", "number"}, {"minimum", -pathLimit}, {"maximum", pathLimit}}}};
     const Json pathPoints{{"type", "array"}, {"minItems", 4}, {"maxItems", 4}, {"items", paintPoint}};
+    const auto span = [](float lo, float hi) { return Json{{"type", "number"}, {"minimum", lo}, {"maximum", hi}}; };
+    const Json curve{{"type", "array"}, {"minItems", 4}, {"maxItems", 4}, {"items", unit}};
+    const Json dynamics{{"type", "object"}, {"additionalProperties", false}, {"properties", {
+        {"size_curve", curve}, {"opacity_curve", curve}, {"flow_curve", curve}, {"pressure_flow", boolean},
+        {"taper_start", span(0, 2048)}, {"taper_end", span(0, 2048)}, {"taper_floor", unit},
+        {"angle", span(-180, 180)}, {"follow_direction", boolean}, {"jitter_size", unit},
+        {"jitter_opacity", unit}, {"jitter_angle", span(0, 180)}, {"grain_scale", span(1, 4096)},
+        {"grain_depth", unit}, {"seed", {{"type", "integer"}, {"minimum", 0}, {"maximum", 4294967295ULL}}},
+        {"deposit", {{"type", "string"}, {"enum", {"build_up", "even_opacity"}}}}
+    }}};
+    const Json texture{{"type", "string"}, {"enum", {"solid", "grain", "dry"}}};
     const Json painting{{"layer_id", positive}, {"target", target},
         {"size", {{"type", "number"}, {"minimum", 1}, {"maximum", 500}}},
         {"hardness", unit}, {"opacity", unit}, {"color", color}, {"erase", boolean}, {"flow", unit},
-        {"tip_texture", {{"type", "string"}, {"enum", {"solid", "grain", "dry"}}}}, {"tip_image", text},
+        {"tip_texture", texture}, {"tip_image", text}, {"grain_texture", texture}, {"grain_image", text},
+        {"dynamics", dynamics}, {"preset", text}, {"preset_file", text},
         {"pressure_size", boolean}, {"pressure_opacity", boolean},
         {"tip", {{"type", "string"}, {"enum", {"round", "square", "diamond"}}}},
         {"spacing", {{"type", "number"}, {"minimum", core::BrushMinSpacing}, {"maximum", core::BrushMaxSpacing}}}};
@@ -888,6 +980,7 @@ Json EditorHost::Tools() {
     auto previewEdit = batch;
     previewEdit["max_side"] = {{"type", "integer"}, {"minimum", 64}, {"maximum", 768}};
     return Json::array({
+        Tool("list_brush_presets", "Discover the 12 built-in Brush Studio presets and their recommended operations.", Json::object()),
         Tool("get_editor_contract", "Read the versioned edit, coordinate, approval and error contract without an open document.", Json::object()),
         Tool("open_document", "Open a layered GSP or raster image from a workspace-relative path.", {{"path", text}}, {"path"}),
         Tool("new_document", "Create a raster document with an optional RGBA background in [0,255].",

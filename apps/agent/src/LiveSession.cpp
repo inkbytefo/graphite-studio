@@ -72,6 +72,10 @@ struct LiveSession::State {
             if (!args.empty()) throw ProtocolError("invalid_argument", "Contract query has no arguments.");
             return {EditorContract(true), {}};
         }
+        if (tool == "list_brush_presets") {
+            if (!args.empty()) throw ProtocolError("invalid_argument", "Brush catalog query has no arguments.");
+            return {BrushCatalog(), {}};
+        }
         if (tool == "proposal_status") {
             if (args.size() != 1 || !args.contains("proposal_id") || !args.at("proposal_id").is_number_unsigned())
                 throw ProtocolError("invalid_argument", "A positive proposal_id is required.");

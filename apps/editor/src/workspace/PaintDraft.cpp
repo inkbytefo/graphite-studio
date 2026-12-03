@@ -52,7 +52,7 @@ bool CanPreviewBrush(const core::Layer& layer, const core::commands::BrushPath& 
     const float size = std::clamp(brush.size, 1.0f, 500.0f);
     const float spacing = std::max(.25f, size * std::clamp(brush.spacing, core::BrushMinSpacing, core::BrushMaxSpacing));
     // Taper may reach full pressure between the endpoints.
-    const double stampWidth = size + 2.0;
+    const double stampWidth = std::min(500.0f, size * (1.0f + brush.dynamics.jitterSize)) + 2.0;
     double length = 0;
     for (std::size_t i = 1; i < path.points.size(); ++i) {
         const auto a = map.Map(path.points[i - 1][0], path.points[i - 1][1]);
@@ -189,7 +189,7 @@ gfx::TextureView CanvasView::PaintDraftTexture() {
     const auto& brush = m_Brush;
     const PaintPreviewParameters parameters{m_Tool, m_PaintDraft->points, brush.color, m_GradientEnd, m_GradientMode,
         m_PathPressures, {brush.size, brush.hardness, brush.opacity, brush.flow, brush.spacing},
-        brush.tip, brush.tipTexture, brush.pressureSize, brush.pressureOpacity};
+        brush.tip, brush.tipTexture, brush.pressureSize, brush.pressureOpacity, brush.dynamics};
     const bool dragging = m_PaintDraft->handle >= 0;
     const bool released = preview.dragging && !dragging;
     preview.dragging = dragging;

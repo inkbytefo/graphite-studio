@@ -4,6 +4,7 @@
 #include "core/DocumentCommands.h"
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace core {
 
@@ -12,6 +13,13 @@ float Unit(float value, float fallback) {
     return std::isfinite(value) ? std::clamp(value, 0.0f, 1.0f) : fallback;
 }
 
+// Bounded from even the narrowest supported tip and transformed canvas. If a
+// very long input exceeds this replay budget, keep its live stroke instead.
+constexpr std::size_t MaxRecordedDabs = 262144;
+constexpr float InputLimit = Document::MaxDimension * 4.0f;
+bool ValidPoint(float x, float y) {
+    return std::isfinite(x) && std::isfinite(y) && std::abs(x) <= InputLimit && std::abs(y) <= InputLimit;
+}
 float TipDistance(BrushTip tip, float x, float y) {
     switch (tip) {
     case BrushTip::Square: return std::max(std::abs(x), std::abs(y));
@@ -21,33 +29,8 @@ float TipDistance(BrushTip tip, float x, float y) {
 }
 }
 
-BrushParams ApplyBrushPreset(const BrushParams& current, BrushPreset preset) {
-    BrushParams result;
-    result.color = current.color;
-    result.erase = current.erase;
-    result.smudge = current.smudge;
-    result.smudgeStrength = current.smudgeStrength;
-    result.tipTexture = current.tipTexture;
-    switch (preset) {
-    case BrushPreset::FineInk:
-        result.size = 6; result.hardness = 1; result.spacing = .09f; result.smoothing = .30f;
-        break;
-    case BrushPreset::SoftShade:
-        result.size = 65; result.hardness = .12f; result.flow = .22f; result.spacing = .08f;
-        result.smoothing = .20f;
-        break;
-    case BrushPreset::SquareMarker:
-        result.size = 24; result.hardness = .92f; result.flow = .60f; result.spacing = .10f;
-        result.tip = BrushTip::Square; result.pressureSize = false;
-        break;
-    default:
-        break;
-    }
-    return result;
-}
-
 bool BrushEngine::Begin(Document& document, const BrushParams& params, float x, float y, float pressure) {
-    if (!std::isfinite(x) || !std::isfinite(y) || Active() || !commands::CanPaint(document)) return false;
+    if (!ValidPoint(x, y) || Active() || !commands::CanPaint(document)) return false;
     auto& stack = document.layers;
     auto& layer = *stack.Selected();
     if (params.smudge && params.smudgeSource) {
@@ -60,6 +43,7 @@ bool BrushEngine::Begin(Document& document, const BrushParams& params, float x, 
     m_Target = stack.EditingMask() ? layer.mask.get() : layer.image.get();
     m_Before = m_Target->Capture();
     m_Params = params;
+    m_Params.dynamics = NormalizeBrushDynamics(params.dynamics);
     if (!m_Params.smudge) m_Params.smudgeSource.reset();
     m_Params.size = std::isfinite(params.size) ? std::clamp(params.size, 1.0f, 500.0f) : 28.0f;
     m_Params.hardness = Unit(params.hardness, .75f);
@@ -82,22 +66,31 @@ bool BrushEngine::Begin(Document& document, const BrushParams& params, float x, 
     m_RawPressure = m_LastPressure = Unit(pressure, 1.0f);
     m_UntilNext = std::max(0.25f, m_Params.size * m_Params.spacing);
     m_Changed = false;
+    m_Travel = m_Direction = 0.0f;
+    m_DabOrdinal = 0;
+    m_InitialDabPending = m_Params.dynamics.followDirection;
+    m_ReplayEndTaper = m_Params.dynamics.taperEnd > 0.0f;
+    m_DabLog.clear();
+    m_Coverage.clear();
+    if (!m_Params.smudge && m_Params.dynamics.deposit == BrushDeposit::EvenOpacity)
+        m_Coverage.resize(m_Before->size());
     m_SmudgeHasSample = false;
-    m_SmudgeAtX = m_RawX;
-    m_SmudgeAtY = m_RawY;
-    Update(Stamp(m_LastX, m_LastY, m_LastPressure));
+    m_DabAtX = m_RawX;
+    m_DabAtY = m_RawY;
+    if (!m_InitialDabPending) Update(EmitDab(m_LastX, m_LastY, m_LastPressure, 0.0f));
     return true;
 }
 
 void BrushEngine::Continue(float x, float y, float pressure) {
-    if (!Active() || !std::isfinite(x) || !std::isfinite(y)) return;
+    if (!Active() || !ValidPoint(x, y)) return;
     const auto local = m_ToLayer.Map(x, y);
     const float force = Unit(pressure, 1.0f);
     if (local[0] == m_RawX && local[1] == m_RawY) {
         if (force != m_RawPressure) {
             m_LastPressure = m_RawPressure = force;
-            if (!m_Params.smudge && (m_Params.pressureSize || m_Params.pressureOpacity))
-                Update(Stamp(m_LastX, m_LastY, force));
+            if (!m_InitialDabPending && !m_Params.smudge &&
+                (m_Params.pressureSize || m_Params.pressureOpacity || m_Params.dynamics.pressureFlow))
+                Update(EmitDab(m_LastX, m_LastY, force, m_Travel));
         }
         return;
     }
@@ -113,12 +106,21 @@ void BrushEngine::MoveTo(float x, float y, float pressure) {
     const float distance = std::hypot(dx, dy);
     if (distance < 0.0001f) return;
     const float spacing = std::max(0.25f, m_Params.size * m_Params.spacing);
+    const float canvasDistance = std::hypot(m_ToCanvas.x[0] * dx + m_ToCanvas.x[1] * dy,
+                                            m_ToCanvas.y[0] * dx + m_ToCanvas.y[1] * dy);
+    if (m_Params.dynamics.followDirection)
+        m_Direction = std::atan2(dy, dx) * (180.0f / std::numbers::pi_v<float>);
     Rect changed;
+    if (m_InitialDabPending) {
+        changed = EmitDab(m_LastX, m_LastY, m_LastPressure, 0.0f);
+        m_InitialDabPending = false;
+    }
     for (; m_UntilNext <= distance; m_UntilNext += spacing) {
         const float t = m_UntilNext / distance;
-        changed = Unite(changed, Stamp(m_LastX + dx * t, m_LastY + dy * t,
-                                      std::lerp(m_LastPressure, pressure, t)));
+        changed = Unite(changed, EmitDab(m_LastX + dx * t, m_LastY + dy * t,
+            std::lerp(m_LastPressure, pressure, t), m_Travel + canvasDistance * t));
     }
+    m_Travel += canvasDistance;
     m_UntilNext -= distance;
     m_LastX = x;
     m_LastY = y;
@@ -128,11 +130,28 @@ void BrushEngine::MoveTo(float x, float y, float pressure) {
 
 void BrushEngine::End(bool cancel) {
     if (!Active()) return;
-    if (!cancel && m_Params.smoothing > 0.0f)
-        MoveTo(m_RawX, m_RawY, m_RawPressure);
-    if (!cancel && m_Params.smudge &&
-        std::hypot(m_RawX - m_SmudgeAtX, m_RawY - m_SmudgeAtY) > .0001f)
-        Update(Stamp(m_RawX, m_RawY, m_RawPressure));
+    if (!cancel) {
+        if (m_Params.smoothing > 0.0f) MoveTo(m_RawX, m_RawY, m_RawPressure);
+        if (m_InitialDabPending) Update(EmitDab(m_RawX, m_RawY, m_RawPressure, 0.0f));
+        if ((m_Params.smudge || m_ReplayEndTaper) &&
+            std::hypot(m_RawX - m_DabAtX, m_RawY - m_DabAtY) > .0001f)
+            Update(EmitDab(m_RawX, m_RawY, m_RawPressure, m_Travel));
+        if (m_ReplayEndTaper && m_Changed && m_Travel > 0.0f) {
+            // Preview draws the live stroke immediately. Once its true length
+            // is known, replay exactly once from the original tiled snapshot.
+            m_Target->Restore(m_Before);
+            m_Document->layers.Touch();
+            m_Changed = false;
+            m_SmudgeHasSample = false;
+            for (auto& tile : m_Coverage) tile.reset();
+            Rect changed;
+            for (const auto& dab : m_DabLog) {
+                changed = Unite(changed, Stamp(dab, BrushTaper(m_Travel - dab.distance,
+                    m_Params.dynamics.taperEnd, m_Params.dynamics.taperFloor)));
+            }
+            Update(changed);
+        }
+    }
     if (m_Changed) {
         if (cancel) {
             m_Target->Restore(m_Before);
@@ -146,6 +165,22 @@ void BrushEngine::End(bool cancel) {
     m_Target = nullptr;
     m_Before.reset();
     m_Params.smudgeSource.reset();
+    m_Coverage.clear();
+    m_DabLog.clear();
+}
+
+Rect BrushEngine::EmitDab(float x, float y, float pressure, float distance) {
+    m_DabAtX = x;
+    m_DabAtY = y;
+    const Dab dab{x, y, pressure, distance, m_Direction, m_DabOrdinal++};
+    if (m_ReplayEndTaper) {
+        if (m_DabLog.size() < MaxRecordedDabs) m_DabLog.push_back(dab);
+        else {
+            m_DabLog.clear();
+            m_ReplayEndTaper = false;
+        }
+    }
+    return Stamp(dab, 1.0f);
 }
 
 void BrushEngine::Update(Rect changed) {
@@ -155,40 +190,76 @@ void BrushEngine::Update(Rect changed) {
     m_Changed = true;
 }
 
-float BrushEngine::FootprintWeight(int px, int py, float x, float y, float radius, float deposit) const {
-    const float dx = px + .5f - x, dy = py + .5f - y;
-    const float distance = TipDistance(m_Params.tip, dx, dy);
-    if (distance > radius) return 0.0f;
+float BrushEngine::FootprintWeight(int px, int py, const Footprint& foot, float deposit) const {
+    const float dx = px + .5f - foot.x, dy = py + .5f - foot.y;
+    const float u = foot.cosine * dx + foot.sine * dy, v = -foot.sine * dx + foot.cosine * dy;
+    const float distance = TipDistance(m_Params.tip, u, v);
+    if (distance > foot.radius) return 0.0f;
     const auto [cx, cy] = m_ToCanvas.Pixel(px, py);
     if (cx < m_Visible.x || cy < m_Visible.y || cx >= m_Visible.x + m_Visible.w ||
         cy >= m_Visible.y + m_Visible.h) return 0.0f;
-    const float hardness = radius * m_Params.hardness;
-    const float falloff = distance <= hardness ? 1.0f : (radius - distance) / (radius - hardness);
-    if (m_Params.tipTexture && !m_Params.smudge)
-        deposit *= m_Params.tipTexture->Coverage(dx / radius, dy / radius);
+    const float hardness = foot.radius * m_Params.hardness;
+    const float falloff = distance <= hardness ? 1.0f : (foot.radius - distance) / (foot.radius - hardness);
+    if (m_Params.tipTexture) deposit *= m_Params.tipTexture->Coverage(u / foot.radius, v / foot.radius);
+    if (m_Params.dynamics.grainTexture) {
+        const auto canvas = m_ToCanvas.Map(px + .5f, py + .5f);
+        deposit *= CanvasGrainCoverage(m_Params.dynamics, canvas[0], canvas[1]);
+    }
     return falloff * deposit * ByteToFloat(m_Document->SelectionCoverage(cx, cy));
 }
 
-Rect BrushEngine::Stamp(float x, float y, float pressure) {
-    if (m_Params.smudge) {
-        m_SmudgeAtX = x;
-        m_SmudgeAtY = y;
-        if (m_Params.smudgeStrength == 0.0f) return {};
-    }
-    if (pressure == 0 && (m_Params.pressureSize || m_Params.pressureOpacity)) return {};
-    const float size = std::max(1.0f, m_Params.size * (m_Params.pressureSize ? pressure : 1.0f));
-    const float deposit = m_Params.opacity * m_Params.flow * (m_Params.pressureOpacity ? pressure : 1.0f);
-    if (deposit <= 0) return {};
+const unsigned char* BrushEngine::StagedOriginal(int x, int y, float alpha) {
+    constexpr int side = Raster::TileSize;
+    const int width = m_Target->Width();
+    const auto tileX = x / side, tileY = y / side;
+    const auto tileIndex = std::size_t(tileY) * ((width + side - 1) / side) + tileX;
+    const auto offset = (y % side) * side + x % side;
+    auto& tile = m_Coverage[tileIndex];
+    const auto next = FloatToByte(alpha);
+    if (!next) return nullptr;
+    if (!tile) tile = std::make_unique<CoverageTile>();
+    if (next <= (*tile)[offset]) return nullptr;
+    (*tile)[offset] = next;
+    const int tileWidth = std::min(side, width - tileX * side);
+    return (*m_Before)[tileIndex]->data() + ((y % side) * tileWidth + x % side) * m_Target->Channels();
+}
+
+Rect BrushEngine::Stamp(const Dab& dab, float endFactor) {
+    const auto& d = m_Params.dynamics;
+    float x = dab.x, y = dab.y;
+    if (m_Params.smudge && m_Params.smudgeStrength == 0.0f) return {};
+    const auto variation = VaryBrushDab(d, dab.ordinal, dab.direction);
+    const float taper = BrushTaper(dab.distance, d.taperStart, d.taperFloor) * endFactor;
+    const float sizePressure = m_Params.pressureSize ? PressureResponse(d.sizeCurve, dab.pressure) : 1.0f;
+    if (sizePressure <= 0.0f || taper <= 0.0f) return {};
+    const float size = std::clamp(m_Params.size * sizePressure * variation.scale * taper, 1.0f, 500.0f);
+    const float opacity = m_Params.pressureOpacity ? PressureResponse(d.opacityCurve, dab.pressure) : 1.0f;
+    const float flowPressure = d.pressureFlow ? PressureResponse(d.flowCurve, dab.pressure) : 1.0f;
+    const float deposit = m_Params.opacity * m_Params.flow * opacity * flowPressure * variation.opacity * taper;
+    if (deposit <= 0.0f) return {};
     const float radius = size * 0.5f;
     if (size <= 1.0f) {
         x = std::floor(x) + 0.5f;
         y = std::floor(y) + 0.5f;
     }
-    const int left = static_cast<int>(std::floor(x - radius));
-    const int top = static_cast<int>(std::floor(y - radius));
-    const auto bounds = Intersect(m_Clip, {left, top, static_cast<int>(std::ceil(x + radius)) - left,
-                                                   static_cast<int>(std::ceil(y + radius)) - top});
-    if (m_Params.smudge) return SmudgeStamp(bounds, x, y, radius, deposit);
+    const auto angle = std::remainder(variation.angle, 360.0f);
+    float cosine = 1.0f, sine = 0.0f;
+    if (angle == 90.0f || angle == -90.0f) {
+        cosine = 0.0f;
+        sine = angle > 0.0f ? 1.0f : -1.0f;
+    } else if (std::abs(angle) == 180.0f) cosine = -1.0f;
+    else if (angle != 0.0f) {
+        const float radians = angle * (std::numbers::pi_v<float> / 180.0f);
+        cosine = std::cos(radians);
+        sine = std::sin(radians);
+    }
+    const Footprint foot{x, y, radius, cosine, sine};
+    const float extent = m_Params.tip == BrushTip::Square ? radius * (std::abs(cosine) + std::abs(sine)) : radius;
+    const int left = static_cast<int>(std::floor(x - extent));
+    const int top = static_cast<int>(std::floor(y - extent));
+    const auto bounds = Intersect(m_Clip, {left, top, static_cast<int>(std::ceil(x + extent)) - left,
+                                                   static_cast<int>(std::ceil(y + extent)) - top});
+    if (m_Params.smudge) return SmudgeStamp(bounds, foot, deposit);
     const int channels = m_Target->Channels();
     const int width = m_Target->Width();
     const auto color = m_Params.color;
@@ -196,22 +267,24 @@ Rect BrushEngine::Stamp(float x, float y, float pressure) {
     bool changed = false;
     for (int py = bounds.y; py < bounds.y + bounds.h; ++py) {
         for (int px = bounds.x; px < bounds.x + bounds.w; ++px) {
-            const float alpha = FootprintWeight(px, py, x, y, radius, deposit);
+            const float alpha = FootprintWeight(px, py, foot, deposit);
             if (alpha <= 0.0f) continue;
             auto* dest = m_Target->Pixels().data() + (std::size_t(py) * width + px) * channels;
+            const float effective = m_Params.erase ? alpha : alpha * color[3];
+            const auto* original = m_Coverage.empty() ? dest : StagedOriginal(px, py, effective);
+            if (!original) continue;
             if (channels == 1) {
-                const auto value = FloatToByte(std::lerp(ByteToFloat(*dest), gray,
-                    alpha * (m_Params.erase ? 1.0f : color[3])));
+                const auto value = FloatToByte(std::lerp(ByteToFloat(*original), gray, effective));
                 changed |= value != *dest;
                 *dest = value;
             } else if (m_Params.erase) {
-                const auto value = FloatToByte(SoftErase(ByteToFloat(dest[3]), alpha));
+                const auto value = FloatToByte(SoftErase(ByteToFloat(original[3]), effective));
                 changed |= value != dest[3];
                 dest[3] = value;
-            } else if (alpha * color[3] > 0.0f) {
-                float r = ByteToFloat(dest[0]), g = ByteToFloat(dest[1]);
-                float b = ByteToFloat(dest[2]), a = ByteToFloat(dest[3]);
-                AlphaCompositeOver(color[0], color[1], color[2], alpha * color[3], r, g, b, a);
+            } else if (effective > 0.0f) {
+                float r = ByteToFloat(original[0]), g = ByteToFloat(original[1]);
+                float b = ByteToFloat(original[2]), a = ByteToFloat(original[3]);
+                AlphaCompositeOver(color[0], color[1], color[2], effective, r, g, b, a);
                 const unsigned char value[]{FloatToByte(r), FloatToByte(g), FloatToByte(b), FloatToByte(a)};
                 changed |= !std::equal(value, value + 4, dest);
                 std::copy_n(value, 4, dest);
@@ -221,7 +294,7 @@ Rect BrushEngine::Stamp(float x, float y, float pressure) {
     return changed ? bounds : Rect{};
 }
 
-Rect BrushEngine::SmudgeStamp(Rect bounds, float x, float y, float radius, float deposit) {
+Rect BrushEngine::SmudgeStamp(Rect bounds, const Footprint& foot, float deposit) {
     const int channels = m_Target->Channels(), width = m_Target->Width();
     auto& pixels = m_Target->Pixels();
     const auto at = [&](int px, int py) {
@@ -244,7 +317,7 @@ Rect BrushEngine::SmudgeStamp(Rect bounds, float x, float y, float radius, float
     std::array<double, 4> sum{};
     for (int py = bounds.y; py < bounds.y + bounds.h; ++py) {
         for (int px = bounds.x; px < bounds.x + bounds.w; ++px) {
-            const float weight = FootprintWeight(px, py, x, y, radius, 1.0f);
+            const float weight = FootprintWeight(px, py, foot, 1.0f);
             if (weight == 0.0f) continue;
             const auto* src = sample(px, py);
             weightSum += weight;
@@ -283,7 +356,7 @@ Rect BrushEngine::SmudgeStamp(Rect bounds, float x, float y, float radius, float
     if (channels == 1 || carryAlpha > 0.0f) {
         for (int py = bounds.y; py < bounds.y + bounds.h; ++py) {
             for (int px = bounds.x; px < bounds.x + bounds.w; ++px) {
-                const float blend = FootprintWeight(px, py, x, y, radius, deposit) * m_Params.smudgeStrength;
+                const float blend = FootprintWeight(px, py, foot, deposit) * m_Params.smudgeStrength;
                 if (blend == 0.0f) continue;
                 auto* dst = at(px, py);
                 if (channels == 1) {

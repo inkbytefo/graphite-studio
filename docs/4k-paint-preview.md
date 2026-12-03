@@ -27,6 +27,8 @@ JSONL/MCP operation: `{"op":"brush.smudge","sample":"visible_layers","points":[[
 
 ## Textured brush tips
 
+In the latest editor, texture controls moved to [Brush Studio](brush-studio.md).
+
 In **Brush… → Tip texture**, choose **Solid, Grain, or Dry brush**, or **Load tip image…**. For a custom image, black is full paint, white is no paint, and alpha attenuates coverage. Input must be a local supported raster image encoded in at most 8 MiB with neither side larger than 1024 px. The currently chosen tip is an editor setting, not part of GSP; the painted pixels are saved normally.
 
 Use `tip_texture: "grain"` or `"dry"` on `brush.stroke` and `brush.path` in the agent. `tip_image` instead accepts a workspace-relative local path in the standalone agent. Custom paths are not accepted by live desktop sessions; their approved edits can use the built-in textures.

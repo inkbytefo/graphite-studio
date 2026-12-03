@@ -25,3 +25,5 @@ See [the repository layout, dependency boundaries and worktree workflow](docs/ar
 [Live paint previews, Smudge and the reference panel](docs/studio-paint-workflow.md).
 
 [4K paint preview measurements, visible-layer Smudge and textured tips](docs/4k-paint-preview.md).
+
+[Brush Studio, presets, and .gbrush files](docs/brush-studio.md).

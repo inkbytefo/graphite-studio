@@ -110,6 +110,7 @@ private:
         core::BrushTip tip;
         std::shared_ptr<const core::BrushTipTexture> tipTexture;
         bool pressureSize, pressureOpacity;
+        core::BrushDynamics dynamics;
         bool operator==(const PaintPreviewParameters&) const = default;
     };
     struct PaintPreview {

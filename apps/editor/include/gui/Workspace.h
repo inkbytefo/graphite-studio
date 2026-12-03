@@ -9,6 +9,7 @@
 #include "gui/DocumentPresets.h"
 #include "gui/RecentProjects.h"
 #include "gui/ReferencePanel.h"
+#include "gui/BrushStudioPanel.h"
 #ifdef GRAPHITE_LIVE_AGENT
 #include "agent/LiveSession.h"
 #endif
@@ -34,6 +35,7 @@ public:
     void BeginPointerFrame() { m_Tablet.BeginFrame(); }
     void SetGraphicsPreferences(std::filesystem::path path, gfx::Backend preferred, bool recovered, bool overridden);
     void LoadAccessibility(std::filesystem::path file);
+    void SetBrushDirectory(std::filesystem::path directory) { m_BrushStudio.SetDirectory(std::move(directory)); }
     void Tick();
     void Render(GLFWwindow* window);
     void QueueOpen(const std::filesystem::path& path);
@@ -50,7 +52,7 @@ private:
         Undo, Redo, Crop, ResetCrop, SelectAll, Deselect, ColorRange, Feather, InvertSelection, ExpandSelection, ContractSelection, ClearPixels, FillSelection,
         RasterLayer, Adjustment, Levels, Curves, HueSaturation, BlackWhite, TransformLayer, Duplicate, Delete, MergeDown, MergeVisible, Up, Down,
         AddMask, InvertMask, RemoveMask, NewGroup, GroupLayers, Ungroup, RasterizeGroup, Clip, Unclip, MoveOut,
-        Fit, Actual, ZoomIn, ZoomOut, PixelGrid, Focus, ResetLayout, Palette, Accessibility, ReferencePanel
+        Fit, Actual, ZoomIn, ZoomOut, PixelGrid, Focus, ResetLayout, Palette, Accessibility, ReferencePanel, BrushStudio
     };
     enum class Group { File, Edit, Select, Layer, View, Workspace };
     enum class PathMode { Open, Save, Export };
@@ -208,9 +210,8 @@ private:
     gui::ReferencePanel m_Reference;
     bool m_FocusReference = false;
     std::array<float, 4> m_BackgroundInk{1, 1, 1, 1};
-    std::array<char, 4096> m_BrushTipPath{};
-    std::string m_BrushTipName, m_BrushTipError;
-    bool m_ShowBrushTipPath = false;
+    BrushStudioPanel m_BrushStudio;
+    bool m_ShowBrushStudio = false, m_FocusBrushStudio = false;
     bool m_ShowIconLibrary = false;
     bool m_Focus = false, m_Reset = false, m_Quit = false, m_QuitRequested = false;
     Docks m_Docks;

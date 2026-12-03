@@ -1,6 +1,4 @@
 #include "gui/Workspace.h"
-#include "core/BrushTipTexture.h"
-#include "platform/FileDialogs.h"
 #include "gui/NativeAccessibility.h"
 #include "gui/BrandAssets.h"
 #include "gui/Theme.h"
@@ -31,80 +29,7 @@ void BrushPercent(const char* label, float& value, float min = 0.0f, float max =
         value = percent / 100.0f;
 }
 
-void BrushSettings(core::BrushParams& brush, const char* tabletStatus, bool textures,
-                   std::array<char, 4096>& tipPath, std::string& tipName, std::string& tipError, bool& showTipPath) {
-    if (AccessibleButton("Brush...")) ImGui::OpenPopup("Brush settings");
-    ImGui::SetItemTooltip("Presets, tip, flow, spacing, smoothing and pen pressure");
-    if (!ImGui::BeginPopup("Brush settings")) return;
-    ImGui::TextUnformatted("Brush settings");
-    ImGui::Separator();
-    ImGui::PushItemWidth(144);
-    if (ImGui::BeginCombo("Preset", "Choose a preset")) {
-        for (int i = 0; i < static_cast<int>(core::BrushPreset::Count); ++i) {
-            if (ImGui::Selectable(core::BrushPresetNames[i]))
-                brush = ApplyBrushPreset(brush, static_cast<core::BrushPreset>(i));
-        }
-        ImGui::EndCombo();
-    }
-    int tip = static_cast<int>(brush.tip);
-    if (ImGui::Combo("Tip", &tip, core::BrushTipNames, IM_ARRAYSIZE(core::BrushTipNames)))
-        brush.tip = static_cast<core::BrushTip>(tip);
-    if (textures) {
-        const auto grain = core::BuiltInBrushTipTexture(core::BrushTexturePreset::Grain);
-        const auto dry = core::BuiltInBrushTipTexture(core::BrushTexturePreset::Dry);
-        const char* name = !brush.tipTexture ? "Solid" : brush.tipTexture == grain ? "Grain"
-            : brush.tipTexture == dry ? "Dry brush" : tipName.c_str();
-        if (ImGui::BeginCombo("Tip texture", name)) {
-            if (ImGui::Selectable("Solid", !brush.tipTexture)) brush.tipTexture.reset();
-            if (ImGui::Selectable("Grain", brush.tipTexture == grain)) brush.tipTexture = grain;
-            if (ImGui::Selectable("Dry brush", brush.tipTexture == dry)) brush.tipTexture = dry;
-            ImGui::EndCombo();
-        }
-        const auto load = [&](std::string_view path) {
-            try {
-                const auto file = core::PathFromText(path);
-                const auto loaded = core::LoadBrushTipTexture(file, tipError);
-                if (!loaded) return;
-                tipName = core::PathText(file.filename());
-                brush.tipTexture = loaded;
-                tipError.clear();
-                showTipPath = false;
-            } catch (const std::exception&) { tipError = "Could not load that brush image."; }
-        };
-        if (AccessibleButton("Load tip image...")) {
-#ifdef _WIN32
-            const auto path = platform::ChooseFile(platform::DialogMode::Open);
-            if (!path.empty()) load(path);
-            else showTipPath = true;
-#else
-            showTipPath = !showTipPath;
-#endif
-        }
-        ImGui::SetItemTooltip("Black deposits paint; white and transparent areas leave gaps.");
-        if (showTipPath) {
-            ImGui::SetNextItemWidth(255);
-            const bool enter = ImGui::InputTextWithHint("##BrushTipPath", "Local image path",
-                tipPath.data(), tipPath.size(), ImGuiInputTextFlags_EnterReturnsTrue);
-            NativeAccessibleItem("Local brush tip image path", AccessibleRole::Entry);
-            if ((AccessibleButton("Load tip") || enter) && tipPath[0]) load(tipPath.data());
-        }
-        if (!tipError.empty()) ImGui::TextWrapped("%s", tipError.c_str());
-    }
-    BrushPercent("Flow", brush.flow);
-    ImGui::SetItemTooltip("Reduces paint per dab. Overlapping dabs build up.");
-    BrushPercent("Spacing", brush.spacing, core::BrushMinSpacing * 100.0f, core::BrushMaxSpacing * 100.0f);
-    ImGui::SetItemTooltip("Distance between dabs as a fraction of the brush diameter.");
-    BrushPercent("Smoothing", brush.smoothing);
-    ImGui::SetItemTooltip("Smooths motion while drawing and closes the remaining distance on release.");
-    ImGui::PopItemWidth();
-    ImGui::Separator();
-    ImGui::Checkbox("Pressure controls size", &brush.pressureSize);
-    ImGui::Checkbox("Pressure controls opacity", &brush.pressureOpacity);
-    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 260);
-    ImGui::TextDisabled("%s", tabletStatus);
-    ImGui::PopTextWrapPos();
-    ImGui::EndPopup();
-}
+
 }
 
 void Workspace::RenderToolbar() {
@@ -186,8 +111,11 @@ void Workspace::RenderOptions() {
             BrushPercent("Opacity", brush.opacity);
         }
         ImGui::SameLine();
-        BrushSettings(brush, m_Tablet.Description(), tool != Tool::Smudge,
-            m_BrushTipPath, m_BrushTipName, m_BrushTipError, m_ShowBrushTipPath);
+        if (AccessibleButton("Studio...")) {
+            m_ShowBrushStudio = true;
+            m_FocusBrushStudio = true;
+        }
+        ImGui::SetItemTooltip("Manage and edit brushes in Brush Studio");
         if (tool == Tool::Smudge) {
             ImGui::SameLine();
             auto& visible = m_Canvas.SampleVisibleSmudge();
@@ -274,8 +202,10 @@ void Workspace::RenderOptions() {
                 ImGui::EndPopup();
             }
             ImGui::SameLine();
-            BrushSettings(m_Canvas.Brush(), m_Tablet.Description(), true,
-                m_BrushTipPath, m_BrushTipName, m_BrushTipError, m_ShowBrushTipPath);
+            if (AccessibleButton("Studio...")) {
+                m_ShowBrushStudio = true;
+                m_FocusBrushStudio = true;
+            }
         }
         ImGui::SameLine();
         ImGui::BeginDisabled(!m_Canvas.HasPaintDraft());

@@ -49,6 +49,13 @@ std::vector<unsigned char> Generate(BrushTexturePreset kind) {
 BrushTipTexture::BrushTipTexture(int width, int height, std::vector<unsigned char> coverage)
     : m_Width(width), m_Height(height), m_Coverage(std::move(coverage)) {}
 
+std::shared_ptr<const BrushTipTexture> BrushTipTexture::FromCoverage(int width, int height,
+                                                                     std::vector<unsigned char> coverage) {
+    if (width <= 0 || height <= 0 || width > MaxSide || height > MaxSide ||
+        coverage.size() != std::size_t(width) * height) return {};
+    return std::shared_ptr<const BrushTipTexture>(new BrushTipTexture(width, height, std::move(coverage)));
+}
+
 float BrushTipTexture::Coverage(float u, float v) const noexcept {
     // The conjunction also rejects NaN and infinite coordinates.
     if (!(u >= -1.0f && u <= 1.0f && v >= -1.0f && v <= 1.0f)) return 0.0f;
@@ -65,13 +72,13 @@ float BrushTipTexture::Coverage(float u, float v) const noexcept {
 std::shared_ptr<const BrushTipTexture> BuiltInBrushTipTexture(BrushTexturePreset preset) {
     switch (preset) {
     case BrushTexturePreset::Grain: {
-        static const auto texture = std::shared_ptr<const BrushTipTexture>(
-            new BrushTipTexture(PresetSide, PresetSide, Generate(BrushTexturePreset::Grain)));
+        static const auto texture = BrushTipTexture::FromCoverage(
+            PresetSide, PresetSide, Generate(BrushTexturePreset::Grain));
         return texture;
     }
     case BrushTexturePreset::Dry: {
-        static const auto texture = std::shared_ptr<const BrushTipTexture>(
-            new BrushTipTexture(PresetSide, PresetSide, Generate(BrushTexturePreset::Dry)));
+        static const auto texture = BrushTipTexture::FromCoverage(
+            PresetSide, PresetSide, Generate(BrushTexturePreset::Dry));
         return texture;
     }
     }
@@ -110,7 +117,7 @@ std::shared_ptr<const BrushTipTexture> LoadBrushTipTexture(const std::filesystem
             sample = static_cast<unsigned char>(((255u - luma) * pixels[3] + 127u) / 255u);
             pixels += 4;
         }
-        auto result = std::shared_ptr<const BrushTipTexture>(new BrushTipTexture(width, height, std::move(coverage)));
+        auto result = BrushTipTexture::FromCoverage(width, height, std::move(coverage));
         error.clear();
         return result;
     } catch (const std::exception&) {

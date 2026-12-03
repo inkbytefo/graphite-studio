@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nlohmann/json.hpp>
+#include "core/BrushLibrary.h"
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -30,8 +31,18 @@ inline nlohmann::json DescribeError(const std::exception& error) {
 }
 
 inline bool IsInspectionTool(std::string_view name) {
-    return name == "get_editor_contract" || name == "inspect_document" || name == "preview_document" ||
+    return name == "list_brush_presets" || name == "get_editor_contract" || name == "inspect_document" || name == "preview_document" ||
         name == "sample_pixel" || name == "inspect_histogram";
+}
+
+inline nlohmann::json BrushCatalog() {
+    auto entries = nlohmann::json::array();
+    for (const auto& preset : core::BuiltinBrushes()) {
+        entries.push_back({{"id", preset.id}, {"name", preset.name}, {"family", preset.family},
+            {"operation", preset.params.smudge ? "brush.smudge" : "brush.stroke"},
+            {"sample", preset.smudgeVisible ? "visible_layers" : "active_layer"}});
+    }
+    return {{"presets", std::move(entries)}};
 }
 
 inline nlohmann::json EditorContract(bool live) {

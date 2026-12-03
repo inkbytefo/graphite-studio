@@ -1,4 +1,5 @@
 #include "core/BrushEngine.h"
+#include "core/BrushLibrary.h"
 #include "render2d/Compositor.h"
 #include "core/DocumentCommands.h"
 #include "core/GroupOperations.h"
@@ -240,8 +241,12 @@ void TestBrushDynamics() {
     engine.End();
     Check(alpha(19, 2) == 127, "A stationary pen can ramp pressure without moving");
 
-    params = ApplyBrushPreset(params, BrushPreset::FineInk);
-    Check(params.tip == BrushTip::Round && params.hardness == 1.0f, "Built-in brush preset");
+    const auto* liner = FindBuiltinBrush("fine-liner");
+    Check(liner != nullptr, "Discover the Studio Fine Liner");
+    params = liner->params;
+    // Isolate the smoothing check from the selected recipe's creative dynamics.
+    params.dynamics = {};
+    Check(params.tip == BrushTip::Round && params.hardness >= .95f, "Built-in brush preset");
     params.size = 3;
     params.smoothing = 0.8f;
     params.spacing = 0.4f;

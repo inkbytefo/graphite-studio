@@ -97,6 +97,7 @@ const Workspace::Command Workspace::Commands[] = {
     {Action::Focus, Group::Workspace, "Canvas focus", "F11", ImGuiKey_F11},
     {Action::ResetLayout, Group::Workspace, "Reset workspace layout", nullptr},
     {Action::ReferencePanel, Group::Workspace, "Reference panel", nullptr},
+    {Action::BrushStudio, Group::Workspace, "Brush Studio", "Shift+B", Shift | ImGuiKey_B},
     {Action::Palette, Group::Workspace, "Search commands", "Ctrl+K", Ctrl | ImGuiKey_K},
     {Action::Accessibility, Group::Workspace, "Accessibility…", "Ctrl+Shift+F6"}
 };
@@ -178,7 +179,7 @@ bool Workspace::Enabled(Action action) const {
     case Action::New: return m_Tabs.size() < 8;
     case Action::Recover: return !m_RecoveryDirectory.empty();
     case Action::Open: case Action::Quit: case Action::Focus: case Action::PixelGrid:
-    case Action::ResetLayout: case Action::Palette: case Action::Accessibility: case Action::ReferencePanel: return true;
+    case Action::ResetLayout: case Action::Palette: case Action::Accessibility: case Action::ReferencePanel: case Action::BrushStudio: return true;
     default: break;
     }
     if (!doc) return false;
@@ -230,6 +231,11 @@ bool Workspace::Enabled(Action action) const {
 
 void Workspace::Execute(Action action) {
     if (!Enabled(action)) return;
+    if (action == Action::BrushStudio) {
+        m_ShowBrushStudio = !m_ShowBrushStudio;
+        m_FocusBrushStudio = m_ShowBrushStudio;
+        return;
+    }
     if (action == Action::ReferencePanel) {
         m_Docks.reference = !m_Docks.reference;
         m_FocusReference = m_Docks.reference;
@@ -242,7 +248,7 @@ void Workspace::Execute(Action action) {
     auto* doc = Active();
     using namespace core::commands;
     switch (action) {
-    case Action::ReferencePanel: break;
+    case Action::ReferencePanel: case Action::BrushStudio: break;
     case Action::New: m_ShowNew = true; break;
     case Action::Open: AskPath(PathMode::Open); break;
     case Action::Recover: ScanRecovery(); m_ShowRecovery = true; break;
@@ -513,7 +519,8 @@ void Workspace::RenderMenu(GLFWwindow* window) {
             if (static_cast<int>(command.group) != index) continue;
             const bool toggled = (command.action == Action::Focus && m_Focus) ||
                 (command.action == Action::PixelGrid && m_Canvas.ShowGrid()) ||
-                (command.action == Action::ReferencePanel && m_Docks.reference);
+                (command.action == Action::ReferencePanel && m_Docks.reference) ||
+                (command.action == Action::BrushStudio && m_ShowBrushStudio);
             const auto shortcut = ShortcutLabel(command);
             if (AccessibleMenuItem(command.text, shortcut.empty() ? nullptr : shortcut.c_str(), toggled, Enabled(command.action)))
                 Queue(command.action);
@@ -668,6 +675,15 @@ void Workspace::Render(GLFWwindow* window) {
     RenderAccessibility();
     if (std::exchange(m_FocusReference, false) && m_Docks.reference) ImGui::SetNextWindowFocus();
     if (m_Docks.reference) m_Reference.Render(m_Docks.reference);
+    if (std::exchange(m_FocusBrushStudio, false) && m_ShowBrushStudio) ImGui::SetNextWindowFocus();
+    auto& activeBrush = m_Canvas.Brush();
+    m_BrushStudio.Render(m_ShowBrushStudio, activeBrush, m_Canvas.SampleVisibleSmudge());
+    if (m_BrushStudio.TakeApplied()) {
+        const auto tool = m_Canvas.ActiveTool();
+        const auto target = activeBrush.smudge ? Tool::Smudge : activeBrush.erase ? Tool::Eraser
+            : tool == Tool::BrushPath ? Tool::BrushPath : Tool::Brush;
+        if (tool != target) m_Tool = target;
+    }
     RenderGraphicsSettings();
     m_Brand.RenderLibrary(m_ShowIconLibrary);
 }

@@ -139,6 +139,7 @@ bool Application::Init() {
         m_Workspace->EnableRecovery(dir / "recovery");
         m_Workspace->LoadRecentProjects(dir / "recent-projects");
         m_Workspace->LoadAccessibility(dir / "accessibility-v1.txt");
+        m_Workspace->SetBrushDirectory(dir / "brushes-v1");
     }
     glfwSetWindowUserPointer(m_Window, m_Workspace.get());
     glfwSetDropCallback(m_Window, Drop);
