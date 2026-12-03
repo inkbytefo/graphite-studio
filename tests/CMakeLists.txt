@@ -68,7 +68,7 @@ add_test(NAME document-only COMMAND graphite_document_tests "${CMAKE_CURRENT_BIN
 add_test(NAME architecture-boundaries COMMAND Python3::Interpreter
     "${CMAKE_CURRENT_SOURCE_DIR}/ArchitectureBoundaries.py" "${PROJECT_SOURCE_DIR}")
 
-foreach(paint IN ITEMS SelectionFill Gradient BrushPath)
+foreach(paint IN ITEMS SelectionFill Gradient BrushPath Smudge)
     add_executable(graphite_${paint}_tests ${paint}Tests.cpp)
     target_link_libraries(graphite_${paint}_tests PRIVATE graphite_document)
     add_test(NAME paint-${paint} COMMAND graphite_${paint}_tests)

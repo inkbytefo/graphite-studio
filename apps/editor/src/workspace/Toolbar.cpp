@@ -17,6 +17,7 @@ Icon ToolIcon(Tool tool) {
     case Tool::Hand: return Icon::Hand;
     case Tool::Zoom: return Icon::Zoom;
     case Tool::Gradient: return Icon::Gradient;
+    case Tool::Smudge: return Icon::HealingBrush;
     case Tool::BrushPath: return Icon::Pen;
     }
     return Icon::Brush;
@@ -124,7 +125,7 @@ void Workspace::RenderOptions() {
         break;
     }
 
-    if (tool == Tool::Brush || tool == Tool::Eraser) {
+    if (tool == Tool::Brush || tool == Tool::Eraser || tool == Tool::Smudge) {
         auto& brush = m_Canvas.Brush();
         ImGui::SameLine(112);
         ImGui::SetNextItemWidth(105);
@@ -134,7 +135,12 @@ void Workspace::RenderOptions() {
         BrushPercent("Hardness", brush.hardness);
         ImGui::SameLine();
         ImGui::SetNextItemWidth(85);
-        BrushPercent("Opacity", brush.opacity);
+        if (tool == Tool::Smudge) {
+            BrushPercent("Strength", brush.smudgeStrength);
+            ImGui::SetItemTooltip("Drag existing paint; does not use the foreground color");
+        } else {
+            BrushPercent("Opacity", brush.opacity);
+        }
         ImGui::SameLine();
         BrushSettings(brush, m_Tablet.Description());
     } else if (tool == Tool::Marquee || tool == Tool::Lasso) {

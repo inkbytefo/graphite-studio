@@ -21,3 +21,5 @@ Düzenleyici 8 bit RGBA çalışır. Windows’ta yerel dosya diyalogları, Linu
 See [the repository layout, dependency boundaries and worktree workflow](docs/architecture.md).
 
 [Doldurma, geçiş ve eğri fırça yolu kullanımı](docs/paint-tools.md).
+
+[Live paint previews, Smudge and the reference panel](docs/studio-paint-workflow.md).

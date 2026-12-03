@@ -346,9 +346,10 @@ void CanvasView::HandleInput(bool hovered) {
             m_DragPan = m_View->pan;
         } else if (left && inside) {
             auto* layer = stack.Selected();
-            if (m_Tool == Tool::Brush || m_Tool == Tool::Eraser) {
+            if (m_Tool == Tool::Brush || m_Tool == Tool::Eraser || m_Tool == Tool::Smudge) {
                 auto brush = m_Brush;
                 brush.erase = m_Tool == Tool::Eraser;
+                brush.smudge = m_Tool == Tool::Smudge;
                 m_StrokePressure = m_PenPressure;
                 if (m_Paint.Begin(*m_Document, brush, pixel.x, pixel.y, m_StrokePressure.value_or(1.0f)))
                     m_Gesture = Gesture::Paint;
@@ -433,7 +434,9 @@ void CanvasView::DrawImage(ImDrawList* draw) {
     const ImVec2 bottom{top.x + w * zoom, top.y + h * zoom};
     draw->AddRectFilled({top.x - 1, top.y - 1}, {bottom.x + 4, bottom.y + 5}, IM_COL32(0, 0, 0, 100));
     Checkerboard(draw, top, bottom);
-    if (const auto texture = m_Compositor.Render(stack, m_Transform ? &*m_Transform : nullptr))
+    auto texture = PaintDraftTexture();
+    if (!texture) texture = m_Compositor.Render(stack, m_Transform ? &*m_Transform : nullptr);
+    if (texture)
         draw->AddImage(static_cast<ImTextureID>(texture.UiId()), top, bottom,
             {float(x) / stack.Width(), float(y) / stack.Height()},
             {float(x + w) / stack.Width(), float(y + h) / stack.Height()});
@@ -543,7 +546,8 @@ void CanvasView::Render(ImVec2 size) {
     draw->PushClipRect(top, {top.x + size.x, top.y + size.y}, true);
     DrawImage(draw);
     DrawPaintDraft(*draw);
-    if (!m_Cropping && !m_Transform && hovered && m_Pixel.x >= 0 && (m_Tool == Tool::Brush || m_Tool == Tool::Eraser) &&
+    DrawPaintPreviewNote(*draw);
+    if (!m_Cropping && !m_Transform && hovered && m_Pixel.x >= 0 && (m_Tool == Tool::Brush || m_Tool == Tool::Eraser || m_Tool == Tool::Smudge) &&
         !ImGui::IsKeyDown(ImGuiKey_Space) && m_Gesture != Gesture::Pan && core::commands::CanPaint(*m_Document)) {
         const auto mouse = ImGui::GetIO().MousePos;
         const float pressure = m_Brush.pressureSize && m_Gesture == Gesture::Paint

@@ -2,6 +2,8 @@
 #include "gui/Theme.h"
 #include <algorithm>
 #include <cmath>
+#include <exception>
+#include <new>
 
 namespace gui {
 namespace {
@@ -14,6 +16,45 @@ float Length(Point a, Point b) {
 
 ImU32 Color(const std::array<float, 4>& c, float opacity = 1.0f) {
     return ImGui::ColorConvertFloat4ToU32({c[0], c[1], c[2], c[3] * opacity});
+}
+
+// Clone costs are proportional to the uncropped source and include masks. Count
+// hidden layers too: the clone keeps the full stack so groups/blends stay exact.
+bool CanPreviewStack(const core::LayerStack& stack) {
+    constexpr auto PixelLimit = 4u * 1024u * 1024u;
+    constexpr auto RasterBytesLimit = 32u * 1024u * 1024u;
+    constexpr auto PassLimit = 192u;
+    constexpr int Tile = render2d::Compositor::DefaultTileEdge;
+    const auto pixels = std::size_t(stack.Width()) * stack.Height();
+    const auto tiles = std::size_t((stack.Width() + Tile - 1) / Tile) * ((stack.Height() + Tile - 1) / Tile);
+    // Each layer costs at most its draw, a group/clipping clear, and a clipping merge.
+    if (pixels > PixelLimit || tiles * (3 * stack.Count() + 2) > PassLimit) return false;
+    std::size_t channels = 0;
+    for (int i = 0; i < stack.Count(); ++i) {
+        const auto& layer = *stack.At(i);
+        channels += layer.image ? 4 : 0;
+        channels += layer.mask ? 1 : 0;
+    }
+    return pixels * channels <= RasterBytesLimit;
+}
+
+bool CanPreviewBrush(const core::Layer& layer, const core::commands::BrushPath& path,
+                     const core::BrushParams& brush) {
+    // The transformed handle polygon bounds curve length (de Casteljau).
+    constexpr auto WorkLimit = 12'000'000.0;
+    const auto& props = layer.props;
+    const auto map = core::CanvasToLayer(props.x, props.y, props.affine);
+    const float size = std::clamp(brush.size, 1.0f, 500.0f);
+    const float spacing = std::max(.25f, size * std::clamp(brush.spacing, core::BrushMinSpacing, core::BrushMaxSpacing));
+    // Taper may reach full pressure between the endpoints.
+    const double stampWidth = size + 2.0;
+    double length = 0;
+    for (std::size_t i = 1; i < path.points.size(); ++i) {
+        const auto a = map.Map(path.points[i - 1][0], path.points[i - 1][1]);
+        const auto b = map.Map(path.points[i][0], path.points[i][1]);
+        length += Length(a, b);
+    }
+    return (1 + std::ceil(length / spacing)) * stampWidth * stampWidth <= WorkLimit;
 }
 }
 
@@ -41,6 +82,7 @@ bool CanvasView::ApplyPaintDraft() {
     else if (m_Tool == Tool::BrushPath) {
         auto brush = m_Brush;
         brush.erase = false;
+        brush.smudge = false;
         applied = ApplyBrushPath(*m_Document, DraftPath(), brush);
     }
     if (applied) CancelPaintDraft();
@@ -94,6 +136,143 @@ bool CanvasView::HandlePaintDraftInput(bool hovered, bool inside, ImVec2 pixel) 
             (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)))
         RequestPaintDraft();
     return true;
+}
+
+gfx::TextureView CanvasView::PaintDraftTexture() {
+    const auto frame = ImGui::GetFrameCount();
+    if (!m_PaintDraft || m_Cropping || m_Transform) {
+        // Do not release any textures still referenced by this frame's ImGui draw list.
+        if (m_PaintPreview && m_PaintPreview->lastDrawFrame != frame) m_PaintPreview.reset();
+        return {};
+    }
+
+    const auto& stack = m_Document->layers;
+    const auto* layer = stack.Selected();
+    if (!layer || layer->id != m_PaintDraft->layer || stack.EditingMask() != m_PaintDraft->mask ||
+        !core::commands::CanPaint(*m_Document))
+        return {};
+    if (!m_PaintPreview) m_PaintPreview.emplace();
+    auto& preview = *m_PaintPreview;
+    const auto currentTexture = [&] {
+        if (preview.texture) preview.lastDrawFrame = frame;
+        return preview.texture;
+    };
+    const bool gradient = m_Tool == Tool::Gradient;
+    const auto gradientSpec = DraftGradient();
+    const auto pathSpec = DraftPath();
+    using namespace core::commands;
+    const bool emptyCurve = std::ranges::all_of(pathSpec.points,
+        [&](const auto& p) { return p == pathSpec.points.front(); });
+    if ((gradient && !ValidGradient(gradientSpec)) || (!gradient && emptyCurve)) {
+        preview.texture = {};
+        preview.attempted.reset();
+        preview.notice = nullptr;
+        return {};
+    }
+
+    const bool baseChanged = preview.revision != stack.Revision() ||
+        preview.selectionRevision != stack.SelectionRevision() || preview.selection != m_Document->selection ||
+        preview.selectionPixels != m_Document->selectionPixels;
+    if (baseChanged) {
+        preview.texture = {};
+        preview.attempted.reset();
+    }
+
+    const auto& brush = m_Brush;
+    const PaintPreviewParameters parameters{m_Tool, m_PaintDraft->points, brush.color, m_GradientEnd, m_GradientMode,
+        m_PathPressures, {brush.size, brush.hardness, brush.opacity, brush.flow, brush.spacing},
+        brush.tip, brush.pressureSize, brush.pressureOpacity};
+    const bool dragging = m_PaintDraft->handle >= 0;
+    const bool released = preview.dragging && !dragging;
+    preview.dragging = dragging;
+    if (preview.attempted == parameters) return currentTexture();
+
+    const auto now = ImGui::GetTime();
+    constexpr double MinimumRefreshSeconds = 0.08;
+    if (!baseChanged && !released && preview.lastUpdate >= 0 && now - preview.lastUpdate < MinimumRefreshSeconds)
+        return currentTexture();
+    preview.attempted = parameters;
+    preview.lastUpdate = now;
+    preview.texture = {};
+    preview.notice = nullptr;
+    // Remember the source key even when limits reject this update. Avoid repeatedly
+    // trying to clone an unsupported document if the drag has not changed.
+    preview.revision = stack.Revision();
+    preview.selectionRevision = stack.SelectionRevision();
+    preview.selection = m_Document->selection;
+    preview.selectionPixels = m_Document->selectionPixels;
+    if (baseChanged) preview.base.reset();
+
+    if (!CanPreviewStack(stack)) {
+        preview.notice = "Live image preview limited on this canvas. Guides only; Apply still works.";
+        return {};
+    }
+    if (!gradient && !CanPreviewBrush(*layer, pathSpec, brush)) {
+        preview.notice = "This stroke is too costly for live image preview. Guides only.";
+        return {};
+    }
+    try {
+        if (!preview.compositor) {
+            auto compositor = std::make_unique<render2d::Compositor>(64u * 1024u * 1024u);
+            if (!compositor->Init()) {
+                preview.notice = "Could not initialize live image preview. Guides only.";
+                return {};
+            }
+            preview.compositor = std::move(compositor);
+        }
+        if (!preview.stage) {
+            // Use the normal paint commands and compositor on an isolated editing
+            // document. No temporary changes are ever made to m_Document.
+            preview.stage = core::Document::Create("Paint preview", stack.Width(), stack.Height(), {0, 0, 0, 0});
+            if (!preview.stage) {
+                preview.notice = "Could not create live image preview. Guides only.";
+                return {};
+            }
+            // Discard Create's initial history, then disable history in the preview.
+            preview.stage->history = {};
+            preview.stage->history.Suspend();
+        }
+        if (!preview.base) preview.base = stack.Capture();
+        preview.stage->layers.Restore(*preview.base);
+        preview.stage->selection = preview.selection;
+        preview.stage->selectionPixels = preview.selectionPixels;
+
+        bool painted = false;
+        if (gradient) painted = ApplyGradient(*preview.stage, gradientSpec);
+        else {
+            auto copy = brush;
+            copy.erase = false;
+            copy.smudge = false;
+            painted = ApplyBrushPath(*preview.stage, pathSpec, copy);
+        }
+        if (!painted) {
+            preview.notice = "The current settings could not be previewed. Guides only.";
+            return {};
+        }
+        preview.texture = preview.compositor->Render(preview.stage->layers);
+        if (!preview.texture) preview.notice = "Could not render the live image preview. Guides only.";
+    } catch (const std::bad_alloc&) {
+        preview.stage.reset();
+        preview.base.reset();
+        preview.notice = "Not enough memory for the live image preview. Guides only.";
+    } catch (const std::exception&) {
+        preview.stage.reset();
+        preview.base.reset();
+        preview.notice = "Could not prepare the live image preview. Guides only.";
+    }
+    return currentTexture();
+}
+
+void CanvasView::DrawPaintPreviewNote(ImDrawList& draw) const {
+    if (!m_PaintDraft || !m_PaintPreview || !m_PaintPreview->notice) return;
+    const auto* text = m_PaintPreview->notice;
+    const auto near = draw.GetClipRectMin();
+    const ImVec2 point{near.x + 15, near.y + 13};
+    const auto width = std::max(100.0f, draw.GetClipRectMax().x - point.x - 12);
+    const auto size = ImGui::CalcTextSize(text, nullptr, false, width);
+    draw.AddRectFilled({point.x - 6, point.y - 4}, {point.x + size.x + 6, point.y + size.y + 4},
+        IM_COL32(21, 18, 13, 234), 3);
+    draw.AddText(nullptr, 0, point, ImGui::GetColorU32(Gold), text, nullptr, width);
 }
 
 void CanvasView::DrawPaintDraft(ImDrawList& draw) const {

@@ -96,6 +96,7 @@ const Workspace::Command Workspace::Commands[] = {
     {Action::PixelGrid, Group::View, "Pixel grid", "Ctrl+'", Ctrl | ImGuiKey_Apostrophe},
     {Action::Focus, Group::Workspace, "Canvas focus", "F11", ImGuiKey_F11},
     {Action::ResetLayout, Group::Workspace, "Reset workspace layout", nullptr},
+    {Action::ReferencePanel, Group::Workspace, "Reference panel", nullptr},
     {Action::Palette, Group::Workspace, "Search commands", "Ctrl+K", Ctrl | ImGuiKey_K},
     {Action::Accessibility, Group::Workspace, "Accessibility…", "Ctrl+Shift+F6"}
 };
@@ -177,7 +178,7 @@ bool Workspace::Enabled(Action action) const {
     case Action::New: return m_Tabs.size() < 8;
     case Action::Recover: return !m_RecoveryDirectory.empty();
     case Action::Open: case Action::Quit: case Action::Focus: case Action::PixelGrid:
-    case Action::ResetLayout: case Action::Palette: case Action::Accessibility: return true;
+    case Action::ResetLayout: case Action::Palette: case Action::Accessibility: case Action::ReferencePanel: return true;
     default: break;
     }
     if (!doc) return false;
@@ -229,6 +230,11 @@ bool Workspace::Enabled(Action action) const {
 
 void Workspace::Execute(Action action) {
     if (!Enabled(action)) return;
+    if (action == Action::ReferencePanel) {
+        m_Docks.reference = !m_Docks.reference;
+        m_FocusReference = m_Docks.reference;
+        return;
+    }
     if (action == Action::Undo && m_Canvas.HasPaintDraft()) { m_Canvas.CancelPaintDraft(); return; }
     m_Canvas.EndGesture();
     if (action != Action::Crop) m_Canvas.CancelCrop();
@@ -236,6 +242,7 @@ void Workspace::Execute(Action action) {
     auto* doc = Active();
     using namespace core::commands;
     switch (action) {
+    case Action::ReferencePanel: break;
     case Action::New: m_ShowNew = true; break;
     case Action::Open: AskPath(PathMode::Open); break;
     case Action::Recover: ScanRecovery(); m_ShowRecovery = true; break;
@@ -505,7 +512,8 @@ void Workspace::RenderMenu(GLFWwindow* window) {
         for (const auto& command : Commands) {
             if (static_cast<int>(command.group) != index) continue;
             const bool toggled = (command.action == Action::Focus && m_Focus) ||
-                (command.action == Action::PixelGrid && m_Canvas.ShowGrid());
+                (command.action == Action::PixelGrid && m_Canvas.ShowGrid()) ||
+                (command.action == Action::ReferencePanel && m_Docks.reference);
             const auto shortcut = ShortcutLabel(command);
             if (AccessibleMenuItem(command.text, shortcut.empty() ? nullptr : shortcut.c_str(), toggled, Enabled(command.action)))
                 Queue(command.action);
@@ -571,6 +579,7 @@ void Workspace::CreateDock(ImGuiID id, ImVec2 size) {
     ImGui::DockBuilderDockWindow("Color", inspector);
     ImGui::DockBuilderDockWindow("History", inspector);
     ImGui::DockBuilderDockWindow("Properties", inspector);
+    ImGui::DockBuilderDockWindow(gui::ReferencePanel::WindowTitle, inspector);
     ImGui::DockBuilderDockWindow("Layers", layers);
     ImGui::DockBuilderFinish(id);
 }
@@ -657,6 +666,8 @@ void Workspace::Render(GLFWwindow* window) {
 #endif
     RenderDialogs();
     RenderAccessibility();
+    if (std::exchange(m_FocusReference, false) && m_Docks.reference) ImGui::SetNextWindowFocus();
+    if (m_Docks.reference) m_Reference.Render(m_Docks.reference);
     RenderGraphicsSettings();
     m_Brand.RenderLibrary(m_ShowIconLibrary);
 }

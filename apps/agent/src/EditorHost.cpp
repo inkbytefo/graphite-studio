@@ -450,7 +450,7 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
         const auto index = Int(Field(edit, "index"), 0, stack.Count() - 1);
         return index == stack.Index(layer->id) || Reorder(doc, layer->id, index);
     }
-    if (operation == "brush.stroke" || operation == "brush.path" || operation == "paint.gradient" ||
+    if (operation == "brush.stroke" || operation == "brush.smudge" || operation == "brush.path" || operation == "paint.gradient" ||
         operation == "selection.fill" || operation == "layer.select" || operation == "selection.clear_pixels") {
         const auto target = edit.contains("target") ? String(edit.at("target"), 16) :
             stack.EditingMask() && stack.Selected() == layer ? "mask" : "pixels";
@@ -494,9 +494,17 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
             auto brush = PaintBrush(edit);
             return ApplyBrushPath(doc, path, brush);
         }
-        Fields(edit, {"op", "layer_id", "target", "points", "size", "hardness", "opacity", "color", "erase",
-            "tip", "flow", "spacing", "smoothing", "pressure_size", "pressure_opacity"});
+        const bool smudge = operation == "brush.smudge";
+        if (smudge) {
+            Fields(edit, {"op", "layer_id", "target", "points", "strength", "size", "hardness", "opacity",
+                "tip", "flow", "spacing", "smoothing", "pressure_size", "pressure_opacity"});
+        } else {
+            Fields(edit, {"op", "layer_id", "target", "points", "size", "hardness", "opacity", "color", "erase",
+                "tip", "flow", "spacing", "smoothing", "pressure_size", "pressure_opacity"});
+        }
         auto brush = PaintBrush(edit);
+        brush.smudge = smudge;
+        if (smudge && edit.contains("strength")) brush.smudgeStrength = Number(edit.at("strength"), 0, 1);
         const auto& points = Field(edit, "points");
         Require(points.is_array() && !points.empty() && points.size() <= 4096, "Use 1 to 4096 brush points.");
         std::vector<std::array<float, 3>> positions;
@@ -516,7 +524,7 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
         }
         // Bound the extra work of spacing below the legacy twelve-percent interval.
         const auto spacingCost = std::max(1.0f, core::BrushDefaultSpacing / brush.spacing);
-        Require(distance * brush.size * spacingCost <= 20'000'000.0f,
+        Require(distance * brush.size * spacingCost <= (smudge ? 4'000'000.0f : 20'000'000.0f),
             "Stroke is too large. Split it into shorter strokes.");
         core::BrushEngine engine;
         if (!engine.Begin(doc, brush, positions[0][0], positions[0][1], positions[0][2])) return false;
@@ -764,6 +772,10 @@ Json EditorHost::Tools() {
     auto strokeProperties = painting;
     strokeProperties["points"] = brushPoints;
     strokeProperties["smoothing"] = unit;
+    auto smudgeProperties = strokeProperties;
+    smudgeProperties.erase("color");
+    smudgeProperties.erase("erase");
+    smudgeProperties["strength"] = unit;
     auto pathProperties = painting;
     pathProperties["points"] = pathPoints;
     pathProperties["start_pressure"] = unit;
@@ -832,6 +844,7 @@ Json EditorHost::Tools() {
             {"start", paintPoint}, {"end", paintPoint}, {"start_color", color}, {"end_color", color}},
             {"kind", "start", "end", "start_color", "end_color"}),
         Operation("brush.path", std::move(pathProperties), {"points"}),
+        Operation("brush.smudge", std::move(smudgeProperties), {"points"}),
         Operation("brush.stroke", std::move(strokeProperties), {"points"})
     });
     Json batch = revision;

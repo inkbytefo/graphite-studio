@@ -21,6 +21,7 @@ REQUIRED = {
     "paint-SelectionFill",
     "paint-Gradient",
     "paint-BrushPath",
+    "paint-Smudge",
     "agent-paint-tools",
     "agent-paint-tools-opengl",
     "agent-paint-tools-vulkan",

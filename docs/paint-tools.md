@@ -4,6 +4,8 @@ These are shared document edits, not editor-only shortcuts. Paint respects selec
 
 ## Desktop
 
+On modest canvases these guides are overlaid on a [live composited preview](studio-paint-workflow.md), before the document is edited.
+
 - **Lasso (L) → Fill selection**: draw a freehand outline or click a polygon, then use the command in the tool bar or **Edit → Fill selection** (`Ctrl+Backspace`). The foreground RGBA is composited into the selection; filling does not discard the selection. On an active mask, color luminance controls coverage.
 - **Gradient (G)**: choose **Linear** or **Radial**, set the two color swatches, then drag in the canvas. The first point is the radial center; the second is the radius. Drag the handles to refine. The line/circle gives a geometry and color guide before painting. **Apply/Enter** commits; **Cancel/Esc** discards. If there's no selection, the gradient covers the visible canvas. The active raster or mask is the only target.
 - **Brush path (P)**: drag out a start and end, then adjust the two cubic Bézier control handles on the canvas. The center line and outer guides show the curve and its approximate width. Use **Size** and **Taper…** before **Apply/Enter**. Start/end pressure tapers to full pressure in the middle, as allowed by the brush pressure settings; freehand smoothing does not alter the cubic. **Cancel/Esc** leaves no edit. The committed path is raster paint, not an editable vector object in GSP.

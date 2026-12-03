@@ -6,12 +6,13 @@
 #include "render2d/Compositor.h"
 #include "core/DocumentCommands.h"
 #include "imgui.h"
+#include <memory>
 #include <optional>
 #include <utility>
 
 namespace gui {
 
-enum class Tool { Move, Marquee, Lasso, Brush, Eraser, Eyedropper, Hand, Zoom, Gradient, BrushPath };
+enum class Tool { Move, Marquee, Lasso, Brush, Eraser, Eyedropper, Hand, Zoom, Gradient, BrushPath, Smudge };
 
 struct ToolInfo {
     Tool tool;
@@ -24,7 +25,7 @@ inline constexpr ToolInfo Tools[] = {
     {Tool::Brush, "Brush", ImGuiKey_B}, {Tool::Eraser, "Eraser", ImGuiKey_E},
     {Tool::Eyedropper, "Eyedropper", ImGuiKey_I}, {Tool::Hand, "Hand", ImGuiKey_H},
     {Tool::Zoom, "Zoom", ImGuiKey_Z}, {Tool::Gradient, "Gradient", ImGuiKey_G},
-    {Tool::BrushPath, "Brush path", ImGuiKey_P},
+    {Tool::BrushPath, "Brush path", ImGuiKey_P}, {Tool::Smudge, "Smudge", ImGuiKey_S},
 };
 
 struct ViewState {
@@ -78,6 +79,8 @@ private:
     void HandleInput(bool hovered);
     bool HandlePaintDraftInput(bool hovered, bool inside, ImVec2 pixel);
     void DrawPaintDraft(ImDrawList& draw) const;
+    gfx::TextureView PaintDraftTexture();
+    void DrawPaintPreviewNote(ImDrawList& draw) const;
     core::commands::Gradient DraftGradient() const;
     core::commands::BrushPath DraftPath() const;
     void ZoomAt(float zoom, ImVec2 anchor);
@@ -95,7 +98,33 @@ private:
         bool mask = false;
         bool forming = true;
     };
+    struct PaintPreviewParameters {
+        Tool tool;
+        std::array<std::array<float, 2>, 4> points;
+        std::array<float, 4> color, endColor;
+        core::commands::GradientKind gradient;
+        std::array<float, 2> pressures;
+        std::array<float, 5> brushDynamics; // Size, hardness, opacity, flow, spacing.
+        core::BrushTip tip;
+        bool pressureSize, pressureOpacity;
+        bool operator==(const PaintPreviewParameters&) const = default;
+    };
+    struct PaintPreview {
+        std::unique_ptr<core::Document> stage;
+        std::optional<core::LayerStackSnapshot> base;
+        std::unique_ptr<render2d::Compositor> compositor;
+        std::optional<PaintPreviewParameters> attempted;
+        core::Rect selection;
+        std::shared_ptr<const core::Bytes> selectionPixels;
+        std::uint64_t revision = 0, selectionRevision = 0;
+        gfx::TextureView texture;
+        double lastUpdate = -1;
+        int lastDrawFrame = -1;
+        bool dragging = false;
+        const char* notice = nullptr;
+    };
     std::optional<PaintDraft> m_PaintDraft;
+    std::optional<PaintPreview> m_PaintPreview;
     bool m_ApplyPaintDraft = false;
     core::commands::GradientKind m_GradientMode = core::commands::GradientKind::Linear;
     std::array<float, 4> m_GradientEnd{1, 1, 1, 1};

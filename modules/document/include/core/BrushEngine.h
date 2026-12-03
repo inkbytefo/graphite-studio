@@ -26,6 +26,8 @@ struct BrushParams {
     float smoothing = 0.0f;
     bool pressureSize = true;
     bool pressureOpacity = true;
+    bool smudge = false;
+    float smudgeStrength = .5f;
 };
 
 BrushParams ApplyBrushPreset(const BrushParams& current, BrushPreset preset);
@@ -39,6 +41,8 @@ public:
 
 private:
     Rect Stamp(float x, float y, float pressure);
+    float FootprintWeight(int px, int py, float x, float y, float radius, float deposit) const;
+    Rect SmudgeStamp(Rect bounds, float x, float y, float radius, float deposit);
     void MoveTo(float x, float y, float pressure);
     void Update(Rect changed);
 
@@ -51,6 +55,10 @@ private:
     float m_LastX = 0, m_LastY = 0, m_UntilNext = 0, m_LastPressure = 1.0f;
     float m_RawX = 0, m_RawY = 0, m_RawPressure = 1.0f;
     bool m_Changed = false;
+    // RGBA reservoir is premultiplied; a mask uses the first component only.
+    std::array<float, 4> m_SmudgeColor{};
+    float m_SmudgeAtX = 0.0f, m_SmudgeAtY = 0.0f;
+    bool m_SmudgeHasSample = false;
 };
 
 } // namespace core

@@ -8,6 +8,7 @@
 #include "gfx/Preferences.h"
 #include "gui/DocumentPresets.h"
 #include "gui/RecentProjects.h"
+#include "gui/ReferencePanel.h"
 #ifdef GRAPHITE_LIVE_AGENT
 #include "agent/LiveSession.h"
 #endif
@@ -49,7 +50,7 @@ private:
         Undo, Redo, Crop, ResetCrop, SelectAll, Deselect, ColorRange, Feather, InvertSelection, ExpandSelection, ContractSelection, ClearPixels, FillSelection,
         RasterLayer, Adjustment, Levels, Curves, HueSaturation, BlackWhite, TransformLayer, Duplicate, Delete, MergeDown, MergeVisible, Up, Down,
         AddMask, InvertMask, RemoveMask, NewGroup, GroupLayers, Ungroup, RasterizeGroup, Clip, Unclip, MoveOut,
-        Fit, Actual, ZoomIn, ZoomOut, PixelGrid, Focus, ResetLayout, Palette, Accessibility
+        Fit, Actual, ZoomIn, ZoomOut, PixelGrid, Focus, ResetLayout, Palette, Accessibility, ReferencePanel
     };
     enum class Group { File, Edit, Select, Layer, View, Workspace };
     enum class PathMode { Open, Save, Export };
@@ -87,7 +88,7 @@ private:
         double recoveryDue = 0;
     };
     struct Docks {
-        bool layers = true, properties = true, history = true, color = true;
+        bool layers = true, properties = true, history = true, color = true, reference = false;
     };
     struct PropertyEdit {
         std::uint64_t layer = 0;
@@ -204,6 +205,8 @@ private:
     std::uint64_t m_ClosePrompt = 0, m_SaveThenClose = 0;
     const BrandAssets& m_Brand;
     RecentProjects m_Recent;
+    gui::ReferencePanel m_Reference;
+    bool m_FocusReference = false;
     std::array<float, 4> m_BackgroundInk{1, 1, 1, 1};
     bool m_ShowIconLibrary = false;
     bool m_Focus = false, m_Reset = false, m_Quit = false, m_QuitRequested = false;
