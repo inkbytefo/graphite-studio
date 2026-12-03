@@ -7,6 +7,7 @@
 #include "core/DocumentCommands.h"
 #include "imgui.h"
 #include "gui/BlueprintGuides.h"
+#include "gui/CanvasProjection.h"
 #include <memory>
 #include <optional>
 #include <utility>
@@ -34,6 +35,7 @@ struct ViewState {
     ImVec2 pan{};
     bool fit = true;
     BlueprintGuideState blueprint;
+    CanvasOrientation orientation;
 };
 
 class CanvasView {
@@ -63,6 +65,17 @@ public:
     void Fit();
     void Actual();
     void ZoomStep(bool in);
+    bool CanNavigate() const;
+    bool Mirrored() const { return m_View && m_View->orientation.Mirrored(); }
+    float Rotation() const { return m_View ? m_View->orientation.Degrees() : 0.0f; }
+    void ToggleMirror();
+    void SetRotation(float degrees);
+    void ResetOrientation();
+    core::Rect VisibleDocumentBounds() const;
+    core::Rect NavigationSourceBounds() const;
+    std::array<ImVec2, 4> ViewportFootprint() const;
+    void CenterDocumentPoint(ImVec2 pixel);
+    gfx::TextureView NavigationTexture() const { return m_NavigationTexture; }
     float Zoom() const { return m_View ? m_View->zoom : 1.0f; }
     ImVec2 Pixel() const { return m_Pixel; }
     core::BrushParams& Brush() { return m_Brush; }
@@ -77,6 +90,11 @@ public:
 private:
     enum class Gesture { None, Paint, Move, Marquee, Lasso, Pan, Zoom };
     ImVec2 ImageOrigin() const;
+    CanvasProjection Projection() const;
+    bool Oriented() const { return m_View && !m_View->orientation.IsIdentity(); }
+    ImVec2 ToScreen(ImVec2 pixel) const;
+    ImVec2 ToDocument(ImVec2 point) const;
+    void SetOrientation(CanvasOrientation orientation);
     core::Rect DisplayBounds() const;
     void CropControls();
     void HandleCropInput(bool hovered);
@@ -147,6 +165,8 @@ private:
     Tool m_Tool = Tool::Brush;
     Gesture m_Gesture = Gesture::None;
     ImVec2 m_Center{}, m_Pixel{-1, -1};
+    ImVec2 m_ViewportTop{}, m_ViewportBottom{};
+    gfx::TextureView m_NavigationTexture;
     ImVec2 m_DragStart{}, m_DragPan{}, m_PointerStart{};
     int m_MouseButton = 0;
     int m_MoveX = 0, m_MoveY = 0;

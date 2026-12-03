@@ -97,6 +97,24 @@ void DrawBlueprintRulers(ImDrawList& draw, ImVec2 railTop, ImVec2 viewportTop, I
     ruler(false, sourceOrigin.y, display.y, display.h, {railTop.x, viewportTop.y}, {viewportTop.x, railBottom.y});
 }
 
+void DrawBlueprintGuidesProjected(ImDrawList& draw, const BlueprintGuideState& state, const core::Rect& display,
+                                   const std::function<ImVec2(ImVec2)>& toScreen) {
+    if (!state.visible || display.Empty()) return;
+    const int x = state.vertical.value_or(display.x + display.w / 2);
+    const int y = state.horizontal.value_or(display.y + display.h / 2);
+    const auto line = ImGui::GetColorU32(ImGuiCol_CheckMark, .85f);
+    const auto shadow = IM_COL32(15, 25, 38, 180);
+    const auto guide = [&](ImVec2 first, ImVec2 last) {
+        const auto a = toScreen(first), b = toScreen(last);
+        draw.AddLine(a, b, shadow, 3.0f);
+        draw.AddLine(a, b, line);
+    };
+    if (x >= display.x && x <= display.x + display.w)
+        guide({float(x), float(display.y)}, {float(x), float(display.y + display.h)});
+    if (y >= display.y && y <= display.y + display.h)
+        guide({float(display.x), float(y)}, {float(display.x + display.w), float(y)});
+}
+
 void DrawBlueprintGuides(ImDrawList& draw, const BlueprintGuideState& state, ImVec2 sourceOrigin,
                          float zoom, const core::Rect& display) {
     if (!state.visible || display.Empty()) return;

@@ -2,6 +2,7 @@
 
 #include "core/Layer.h"
 #include "imgui.h"
+#include <functional>
 #include <optional>
 
 namespace gui {
@@ -23,5 +24,8 @@ void DrawBlueprintRulers(ImDrawList& draw, ImVec2 railTop, ImVec2 imageViewportT
                          ImVec2 sourceOrigin, float zoom, const core::Rect& display);
 void DrawBlueprintGuides(ImDrawList& draw, const BlueprintGuideState& state, ImVec2 sourceOrigin,
                          float zoom, const core::Rect& display);
+
+void DrawBlueprintGuidesProjected(ImDrawList& draw, const BlueprintGuideState& state, const core::Rect& display,
+                                   const std::function<ImVec2(ImVec2)>& toScreen);
 
 } // namespace gui

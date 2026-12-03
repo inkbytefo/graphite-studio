@@ -90,6 +90,11 @@ const Workspace::Command Workspace::Commands[] = {
     {Action::ZoomIn, Group::View, "Zoom in", "Ctrl+=", Ctrl | ImGuiKey_Equal},
     {Action::ZoomOut, Group::View, "Zoom out", "Ctrl+-", Ctrl | ImGuiKey_Minus},
     {Action::PixelGrid, Group::View, "Pixel grid", "Ctrl+'", Ctrl | ImGuiKey_Apostrophe},
+    {Action::MirrorView, Group::View, "Mirror canvas view", "F4", ImGuiKey_F4},
+    {Action::RotateViewLeft, Group::View, "Rotate canvas view left", "Alt+,", Alt | ImGuiKey_Comma},
+    {Action::RotateViewRight, Group::View, "Rotate canvas view right", "Alt+.", Alt | ImGuiKey_Period},
+    {Action::ResetViewOrientation, Group::View, "Reset canvas orientation", nullptr},
+    {Action::Navigator, Group::View, "Navigator", nullptr},
     {Action::Focus, Group::Workspace, "Canvas focus", "F11", ImGuiKey_F11},
     {Action::ResetLayout, Group::Workspace, "Reset workspace layout", nullptr},
     {Action::ReferencePanel, Group::Workspace, "Reference panel", nullptr},
@@ -119,6 +124,11 @@ bool Workspace::Enabled(Action action) const {
             (!insertionParent->props.locked && layers.Depth(insertionParent->id) < core::LayerStack::MaxGroupDepth));
     };
     switch (action) {
+    case Action::MirrorView: case Action::RotateViewLeft: case Action::RotateViewRight:
+        return m_Canvas.CanNavigate();
+    case Action::ResetViewOrientation:
+        return m_Canvas.CanNavigate() && (m_Canvas.Mirrored() || m_Canvas.Rotation() != 0);
+    case Action::Navigator: return !m_Focus;
     case Action::Crop: return !m_Canvas.Cropping();
     case Action::TransformLayer: return layer && layer->image && layer->props.visible && !layer->props.locked;
     case Action::ResetCrop: return layers.CanvasBounds() != layers.SourceBounds();
@@ -169,6 +179,17 @@ void Workspace::Execute(Action action) {
         m_FocusReference = m_Docks.reference;
         return;
     }
+    switch (action) {
+    case Action::MirrorView: m_Canvas.ToggleMirror(); return;
+    case Action::RotateViewLeft: m_Canvas.SetRotation(m_Canvas.Rotation() - 15); return;
+    case Action::RotateViewRight: m_Canvas.SetRotation(m_Canvas.Rotation() + 15); return;
+    case Action::ResetViewOrientation: m_Canvas.ResetOrientation(); return;
+    case Action::Navigator:
+        m_Docks.navigator = !m_Docks.navigator;
+        m_FocusNavigator = m_Docks.navigator;
+        return;
+    default: break;
+    }
     if (action == Action::Undo && m_Canvas.HasPaintDraft()) { m_Canvas.CancelPaintDraft(); return; }
     m_Canvas.EndGesture();
     if (action != Action::Crop) m_Canvas.CancelCrop();
@@ -176,7 +197,9 @@ void Workspace::Execute(Action action) {
     auto* doc = Active();
     using namespace core::commands;
     switch (action) {
-    case Action::ReferencePanel: case Action::BrushStudio: break;
+    case Action::ReferencePanel: case Action::BrushStudio: case Action::Navigator:
+    case Action::MirrorView: case Action::RotateViewLeft: case Action::RotateViewRight:
+    case Action::ResetViewOrientation: break;
     case Action::New: m_ShowNew = true; break;
     case Action::Open: AskPath(PathMode::Open); break;
     case Action::Recover: ScanRecovery(); m_ShowRecovery = true; break;
@@ -322,11 +345,23 @@ void Workspace::RenderMenu(GLFWwindow* window) {
             if (static_cast<int>(command.group) != index) continue;
             const bool toggled = (command.action == Action::Focus && m_Focus) ||
                 (command.action == Action::PixelGrid && m_Canvas.ShowGrid()) ||
+                (command.action == Action::MirrorView && m_Canvas.Mirrored()) ||
+                (command.action == Action::Navigator && m_Docks.navigator) ||
                 (command.action == Action::ReferencePanel && m_Docks.reference) ||
                 (command.action == Action::BrushStudio && m_ShowBrushStudio);
             const auto shortcut = ShortcutLabel(command);
             if (AccessibleMenuItem(command.text, shortcut.empty() ? nullptr : shortcut.c_str(), toggled, Enabled(command.action)))
                 Queue(command.action);
+        }
+        if (index == static_cast<int>(Group::View) && Active()) {
+            ImGui::Separator();
+            ImGui::BeginDisabled(!m_Canvas.CanNavigate());
+            float angle = m_Canvas.Rotation();
+            ImGui::SetNextItemWidth(110.0f * ImGui::GetFontSize() / 15.0f);
+            if (ImGui::SliderFloat("Canvas angle", &angle, -180.0f, 180.0f, "%.1f deg"))
+                m_Canvas.SetRotation(angle);
+            NativeAccessibleItem("Canvas viewing angle", AccessibleRole::Slider);
+            ImGui::EndDisabled();
         }
         if (index == static_cast<int>(Group::Workspace)) {
             ImGui::Separator();

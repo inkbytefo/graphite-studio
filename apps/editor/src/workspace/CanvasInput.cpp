@@ -57,9 +57,8 @@ void CanvasView::HandleInput(bool hovered) {
     }
 
     if (hovered && !Busy() && io.MouseWheel) ZoomAt(SteppedZoom(m_View->zoom, io.MouseWheel > 0), mouse);
-    const auto origin = ImageOrigin();
     const float zoom = m_View->zoom;
-    const ImVec2 pixel{(mouse.x - origin.x) / zoom, (mouse.y - origin.y) / zoom};
+    const auto pixel = ToDocument(mouse);
     const auto bounds = DisplayBounds();
     const bool inside = pixel.x >= bounds.x && pixel.y >= bounds.y &&
         pixel.x < bounds.x + bounds.w && pixel.y < bounds.y + bounds.h;

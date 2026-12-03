@@ -9,6 +9,7 @@
 #include "gui/DocumentPresets.h"
 #include "gui/RecentProjects.h"
 #include "gui/ReferencePanel.h"
+#include "gui/NavigatorPanel.h"
 #include "gui/BrushStudioPanel.h"
 #include "gui/WorkspaceThemes.h"
 #include "gui/WorkspaceTabs.h"
@@ -58,7 +59,8 @@ private:
         Undo, Redo, Crop, ResetCrop, SelectAll, Deselect, ColorRange, Feather, InvertSelection, ExpandSelection, ContractSelection, ClearPixels, FillSelection,
         RasterLayer, Adjustment, Levels, Curves, HueSaturation, BlackWhite, TransformLayer, Duplicate, Delete, MergeDown, MergeVisible, Up, Down,
         AddMask, InvertMask, RemoveMask, NewGroup, GroupLayers, Ungroup, RasterizeGroup, Clip, Unclip, MoveOut,
-        Fit, Actual, ZoomIn, ZoomOut, PixelGrid, Focus, ResetLayout, Palette, Accessibility, ReferencePanel, BrushStudio
+        Fit, Actual, ZoomIn, ZoomOut, PixelGrid, MirrorView, RotateViewLeft, RotateViewRight, ResetViewOrientation, Navigator,
+        Focus, ResetLayout, Palette, Accessibility, ReferencePanel, BrushStudio
     };
     enum class Group { File, Edit, Select, Layer, View, Workspace };
     enum class PathMode { Open, Save, Export };
@@ -89,7 +91,7 @@ private:
     };
     using Tab = WorkspaceTabs::Tab;
     struct Docks {
-        bool layers = true, properties = true, history = true, color = true, reference = false;
+        bool layers = true, properties = true, history = true, color = true, reference = false, navigator = false;
     };
     struct PropertyEdit {
         std::uint64_t layer = 0;
@@ -215,6 +217,8 @@ private:
     RecentProjects m_Recent;
     gui::ReferencePanel m_Reference;
     bool m_FocusReference = false;
+    NavigatorPanel m_Navigator;
+    bool m_FocusNavigator = false;
     std::array<float, 4> m_BackgroundInk{1, 1, 1, 1};
     BrushStudioPanel m_BrushStudio;
     bool m_ShowBrushStudio = false, m_FocusBrushStudio = false;

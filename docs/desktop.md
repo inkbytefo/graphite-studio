@@ -27,4 +27,10 @@ Choose **Workspace → Appearance**. The selected profile and each profile's doc
 | Printroom | The editable canvas next to an A4-shaped grayscale or threshold proof, with orientation and margins. It does not resample or export a stencil, simulate an ICC profile, or establish physical print size. |
 | Signal | High-contrast controls, named tools, a prominent keyboard focus indicator, and explicit layer states. |
 
+## Canvas navigation
+
+**View → Mirror canvas view** (`F4`) flips the canvas view horizontally. **Rotate canvas view left/right** (`Alt+,` / `Alt+.`) steps 15°; the **Canvas angle** slider sets an arbitrary angle. **Reset canvas orientation** returns the tab to its upright, unmirrored view. Mirroring is applied in the source axes before rotation. Each open tab keeps its own orientation. These controls do not change the document, undo history, export, or saved project.
+
+Open **View → Navigator** for an upright overview. Its outline shows the viewport even when it is rotated or mirrored; click or drag to pan. Blueprint guides stay in document coordinates. The axis-aligned rulers return when the view is upright and unmirrored.
+
 Use `Ctrl+K` for command search and `F11` for canvas focus. **Workspace → Accessibility** offers UI scale, focus options, and shortcut remapping. `Ctrl+F6` cycles available panels; `Ctrl+Shift+F6` opens accessibility settings. The optional native accessibility bridge is for Linux AT-SPI. See [Build and testing](build-and-testing.md) for configuration and input/platform limits.

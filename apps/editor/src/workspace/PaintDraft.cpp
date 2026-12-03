@@ -314,9 +314,8 @@ void CanvasView::DrawPaintPreviewNote(ImDrawList& draw) const {
 
 void CanvasView::DrawPaintDraft(ImDrawList& draw) const {
     if (!m_PaintDraft || m_Cropping || m_Transform) return;
-    const auto origin = ImageOrigin();
     const auto zoom = m_View->zoom;
-    const auto at = [&](Point p) { return ImVec2{origin.x + p[0] * zoom, origin.y + p[1] * zoom}; };
+    const auto at = [&](Point p) { return ToScreen({p[0], p[1]}); };
     const auto& points = m_PaintDraft->points;
     const auto gold = ImGui::GetColorU32(Gold);
     const auto wire = [&](ImVec2 a, ImVec2 b, ImU32 color) {
@@ -349,10 +348,17 @@ void CanvasView::DrawPaintDraft(ImDrawList& draw) const {
             if (length == 0) continue;
             const float r = m_Brush.size * zoom * (m_Brush.pressureSize ? p.pressure : 1.0f) * .5f;
             const auto screen = at({p.x, p.y});
-            const auto normal = ImVec2{-dy * r / length, dx * r / length};
             center.push_back(screen);
-            left.push_back({screen.x + normal.x, screen.y + normal.y});
-            right.push_back({screen.x - normal.x, screen.y - normal.y});
+            if (Oriented()) {
+                const auto sourceRadius = r / zoom;
+                const ImVec2 normal{-dy * sourceRadius / length, dx * sourceRadius / length};
+                left.push_back(at({p.x + normal.x, p.y + normal.y}));
+                right.push_back(at({p.x - normal.x, p.y - normal.y}));
+            } else {
+                const ImVec2 normal{-dy * r / length, dx * r / length};
+                left.push_back({screen.x + normal.x, screen.y + normal.y});
+                right.push_back({screen.x - normal.x, screen.y - normal.y});
+            }
         }
         const auto polyline = [&](const auto& line, ImU32 color, float width) {
             if (line.size() >= 2) draw.AddPolyline(line.data(), static_cast<int>(line.size()), color, 0, width);

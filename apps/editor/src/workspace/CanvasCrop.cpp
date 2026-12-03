@@ -92,10 +92,8 @@ void CanvasView::HandleCropInput(bool hovered) {
         m_CropAnchor.reset();
         return;
     }
-    const auto origin = ImageOrigin();
-    const auto zoom = m_View->zoom;
     const auto source = m_Document->layers.SourceBounds();
-    const auto x = (mouse.x - origin.x) / zoom, y = (mouse.y - origin.y) / zoom;
+    const auto [x, y] = ToDocument(mouse);
     if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
         x >= 0 && x < source.w && y >= 0 && y < source.h)
         m_CropAnchor = std::array{static_cast<int>(x), static_cast<int>(y)};
@@ -126,6 +124,37 @@ void CanvasView::DrawCropPreview(ImDrawList* draw, ImVec2 top, ImVec2 bottom) co
     const ImVec2 a{top.x + d.x * zoom, top.y + d.y * zoom};
     const ImVec2 b{a.x + d.w * zoom, a.y + d.h * zoom};
     constexpr auto Shade = IM_COL32(0, 0, 0, 150);
+    if (Oriented()) {
+        const auto source = m_Document->layers.SourceBounds();
+        const auto quad = [this](int left, int upper, int right, int lower) {
+            return std::array{ToScreen({float(left), float(upper)}),
+                ToScreen({float(right), float(upper)}), ToScreen({float(right), float(lower)}),
+                ToScreen({float(left), float(lower)})};
+        };
+        const auto fill = [&](int left, int upper, int right, int lower) {
+            if (left >= right || upper >= lower) return;
+            auto q = quad(left, upper, right, lower);
+            // ImGui's convex fill expects clockwise screen-space vertices.
+            const auto cross = (q[1].x - q[0].x) * (q[2].y - q[1].y) -
+                (q[1].y - q[0].y) * (q[2].x - q[1].x);
+            if (cross < 0) std::swap(q[1], q[3]);
+            draw->AddQuadFilled(q[0], q[1], q[2], q[3], Shade);
+        };
+        const int right = d.x + d.w, lower = d.y + d.h;
+        const int sourceRight = source.x + source.w, sourceLower = source.y + source.h;
+        // Four non-overlapping source-aligned bands leave the crop itself unshaded.
+        // Do not antialias their shared edges; the border below is stroked separately.
+        const auto flags = draw->Flags;
+        draw->Flags &= ~ImDrawListFlags_AntiAliasedFill;
+        fill(source.x, source.y, sourceRight, d.y);
+        fill(source.x, lower, sourceRight, sourceLower);
+        fill(source.x, d.y, d.x, lower);
+        fill(right, d.y, sourceRight, lower);
+        draw->Flags = flags;
+        const auto q = quad(d.x, d.y, right, lower);
+        draw->AddQuad(q[0], q[1], q[2], q[3], IM_COL32_WHITE);
+        return;
+    }
     draw->AddRectFilled(top, {bottom.x, a.y}, Shade);
     draw->AddRectFilled({top.x, b.y}, bottom, Shade);
     draw->AddRectFilled({top.x, a.y}, {a.x, b.y}, Shade);

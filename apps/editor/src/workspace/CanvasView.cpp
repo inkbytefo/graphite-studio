@@ -27,6 +27,8 @@ void CanvasView::Bind(core::Document* document, ViewState* view) {
     m_Document = document;
     m_View = view;
     m_Pixel = {-1, -1};
+    m_ViewportTop = m_ViewportBottom = {};
+    m_NavigationTexture = {};
     m_Compositor.Invalidate();
 }
 
@@ -53,11 +55,8 @@ void CanvasView::Actual() {
 
 void CanvasView::ZoomAt(float value, ImVec2 anchor) {
     const float zoom = std::clamp(value, ZoomLevels[0], ZoomLevels[std::size(ZoomLevels) - 1]);
-    const float factor = zoom / m_View->zoom;
-    anchor.x -= m_Center.x;
-    anchor.y -= m_Center.y;
-    m_View->pan = {anchor.x + (m_View->pan.x - anchor.x) * factor,
-                   anchor.y + (m_View->pan.y - anchor.y) * factor};
+    m_View->pan = PanForZoom(m_View->pan, m_View->zoom, zoom,
+        {anchor.x - m_Center.x, anchor.y - m_Center.y});
     m_View->zoom = zoom;
     m_View->fit = false;
 }
@@ -77,7 +76,63 @@ ImVec2 CanvasView::ImageOrigin() const {
             m_Center.y + m_View->pan.y - (y + h * 0.5f) * m_View->zoom};
 }
 
+bool CanvasView::CanNavigate() const {
+    return m_View && !Busy() && !m_Cropping && !m_Transform;
+}
+
+void CanvasView::SetOrientation(CanvasOrientation orientation) {
+    if (!CanNavigate()) return;
+    const auto documentPan = m_View->orientation.Inverse(m_View->pan);
+    m_View->pan = orientation.Apply(documentPan);
+    m_View->orientation = orientation;
+}
+
+void CanvasView::ToggleMirror() { SetOrientation({Rotation(), !Mirrored()}); }
+void CanvasView::SetRotation(float degrees) { SetOrientation({degrees, Mirrored()}); }
+void CanvasView::ResetOrientation() { SetOrientation({}); }
+
+CanvasProjection CanvasView::Projection() const {
+    const auto [x, y, w, h] = DisplayBounds();
+    return {m_View->orientation, {x + w * .5f, y + h * .5f},
+        {m_Center.x + m_View->pan.x, m_Center.y + m_View->pan.y}, m_View->zoom};
+}
+
+ImVec2 CanvasView::ToScreen(ImVec2 pixel) const {
+    if (Oriented()) return Projection().ToScreen(pixel);
+    const auto origin = ImageOrigin();
+    return {origin.x + pixel.x * m_View->zoom, origin.y + pixel.y * m_View->zoom};
+}
+
+ImVec2 CanvasView::ToDocument(ImVec2 point) const {
+    if (Oriented()) return Projection().ToDocument(point);
+    const auto origin = ImageOrigin();
+    return {(point.x - origin.x) / m_View->zoom, (point.y - origin.y) / m_View->zoom};
+}
+
+core::Rect CanvasView::VisibleDocumentBounds() const {
+    return m_Document ? DisplayBounds() : core::Rect{};
+}
+
+core::Rect CanvasView::NavigationSourceBounds() const {
+    return m_Document ? m_Document->layers.SourceBounds() : core::Rect{};
+}
+
+std::array<ImVec2, 4> CanvasView::ViewportFootprint() const {
+    if (!m_View) return {};
+    const auto a = m_ViewportTop, b = m_ViewportBottom;
+    return {ToDocument(a), ToDocument({b.x, a.y}), ToDocument(b), ToDocument({a.x, b.y})};
+}
+
+void CanvasView::CenterDocumentPoint(ImVec2 pixel) {
+    if (!CanNavigate()) return;
+    const auto screen = ToScreen(pixel);
+    m_View->pan.x += m_Center.x - screen.x;
+    m_View->pan.y += m_Center.y - screen.y;
+    m_View->fit = false;
+}
+
 void CanvasView::Render(ImVec2 size) {
+    m_NavigationTexture = {};
     if (!m_Document || size.x <= 1 || size.y <= 1) return;
     if (m_Cropping) {
         CropControls();
@@ -92,18 +147,22 @@ void CanvasView::Render(ImVec2 size) {
     const auto railTop = ImGui::GetCursorScreenPos();
     const ImVec2 railBottom{railTop.x + size.x, railTop.y + size.y};
     const auto gutters = m_BlueprintGuides ? BlueprintRulerGutters() : ImVec2{};
-    const bool rulers = m_BlueprintGuides && size.x > gutters.x + 12 && size.y > gutters.y + 12;
+    const bool rulers = m_BlueprintGuides && !Oriented() && size.x > gutters.x + 12 && size.y > gutters.y + 12;
     if (rulers) {
         ImGui::SetCursorScreenPos({railTop.x + gutters.x, railTop.y + gutters.y});
         size.x -= gutters.x;
         size.y -= gutters.y;
     }
     const auto top = ImGui::GetCursorScreenPos();
+    m_ViewportTop = top;
+    m_ViewportBottom = {top.x + size.x, top.y + size.y};
     m_Center = {top.x + size.x * 0.5f, top.y + size.y * 0.5f};
     if (m_View->fit) {
         const float margin = std::min(32.0f, std::min(size.x, size.y) * 0.08f);
-        m_View->zoom = std::clamp(std::min((size.x - 2 * margin) / DisplayBounds().w,
-            (size.y - 2 * margin) / DisplayBounds().h), ZoomLevels[0], 4.0f);
+        const auto bounds = DisplayBounds();
+        const auto extent = m_View->orientation.Extent(static_cast<float>(bounds.w), static_cast<float>(bounds.h));
+        m_View->zoom = std::clamp(std::min((size.x - 2 * margin) / extent.x,
+            (size.y - 2 * margin) / extent.y), ZoomLevels[0], 4.0f);
     }
     ImGui::InvisibleButton("##ImageViewport", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonMiddle);
     const bool hovered = ImGui::IsItemHovered();
@@ -112,8 +171,12 @@ void CanvasView::Render(ImVec2 size) {
     auto* draw = ImGui::GetWindowDrawList();
     draw->PushClipRect(top, {top.x + size.x, top.y + size.y}, true);
     DrawImage(draw);
-    if (rulers && !m_Cropping)
-        DrawBlueprintGuides(*draw, m_View->blueprint, ImageOrigin(), m_View->zoom, DisplayBounds());
+    if (m_BlueprintGuides && !m_Cropping) {
+        if (Oriented())
+            DrawBlueprintGuidesProjected(*draw, m_View->blueprint, DisplayBounds(), [this](ImVec2 pixel) { return ToScreen(pixel); });
+        else if (rulers)
+            DrawBlueprintGuides(*draw, m_View->blueprint, ImageOrigin(), m_View->zoom, DisplayBounds());
+    }
     DrawPaintDraft(*draw);
     DrawPaintPreviewNote(*draw);
     DrawBrushCursor(draw, hovered);

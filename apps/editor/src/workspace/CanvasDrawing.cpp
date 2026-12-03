@@ -41,6 +41,62 @@ void SelectionEdge(ImDrawList* draw, ImVec2 p, ImVec2 q, float phase) {
                 horizontal ? ImVec2{b, p.y} : ImVec2{p.x, b}, IM_COL32_WHITE);
     }
 }
+
+using Quad = std::array<ImVec2, 4>;
+
+Quad Corners(ImVec2 lo, ImVec2 hi) {
+    return {lo, ImVec2{hi.x, lo.y}, hi, ImVec2{lo.x, hi.y}};
+}
+
+std::pair<ImVec2, ImVec2> Extent(const Quad& points) {
+    ImVec2 lo = points[0], hi = points[0];
+    for (const auto& p : points) {
+        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y)};
+        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y)};
+    }
+    return {lo, hi};
+}
+
+bool ClipSegment(ImVec2 p, ImVec2 q, ImVec2 lo, ImVec2 hi, float& first, float& last) {
+    // Intersect the parameter interval with the two axis-aligned slabs.
+    const auto slab = [&](float value, float delta, float min, float max) {
+        if (delta == 0) return value >= min && value <= max;
+        float a = (min - value) / delta, b = (max - value) / delta;
+        if (a > b) std::swap(a, b);
+        first = std::max(first, a);
+        last = std::min(last, b);
+        return first <= last;
+    };
+    return slab(p.x, q.x - p.x, lo.x, hi.x) && slab(p.y, q.y - p.y, lo.y, hi.y);
+}
+
+ImVec2 OnSegment(ImVec2 p, ImVec2 q, float t) {
+    return {p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t};
+}
+
+void ProjectedSelectionEdge(ImDrawList* draw, ImVec2 p, ImVec2 q, float phase) {
+    const float length = std::hypot(q.x - p.x, q.y - p.y);
+    if (length == 0) return;
+    float first = 0.0f, last = 1.0f;
+    if (!ClipSegment(p, q, draw->GetClipRectMin(), draw->GetClipRectMax(), first, last)) return;
+    draw->AddLine(OnSegment(p, q, first), OnSegment(p, q, last), IM_COL32_BLACK);
+    const float start = first * length, end = last * length;
+    for (float dash = phase + 10.0f * std::floor((start - phase) / 10.0f); dash < end; dash += 10) {
+        const float a = std::max(dash, start), b = std::min(dash + 5.0f, end);
+        if (a < b) draw->AddLine(OnSegment(p, q, a / length), OnSegment(p, q, b / length), IM_COL32_WHITE);
+    }
+}
+
+void FillQuad(ImDrawList* draw, Quad quad, ImU32 color) {
+    // ImGui's anti-alias fringe assumes clockwise winding. Mirroring reverses it.
+    const auto& a = quad[0];
+    const auto& b = quad[1];
+    const auto& d = quad[3];
+    if ((b.x - a.x) * (d.y - a.y) < (b.y - a.y) * (d.x - a.x))
+        std::swap(quad[1], quad[3]);
+    draw->AddConvexPolyFilled(quad.data(), int(quad.size()), color);
+}
+
 }
 
 void CanvasView::DrawImage(ImDrawList* draw) {
@@ -50,14 +106,63 @@ void CanvasView::DrawImage(ImDrawList* draw) {
     const auto [x, y, w, h] = DisplayBounds();
     const ImVec2 top{origin.x + x * zoom, origin.y + y * zoom};
     const ImVec2 bottom{top.x + w * zoom, top.y + h * zoom};
-    draw->AddRectFilled({top.x - 1, top.y - 1}, {bottom.x + 4, bottom.y + 5}, IM_COL32(0, 0, 0, 100));
-    Checkerboard(draw, top, bottom);
+    const bool oriented = Oriented();
+    const auto projection = Projection();
+    const ImVec2 documentMin{float(x), float(y)}, documentMax{float(x + w), float(y + h)};
+    const auto project = [&](ImVec2 p) {
+        return oriented ? projection.ToScreen(p) : ImVec2{origin.x + p.x * zoom, origin.y + p.y * zoom};
+    };
+    const auto projectQuad = [&](ImVec2 lo, ImVec2 hi) {
+        auto points = Corners(lo, hi);
+        for (auto& point : points) point = project(point);
+        return points;
+    };
+    const auto canvas = projectQuad(documentMin, documentMax);
+    auto viewportInDocument = Corners(draw->GetClipRectMin(), draw->GetClipRectMax());
+    for (auto& p : viewportInDocument)
+        p = oriented ? projection.ToDocument(p) : ImVec2{(p.x - origin.x) / zoom, (p.y - origin.y) / zoom};
+    const auto [visibleMin, visibleMax] = Extent(viewportInDocument);
+    if (!oriented) {
+        draw->AddRectFilled({top.x - 1, top.y - 1}, {bottom.x + 4, bottom.y + 5}, IM_COL32(0, 0, 0, 100));
+        Checkerboard(draw, top, bottom);
+    } else {
+        auto shadow = canvas;
+        for (auto& point : shadow) { point.x += 3.0f; point.y += 4.0f; }
+        FillQuad(draw, shadow, IM_COL32(0, 0, 0, 100));
+        // Use screen-sized checker cells, but rotate the board with the image.
+        // Adjacent opaque cells must not acquire anti-aliased seams.
+        const auto savedFlags = draw->Flags;
+        draw->Flags &= ~ImDrawListFlags_AntiAliasedFill;
+        FillQuad(draw, canvas, IM_COL32(211, 208, 201, 255));
+        const float cell = 12.0f / zoom;
+        const int x0 = std::max(0, int(std::floor((visibleMin.x - x) / cell)));
+        const int y0 = std::max(0, int(std::floor((visibleMin.y - y) / cell)));
+        const float endX = std::min(documentMax.x, visibleMax.x), endY = std::min(documentMax.y, visibleMax.y);
+        for (int cy = y0; y + cy * cell < endY; ++cy) {
+            for (int cx = x0 + ((x0 + cy) & 1); x + cx * cell < endX; cx += 2) {
+                const ImVec2 lo{x + cx * cell, y + cy * cell};
+                FillQuad(draw, projectQuad(lo, {std::min(documentMax.x, lo.x + cell),
+                    std::min(documentMax.y, lo.y + cell)}), IM_COL32(173, 170, 164, 255));
+            }
+        }
+        draw->Flags = savedFlags;
+    }
+
     auto texture = PaintDraftTexture();
-    if (!texture) texture = m_Compositor.Render(stack, m_Transform ? &*m_Transform : nullptr);
-    if (texture)
-        draw->AddImage(static_cast<ImTextureID>(texture.UiId()), top, bottom,
-            {float(x) / stack.Width(), float(y) / stack.Height()},
-            {float(x + w) / stack.Width(), float(y + h) / stack.Height()});
+    m_NavigationTexture = {};
+    if (!texture) {
+        texture = m_Compositor.Render(stack, m_Transform ? &*m_Transform : nullptr);
+        if (!m_Transform) m_NavigationTexture = texture;
+    }
+    if (texture) {
+        const ImVec2 uvMin{float(x) / stack.Width(), float(y) / stack.Height()};
+        const ImVec2 uvMax{float(x + w) / stack.Width(), float(y + h) / stack.Height()};
+        const auto id = static_cast<ImTextureID>(texture.UiId());
+        if (oriented) {
+            const auto uv = Corners(uvMin, uvMax);
+            draw->AddImageQuad(id, canvas[0], canvas[1], canvas[2], canvas[3], uv[0], uv[1], uv[2], uv[3]);
+        } else draw->AddImage(id, top, bottom, uvMin, uvMax);
+    }
     else {
         const auto error = m_Compositor.Error();
         if (!error.empty()) {
@@ -74,7 +179,17 @@ void CanvasView::DrawImage(ImDrawList* draw) {
         return;
     }
 
-    if (m_ShowGrid && zoom >= 6.0f) {
+    if (m_ShowGrid && zoom >= 6.0f && oriented) {
+        constexpr auto color = IM_COL32(110, 106, 99, 80);
+        const auto minX = std::max(x + 1, int(std::ceil(visibleMin.x)));
+        const auto minY = std::max(y + 1, int(std::ceil(visibleMin.y)));
+        const auto maxX = std::min(x + w, int(std::ceil(visibleMax.x)));
+        const auto maxY = std::min(y + h, int(std::ceil(visibleMax.y)));
+        for (int i = minX; i < maxX; ++i)
+            draw->AddLine(project({float(i), documentMin.y}), project({float(i), documentMax.y}), color);
+        for (int i = minY; i < maxY; ++i)
+            draw->AddLine(project({documentMin.x, float(i)}), project({documentMax.x, float(i)}), color);
+    } else if (m_ShowGrid && zoom >= 6.0f) {
         draw->PushClipRect(top, bottom, true);
         const auto lo = draw->GetClipRectMin(), hi = draw->GetClipRectMax();
         for (float x = top.x + std::max(1.0f, std::ceil((lo.x - top.x) / zoom)) * zoom; x < hi.x; x += zoom)
@@ -84,19 +199,32 @@ void CanvasView::DrawImage(ImDrawList* draw) {
         draw->PopClipRect();
     }
 
-    draw->PushClipRect(top, bottom, true);
+    if (!oriented) draw->PushClipRect(top, bottom, true);
+    const auto clipToDocument = [&](ImVec2& a, ImVec2& b) {
+        float first = 0.0f, last = 1.0f;
+        if (!ClipSegment(a, b, documentMin, documentMax, first, last)) return false;
+        const auto end = OnSegment(a, b, last);
+        a = OnSegment(a, b, first);
+        b = end;
+        return true;
+    };
     const auto selection = m_Document->selection;
     if (!selection.Empty() && m_Document->selectionPixels) {
         const int step = std::max(1, int(std::ceil(1.5f / zoom)));
         const auto lo = draw->GetClipRectMin(), hi = draw->GetClipRectMax();
-        const int x0 = std::max(selection.x, int(std::floor((lo.x - origin.x) / zoom)) - step);
-        const int y0 = std::max(selection.y, int(std::floor((lo.y - origin.y) / zoom)) - step);
-        const int x1 = std::min(selection.x + selection.w, int(std::ceil((hi.x - origin.x) / zoom)) + step);
-        const int y1 = std::min(selection.y + selection.h, int(std::ceil((hi.y - origin.y) / zoom)) + step);
+        const float ux0 = oriented ? std::max(visibleMin.x, documentMin.x) : (lo.x - origin.x) / zoom;
+        const float uy0 = oriented ? std::max(visibleMin.y, documentMin.y) : (lo.y - origin.y) / zoom;
+        const float ux1 = oriented ? std::min(visibleMax.x, documentMax.x) : (hi.x - origin.x) / zoom;
+        const float uy1 = oriented ? std::min(visibleMax.y, documentMax.y) : (hi.y - origin.y) / zoom;
+        const int x0 = std::max(selection.x, int(std::floor(ux0)) - step);
+        const int y0 = std::max(selection.y, int(std::floor(uy0)) - step);
+        const int x1 = std::min(selection.x + selection.w, int(std::ceil(ux1)) + step);
+        const int y1 = std::min(selection.y + selection.h, int(std::ceil(uy1)) + step);
         const auto covered = [&](int x, int y) { return m_Document->SelectionCoverage(x, y) >= 32; };
         const auto line = [&](int x, int y, int a, int b) {
-            draw->AddLine({origin.x + x * zoom, origin.y + y * zoom}, {origin.x + a * zoom, origin.y + b * zoom},
-                ((x / step + y / step) & 1) ? IM_COL32_WHITE : IM_COL32_BLACK);
+            ImVec2 p{float(x), float(y)}, q{float(a), float(b)};
+            if (!oriented || clipToDocument(p, q))
+                draw->AddLine(project(p), project(q), ((x / step + y / step) & 1) ? IM_COL32_WHITE : IM_COL32_BLACK);
         };
         for (int y = y0; y < y1; y += step) {
             for (int x = x0; x < x1; x += step) {
@@ -107,6 +235,14 @@ void CanvasView::DrawImage(ImDrawList* draw) {
                 if (!covered(x, y + step)) line(x, y + step, x + step, y + step);
             }
         }
+    } else if (!selection.Empty() && oriented) {
+        const auto edges = Corners({float(selection.x), float(selection.y)},
+            {float(selection.x + selection.w), float(selection.y + selection.h)});
+        const float phase = std::fmod(static_cast<float>(ImGui::GetTime()) * 12.0f, 10.0f);
+        for (size_t i = 0; i < edges.size(); ++i) {
+            auto a = edges[i], b = edges[(i + 1) % edges.size()];
+            if (clipToDocument(a, b)) ProjectedSelectionEdge(draw, project(a), project(b), phase);
+        }
     } else if (!selection.Empty()) {
         const ImVec2 a{origin.x + selection.x * zoom, origin.y + selection.y * zoom};
         const ImVec2 b{a.x + selection.w * zoom, a.y + selection.h * zoom};
@@ -116,7 +252,25 @@ void CanvasView::DrawImage(ImDrawList* draw) {
         SelectionEdge(draw, {a.x, b.y}, b, phase);
         SelectionEdge(draw, a, {a.x, b.y}, phase);
     }
-    if (!m_SelectionDraft.Empty()) {
+    if (!m_SelectionDraft.Empty() && oriented) {
+        const auto [x, y, w, h] = m_SelectionDraft;
+        const auto outline = [&](ImVec2 a, ImVec2 b) {
+            if (!clipToDocument(a, b)) return;
+            draw->AddLine(project(a), project(b), IM_COL32_BLACK, 3.0f);
+            draw->AddLine(project(a), project(b), IM_COL32_WHITE);
+        };
+        if (m_Ellipse) {
+            constexpr int segments = 96;
+            const auto point = [&](int i) {
+                const float t = i * (6.28318530718f / segments);
+                return ImVec2{x + w * (0.5f + 0.5f * std::cos(t)), y + h * (0.5f + 0.5f * std::sin(t))};
+            };
+            for (int i = 0; i < segments; ++i) outline(point(i), point((i + 1) % segments));
+        } else {
+            const auto corners = Corners({float(x), float(y)}, {float(x + w), float(y + h)});
+            for (size_t i = 0; i < corners.size(); ++i) outline(corners[i], corners[(i + 1) % corners.size()]);
+        }
+    } else if (!m_SelectionDraft.Empty()) {
         const auto box = m_SelectionDraft;
         const ImVec2 a{origin.x + box.x * zoom, origin.y + box.y * zoom};
         const ImVec2 b{a.x + box.w * zoom, a.y + box.h * zoom};
@@ -130,16 +284,27 @@ void CanvasView::DrawImage(ImDrawList* draw) {
             draw->AddRect(a, b, IM_COL32_WHITE);
         }
     }
-    const auto point = [&](const auto& at) { return ImVec2{origin.x + at[0] * zoom, origin.y + at[1] * zoom}; };
+    const auto point = [](const auto& at) { return ImVec2{at[0], at[1]}; };
     const auto drawLine = [&](ImVec2 a, ImVec2 b) {
-        draw->AddLine(a, b, IM_COL32_BLACK, 3.0f);
-        draw->AddLine(a, b, IM_COL32_WHITE);
+        if (!oriented || clipToDocument(a, b)) {
+            draw->AddLine(project(a), project(b), IM_COL32_BLACK, 3.0f);
+            draw->AddLine(project(a), project(b), IM_COL32_WHITE);
+        }
     };
     for (const auto* points : {&m_Lasso, &m_Polygon})
         for (std::size_t i = 1; i < points->size(); ++i)
             drawLine(point((*points)[i - 1]), point((*points)[i]));
-    if (!m_Polygon.empty() && m_Pixel.x >= 0) drawLine(point(m_Polygon.back()), ImGui::GetIO().MousePos);
-    draw->PopClipRect();
+    if (!m_Polygon.empty() && m_Pixel.x >= 0) {
+        const auto a = point(m_Polygon.back());
+        if (oriented) drawLine(a, m_Pixel);
+        else {
+            const auto mouse = ImGui::GetIO().MousePos;
+            draw->AddLine(project(a), mouse, IM_COL32_BLACK, 3.0f);
+            draw->AddLine(project(a), mouse, IM_COL32_WHITE);
+        }
+    }
+    if (!oriented) draw->PopClipRect();
+
 }
 
 void CanvasView::DrawBrushCursor(ImDrawList* draw, bool hovered) const {
@@ -159,6 +324,8 @@ void CanvasView::DrawBrushCursor(ImDrawList* draw, bool hovered) const {
             const auto map = core::LayerToCanvas(0, 0, {t.scaleX, t.scaleY, t.degrees, 0, 0});
             std::array<ImVec2, 96> points{};
             const int n = m_Brush.tip == core::BrushTip::Round ? segments : 4;
+            const auto projection = Projection();
+            const bool oriented = Oriented();
             constexpr float square[4][2]{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
             constexpr float diamond[4][2]{{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
             for (int i = 0; i < n; ++i) {
@@ -167,7 +334,8 @@ void CanvasView::DrawBrushCursor(ImDrawList* draw, bool hovered) const {
                 if (m_Brush.tip == core::BrushTip::Square) p = map.Map(radius * square[i][0], radius * square[i][1]);
                 else if (m_Brush.tip == core::BrushTip::Diamond) p = map.Map(radius * diamond[i][0], radius * diamond[i][1]);
                 else p = map.Map(radius * std::cos(angle), radius * std::sin(angle));
-                points[i] = {mouse.x + p[0], mouse.y + p[1]};
+                points[i] = oriented ? projection.ToScreen({m_Pixel.x + p[0] / m_View->zoom, m_Pixel.y + p[1] / m_View->zoom})
+                    : ImVec2{mouse.x + p[0], mouse.y + p[1]};
             }
             draw->AddPolyline(points.data(), n, IM_COL32_BLACK, ImDrawFlags_Closed, 3.0f);
             draw->AddPolyline(points.data(), n, IM_COL32_WHITE, ImDrawFlags_Closed, 1.0f);

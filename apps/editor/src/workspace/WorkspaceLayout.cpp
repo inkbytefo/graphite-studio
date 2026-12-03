@@ -46,6 +46,7 @@ void Workspace::CreateDock(ImGuiID id, ImVec2 size) {
     ImGui::DockBuilderDockWindow("Properties", atelier || printroom ? layers : inspector);
     if (!atelier) ImGui::DockBuilderDockWindow(gui::ReferencePanel::WindowTitle, printroom || blueprint ? layers : inspector);
     ImGui::DockBuilderDockWindow("Layers", layers);
+    ImGui::DockBuilderDockWindow(NavigatorPanel::WindowTitle, atelier || printroom || blueprint ? layers : inspector);
     for (const auto& [node, window] : {std::pair{inspector, printroom ? PrintroomProof::WindowTitle
         : atelier ? gui::ReferencePanel::WindowTitle : blueprint ? "Properties" : nullptr},
         std::pair{layers, preset != WorkspaceTheme::SilentOrbit ? "Layers" : nullptr}}) {
@@ -128,6 +129,10 @@ void Workspace::Render(GLFWwindow* window) {
         ImGui::End();
         ImGui::PopStyleColor();
         ImGui::PopStyleVar();
+        if (m_Docks.navigator) {
+            if (std::exchange(m_FocusNavigator, false)) ImGui::SetNextWindowFocus();
+            m_Navigator.Render(m_Docks.navigator, m_Canvas);
+        }
         if (m_Docks.properties) RenderProperties();
         if (m_Docks.layers) {
             if (std::exchange(m_SelectAtelierLayers, false) && m_Theme == WorkspaceTheme::Atelier)
@@ -204,6 +209,10 @@ void Workspace::RenderStatus() {
         if (doc->layers.EditingMask()) {
             ImGui::SameLine(420);
             ImGui::TextColored(ActiveAccent(), "Mask");
+        }
+        if (m_Canvas.Mirrored() || m_Canvas.Rotation() != 0.0f) {
+            ImGui::SameLine(doc->layers.EditingMask() ? 474 : 420);
+            ImGui::TextColored(ActiveAccent(), "View %.0f deg%s", m_Canvas.Rotation(), m_Canvas.Mirrored() ? " / Mirrored" : "");
         }
     } else {
         ImGui::TextDisabled("Ready");

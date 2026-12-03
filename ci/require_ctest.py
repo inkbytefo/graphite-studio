@@ -7,6 +7,8 @@ REQUIRED = {
     "editor-workspace-themes",
     "editor-printroom-proof",
     "editor-blueprint-rulers",
+    "editor-canvas-projection",
+    "editor-navigator-geometry",
     "editor-brush-studio-catalog",
     "repository-hygiene",
     "editor-x11-tablet-adapter",
