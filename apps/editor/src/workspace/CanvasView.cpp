@@ -68,7 +68,7 @@ void CanvasView::Bind(core::Document* document, ViewState* view) {
     m_Compositor.Invalidate();
 }
 
-bool CanvasView::Busy() const { return m_Gesture != Gesture::None || !m_Polygon.empty(); }
+bool CanvasView::Busy() const { return m_Gesture != Gesture::None || !m_Polygon.empty() || HasPaintDraft(); }
 
 void CanvasView::UseTool(Tool tool) {
     EndGesture();
@@ -239,6 +239,7 @@ void CanvasView::DrawCropPreview(ImDrawList* draw, ImVec2 top, ImVec2 bottom) co
 }
 
 void CanvasView::EndGesture(bool cancel) {
+    CancelPaintDraft();
     if (!m_Document) return;
     auto& stack = m_Document->layers;
     if (m_Gesture == Gesture::Paint) m_Paint.End(cancel);
@@ -297,6 +298,9 @@ void CanvasView::HandleInput(bool hovered) {
         pixel.x < bounds.x + bounds.w && pixel.y < bounds.y + bounds.h;
     m_Pixel = hovered && inside ? pixel : ImVec2{-1, -1};
     const bool pan = m_Tool == Tool::Hand || ImGui::IsKeyDown(ImGuiKey_Space);
+    if (m_Gesture == Gesture::None && (!pan || HasPaintDraft()) &&
+        (m_Tool == Tool::Gradient || m_Tool == Tool::BrushPath) &&
+        HandlePaintDraftInput(hovered, inside, pixel)) return;
     const auto composition = [&] {
         using Mode = core::commands::SelectionMode;
         if (io.KeyShift && io.KeyAlt) return Mode::Intersect;
@@ -538,6 +542,7 @@ void CanvasView::Render(ImVec2 size) {
     auto* draw = ImGui::GetWindowDrawList();
     draw->PushClipRect(top, {top.x + size.x, top.y + size.y}, true);
     DrawImage(draw);
+    DrawPaintDraft(*draw);
     if (!m_Cropping && !m_Transform && hovered && m_Pixel.x >= 0 && (m_Tool == Tool::Brush || m_Tool == Tool::Eraser) &&
         !ImGui::IsKeyDown(ImGuiKey_Space) && m_Gesture != Gesture::Pan && core::commands::CanPaint(*m_Document)) {
         const auto mouse = ImGui::GetIO().MousePos;

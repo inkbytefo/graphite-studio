@@ -16,6 +16,8 @@ Icon ToolIcon(Tool tool) {
     case Tool::Eyedropper: return Icon::Eyedropper;
     case Tool::Hand: return Icon::Hand;
     case Tool::Zoom: return Icon::Zoom;
+    case Tool::Gradient: return Icon::Gradient;
+    case Tool::BrushPath: return Icon::Pen;
     }
     return Icon::Brush;
 }
@@ -62,7 +64,7 @@ void BrushSettings(core::BrushParams& brush, const char* tabletStatus) {
 
 void Workspace::RenderToolbar() {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {7, 10});
-    const bool visible = ImGui::Begin("Tools", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar);
+    const bool visible = ImGui::Begin("Tools", nullptr, ImGuiWindowFlags_NoCollapse);
     if (visible) {
         const float width = ImGui::GetContentRegionAvail().x;
         for (const auto& tool : Tools) {
@@ -70,12 +72,12 @@ void Workspace::RenderToolbar() {
             const bool selected = m_Canvas.ActiveTool() == tool.tool;
             if (selected) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
             const auto label = std::string(tool.name) + "###Tool";
-            const bool activated = AccessibleIconButton(label.c_str(), {width, 40});
+            const bool activated = AccessibleIconButton(label.c_str(), {width, 34});
             if (activated) m_Tool = tool.tool;
             if (selected) ImGui::PopStyleColor();
             const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
             const auto color = ImGui::GetColorU32(selected ? Gold : ImGui::GetStyleColorVec4(ImGuiCol_Text));
-            m_Brand.DrawItemIcon(ToolIcon(tool.tool), 30, color);
+            m_Brand.DrawItemIcon(ToolIcon(tool.tool), 27, color);
             if (selected) ImGui::GetWindowDrawList()->AddLine({lo.x + 1, lo.y + 4}, {lo.x + 1, hi.y - 4}, color, 2);
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
                 const auto shortcut = ToolShortcutLabel(tool.name, tool.key);
@@ -162,6 +164,57 @@ void Workspace::RenderOptions() {
         ImGui::BeginDisabled(!Enabled(Action::AddMask) || !Enabled(Action::Deselect));
         if (AccessibleButton("Make mask")) Queue(Action::AddMask);
         ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!Enabled(Action::FillSelection));
+        if (AccessibleButton("Fill selection")) Queue(Action::FillSelection);
+        ImGui::SetItemTooltip("Fill the selection with the foreground color");
+        ImGui::EndDisabled();
+    } else if (tool == Tool::Gradient || tool == Tool::BrushPath) {
+        const bool gradient = tool == Tool::Gradient;
+        m_Canvas.SetGradientEnd(m_BackgroundInk);
+        ImGui::SameLine(112);
+        if (gradient) {
+            int kind = static_cast<int>(m_Canvas.GradientMode());
+            ImGui::SetNextItemWidth(100);
+            if (ImGui::Combo("##GradientType", &kind, "Linear\0Radial\0"))
+                m_Canvas.GradientMode() = static_cast<core::commands::GradientKind>(kind);
+            ImGui::SetItemTooltip("Linear line or radial center and radius; uses foreground and background colors");
+            ImGui::SameLine();
+            const auto colorStop = [](const char* label, const char* popup, auto& color) {
+                if (ImGui::ColorButton(label, {color[0], color[1], color[2], color[3]},
+                    ImGuiColorEditFlags_AlphaPreviewHalf, {23, 24}))
+                    ImGui::OpenPopup(popup);
+                ImGui::SetItemTooltip("%s", popup);
+                if (ImGui::BeginPopup(popup)) {
+                    ImGui::ColorPicker4("##Stop", color.data(), ImGuiColorEditFlags_AlphaBar);
+                    ImGui::EndPopup();
+                }
+            };
+            colorStop("Gradient start", "Gradient start color", m_Canvas.Brush().color);
+            ImGui::SameLine();
+            colorStop("Gradient end", "Gradient end color", m_BackgroundInk);
+        } else {
+            ImGui::SetNextItemWidth(78);
+            ImGui::DragFloat("Size", &m_Canvas.Brush().size, 1, 1, 500, "%.0f px", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SameLine();
+            if (AccessibleButton("Taper...")) ImGui::OpenPopup("Path taper");
+            if (ImGui::BeginPopup("Path taper")) {
+                auto& pressures = m_Canvas.PathPressures();
+                BrushPercent("Start", pressures[0]);
+                BrushPercent("End", pressures[1]);
+                ImGui::TextDisabled("Brush pressure settings also apply.");
+                ImGui::EndPopup();
+            }
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!m_Canvas.HasPaintDraft());
+        if (AccessibleButton("Apply")) m_Canvas.RequestPaintDraft();
+        ImGui::SameLine();
+        if (AccessibleButton("Cancel")) m_Canvas.CancelPaintDraft();
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::GetContentRegionAvail().x > 160)
+            ImGui::TextDisabled("%s", m_Canvas.HasPaintDraft() ? "Drag handles to adjust" : "Drag on the canvas");
     } else if (tool == Tool::Move) {
         if (const auto* doc = Active(); doc && doc->layers.Selected()) {
             const auto& props = doc->layers.Selected()->props;

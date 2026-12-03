@@ -1,6 +1,9 @@
 #include "EditorHost.h"
 #include "EditorContract.h"
 #include "core/BrushEngine.h"
+#include "core/BrushPath.h"
+#include "core/Gradient.h"
+#include "core/RasterPaint.h"
 #include "core/DocumentCommands.h"
 #include "core/GroupOperations.h"
 #include "core/Image.h"
@@ -64,6 +67,39 @@ void Fields(const Json& obj, std::initializer_list<std::string_view> allowed) {
     Require(obj.is_object(), "Expected an object.");
     for (const auto& item : obj.items())
         Require(std::find(allowed.begin(), allowed.end(), item.key()) != allowed.end(), "Unknown field: " + item.key());
+}
+
+std::array<float, 4> PaintColor(const Json& color) {
+    Require(color.is_array() && color.size() == 4, "Color must be [r,g,b,a].");
+    return {Number(color[0], 0, 1), Number(color[1], 0, 1), Number(color[2], 0, 1), Number(color[3], 0, 1)};
+}
+
+std::array<float, 2> PaintPoint(const Json& point) {
+    constexpr auto limit = core::commands::BrushPathCoordinateLimit;
+    Require(point.is_array() && point.size() == 2, "Point must be [x,y].");
+    return {Number(point[0], -limit, limit), Number(point[1], -limit, limit)};
+}
+
+core::BrushParams PaintBrush(const Json& edit) {
+    core::BrushParams brush;
+    if (edit.contains("size")) brush.size = Number(edit.at("size"), 1, 500);
+    if (edit.contains("hardness")) brush.hardness = Number(edit.at("hardness"), 0, 1);
+    if (edit.contains("opacity")) brush.opacity = Number(edit.at("opacity"), 0, 1);
+    if (edit.contains("erase")) brush.erase = edit.at("erase").get<bool>();
+    if (edit.contains("pressure_size")) brush.pressureSize = edit.at("pressure_size").get<bool>();
+    if (edit.contains("pressure_opacity")) brush.pressureOpacity = edit.at("pressure_opacity").get<bool>();
+    if (edit.contains("flow")) brush.flow = Number(edit.at("flow"), 0, 1);
+    if (edit.contains("spacing")) brush.spacing = Number(edit.at("spacing"), core::BrushMinSpacing, core::BrushMaxSpacing);
+    if (edit.contains("smoothing")) brush.smoothing = Number(edit.at("smoothing"), 0, 1);
+    if (edit.contains("tip")) {
+        const auto tip = String(edit.at("tip"), 16);
+        if (tip == "round") brush.tip = core::BrushTip::Round;
+        else if (tip == "square") brush.tip = core::BrushTip::Square;
+        else if (tip == "diamond") brush.tip = core::BrushTip::Diamond;
+        else Require(false, "Unknown brush tip.");
+    }
+    if (edit.contains("color")) brush.color = PaintColor(edit.at("color"));
+    return brush;
 }
 
 void CheckWritable(const std::filesystem::path& path, bool overwrite) {
@@ -414,7 +450,8 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
         const auto index = Int(Field(edit, "index"), 0, stack.Count() - 1);
         return index == stack.Index(layer->id) || Reorder(doc, layer->id, index);
     }
-    if (operation == "brush.stroke" || operation == "layer.select" || operation == "selection.clear_pixels") {
+    if (operation == "brush.stroke" || operation == "brush.path" || operation == "paint.gradient" ||
+        operation == "selection.fill" || operation == "layer.select" || operation == "selection.clear_pixels") {
         const auto target = edit.contains("target") ? String(edit.at("target"), 16) :
             stack.EditingMask() && stack.Selected() == layer ? "mask" : "pixels";
         Require(target == "pixels" || target == "mask", "Unknown layer target.");
@@ -428,30 +465,38 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
             Fields(edit, {"op", "layer_id", "target"});
             return ClearSelectionPixels(doc);
         }
+        if (operation == "selection.fill") {
+            Fields(edit, {"op", "layer_id", "target", "color"});
+            Require(!doc.selection.Empty(), "Fill requires a selection.");
+            return FillSelection(doc, PaintColor(Field(edit, "color")));
+        }
+        if (operation == "paint.gradient") {
+            Fields(edit, {"op", "layer_id", "target", "kind", "start", "end", "start_color", "end_color"});
+            const auto kind = String(Field(edit, "kind"), 16);
+            Require(kind == "linear" || kind == "radial", "Use a linear or radial gradient.");
+            const auto start = PaintPoint(Field(edit, "start")), end = PaintPoint(Field(edit, "end"));
+            const Gradient gradient{kind == "linear" ? GradientKind::Linear : GradientKind::Radial,
+                start[0], start[1], end[0], end[1],
+                PaintColor(Field(edit, "start_color")), PaintColor(Field(edit, "end_color"))};
+            Require(ValidGradient(gradient), "Gradient needs distinct endpoints and valid colors.");
+            return ApplyGradient(doc, gradient);
+        }
+        if (operation == "brush.path") {
+            Fields(edit, {"op", "layer_id", "target", "points", "size", "hardness", "opacity", "color", "erase",
+                "tip", "flow", "spacing", "pressure_size", "pressure_opacity", "start_pressure", "end_pressure"});
+            BrushPath path;
+            const auto& points = Field(edit, "points");
+            Require(points.is_array() && points.size() == path.points.size(),
+                "A cubic brush path needs four points: start, control 1, control 2, end.");
+            for (std::size_t i = 0; i < path.points.size(); ++i) path.points[i] = PaintPoint(points[i]);
+            if (edit.contains("start_pressure")) path.startPressure = Number(edit.at("start_pressure"), 0, 1);
+            if (edit.contains("end_pressure")) path.endPressure = Number(edit.at("end_pressure"), 0, 1);
+            auto brush = PaintBrush(edit);
+            return ApplyBrushPath(doc, path, brush);
+        }
         Fields(edit, {"op", "layer_id", "target", "points", "size", "hardness", "opacity", "color", "erase",
             "tip", "flow", "spacing", "smoothing", "pressure_size", "pressure_opacity"});
-        core::BrushParams brush;
-        if (edit.contains("size")) brush.size = Number(edit.at("size"), 1, 500);
-        if (edit.contains("hardness")) brush.hardness = Number(edit.at("hardness"), 0, 1);
-        if (edit.contains("opacity")) brush.opacity = Number(edit.at("opacity"), 0, 1);
-        if (edit.contains("erase")) brush.erase = edit.at("erase").get<bool>();
-        if (edit.contains("pressure_size")) brush.pressureSize = edit.at("pressure_size").get<bool>();
-        if (edit.contains("pressure_opacity")) brush.pressureOpacity = edit.at("pressure_opacity").get<bool>();
-        if (edit.contains("flow")) brush.flow = Number(edit.at("flow"), 0, 1);
-        if (edit.contains("spacing")) brush.spacing = Number(edit.at("spacing"), core::BrushMinSpacing, core::BrushMaxSpacing);
-        if (edit.contains("smoothing")) brush.smoothing = Number(edit.at("smoothing"), 0, 1);
-        if (edit.contains("tip")) {
-            const auto tip = String(edit.at("tip"), 16);
-            if (tip == "round") brush.tip = core::BrushTip::Round;
-            else if (tip == "square") brush.tip = core::BrushTip::Square;
-            else if (tip == "diamond") brush.tip = core::BrushTip::Diamond;
-            else Require(false, "Unknown brush tip.");
-        }
-        if (edit.contains("color")) {
-            const auto& color = edit.at("color");
-            Require(color.is_array() && color.size() == 4, "Color must be [r,g,b,a].");
-            for (int i = 0; i < 4; ++i) brush.color[i] = Number(color[i], 0, 1);
-        }
+        auto brush = PaintBrush(edit);
         const auto& points = Field(edit, "points");
         Require(points.is_array() && !points.empty() && points.size() <= 4096, "Use 1 to 4096 brush points.");
         std::vector<std::array<float, 3>> positions;
@@ -706,6 +751,23 @@ Json EditorHost::Tools() {
     const Json selectionRadius{{"type", "integer"}, {"minimum", 1}, {"maximum", 128}};
     const Json selectionBox{{"x", integer}, {"y", integer}, {"width", positive}, {"height", positive},
         {"mode", selectionMode}};
+    const auto pathLimit = core::commands::BrushPathCoordinateLimit;
+    const Json paintPoint{{"type", "array"}, {"minItems", 2}, {"maxItems", 2},
+        {"items", {{"type", "number"}, {"minimum", -pathLimit}, {"maximum", pathLimit}}}};
+    const Json pathPoints{{"type", "array"}, {"minItems", 4}, {"maxItems", 4}, {"items", paintPoint}};
+    const Json painting{{"layer_id", positive}, {"target", target},
+        {"size", {{"type", "number"}, {"minimum", 1}, {"maximum", 500}}},
+        {"hardness", unit}, {"opacity", unit}, {"color", color}, {"erase", boolean}, {"flow", unit},
+        {"pressure_size", boolean}, {"pressure_opacity", boolean},
+        {"tip", {{"type", "string"}, {"enum", {"round", "square", "diamond"}}}},
+        {"spacing", {{"type", "number"}, {"minimum", core::BrushMinSpacing}, {"maximum", core::BrushMaxSpacing}}}};
+    auto strokeProperties = painting;
+    strokeProperties["points"] = brushPoints;
+    strokeProperties["smoothing"] = unit;
+    auto pathProperties = painting;
+    pathProperties["points"] = pathPoints;
+    pathProperties["start_pressure"] = unit;
+    pathProperties["end_pressure"] = unit;
     Json edits = Json::array({
         Operation("document.crop_canvas", {{"x", {{"type", "integer"}, {"minimum", 0}}},
             {"y", {{"type", "integer"}, {"minimum", 0}}}, {"width", positive}, {"height", positive}},
@@ -764,12 +826,13 @@ Json EditorHost::Tools() {
         Operation("mask.add", layer, Json::array()),
         Operation("mask.invert", layer, Json::array()),
         Operation("mask.remove", layer, Json::array()),
-        Operation("brush.stroke", {{"layer_id", positive}, {"target", target}, {"size", {{"type", "number"}, {"minimum", 1}, {"maximum", 500}}},
-            {"hardness", unit}, {"opacity", unit}, {"color", color}, {"erase", boolean}, {"flow", unit}, {"smoothing", unit},
-            {"pressure_size", boolean}, {"pressure_opacity", boolean},
-            {"tip", {{"type", "string"}, {"enum", {"round", "square", "diamond"}}}},
-            {"spacing", {{"type", "number"}, {"minimum", core::BrushMinSpacing}, {"maximum", core::BrushMaxSpacing}}},
-            {"points", brushPoints}}, {"points"})
+        Operation("selection.fill", {{"layer_id", positive}, {"target", target}, {"color", color}}, {"color"}),
+        Operation("paint.gradient", {{"layer_id", positive}, {"target", target},
+            {"kind", {{"type", "string"}, {"enum", {"linear", "radial"}}}},
+            {"start", paintPoint}, {"end", paintPoint}, {"start_color", color}, {"end_color", color}},
+            {"kind", "start", "end", "start_color", "end_color"}),
+        Operation("brush.path", std::move(pathProperties), {"points"}),
+        Operation("brush.stroke", std::move(strokeProperties), {"points"})
     });
     Json batch = revision;
     batch["label"] = {{"type", "string"}, {"minLength", 1}, {"maxLength", 160}};

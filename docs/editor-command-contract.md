@@ -7,7 +7,7 @@ JSONL ve MCP istemcileri belge açmadan `get_editor_contract` ile şema sürüm�
 | İş | Masaüstü | Bağımsız JSONL / MCP | Canlı masaüstü | Ortak davranış |
 | --- | --- | --- | --- | --- |
 | Belgeyi incele ve önizle | Tuval, katman ve geçmiş paneli | `inspect_document`, `preview_document`, `sample_pixel`, `inspect_histogram` | Aynı inceleme araçları | Sonuç etkin belge ve revizyonuna bağlı. |
-| Kırpma, raster dönüşümü, katman işlemleri, maskeler ve fırça | Menü, araç veya panel | `preview_edit` ve `edit_document` | `propose_edit`, masaüstü onayı | Ortak çekirdek komutlar; bir başarılı grup tek geri alma adımı. |
+| Kırpma, raster dönüşümü, katman işlemleri, maskeler ve [çizim araçları](paint-tools.md) | Menü, araç veya panel | `preview_edit` ve `edit_document` | `propose_edit`, masaüstü onayı | Ortak çekirdek komutlar; bir başarılı grup tek geri alma adımı. |
 | Geri al/yinele | Masaüstü kısayolu veya geçmiş | `undo_document`, `redo_document` | Doğrudan yazma yok; masaüstünde | Çekirdek belge geçmişi. |
 | Yeni, aç, kaydet, kapat, dışa aktar | Dosya menüsü | Workspace ile sınırlı belge araçları | Canlı protokol dosya yönetimine açılmaz | Proje ve dışa aktarım motoru ortak; yetki ve çıktı yolları farklı. |
 | Dock/panel konumu, tema, pencere ve kurtarma seçicisi | Masaüstü | Yok | Yok | Belge mutasyonu değildir. |
@@ -22,4 +22,4 @@ JSONL ve MCP istemcileri belge açmadan `get_editor_contract` ile şema sürüm�
 
 ## Kanıt
 
-`agent-contract` şema keşfini, belgesiz/silinmiş hedef hatalarını, revizyon çakışmasını, toplu işlem geri sarmasını ve MCP hata zarfını doğrular. `editor-opengl` gerçek canlı öneri, onay, reddetme ve geçersizleşmeyi sınar. `agent-protocol` bağımsız operasyonları, `AgentTests.py --gpu` önizleme ve görüntü sonuçlarını genişletir. Sonuçlar [görev listesine](editor-task-list.md) işlenir.
+`agent-contract` şema keşfini, belgesiz/silinmiş hedef hatalarını, revizyon çakışmasını, toplu işlem geri sarmasını ve MCP hata zarfını doğrular. `editor-bgfx-opengl` gerçek canlı öneri, onay, reddetme ve geçersizleşmeyi sınar. `agent-protocol` bağımsız operasyonları, `AgentTests.py --gpu` önizleme ve görüntü sonuçlarını genişletir. Sonuçlar [görev listesine](editor-task-list.md) işlenir.

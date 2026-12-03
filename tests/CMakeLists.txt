@@ -67,3 +67,22 @@ target_link_libraries(graphite_document_tests PRIVATE graphite_document)
 add_test(NAME document-only COMMAND graphite_document_tests "${CMAKE_CURRENT_BINARY_DIR}/document-only.gsp")
 add_test(NAME architecture-boundaries COMMAND Python3::Interpreter
     "${CMAKE_CURRENT_SOURCE_DIR}/ArchitectureBoundaries.py" "${PROJECT_SOURCE_DIR}")
+
+foreach(paint IN ITEMS SelectionFill Gradient BrushPath)
+    add_executable(graphite_${paint}_tests ${paint}Tests.cpp)
+    target_link_libraries(graphite_${paint}_tests PRIVATE graphite_document)
+    add_test(NAME paint-${paint} COMMAND graphite_${paint}_tests)
+endforeach()
+if(TARGET graphite-agent)
+    add_test(NAME agent-paint-tools COMMAND Python3::Interpreter
+        "${CMAKE_CURRENT_SOURCE_DIR}/PaintToolsProtocolTests.py" $<TARGET_FILE:graphite-agent>)
+    set_tests_properties(agent-paint-tools PROPERTIES TIMEOUT 25)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND GRAPHITE_REQUIRE_BGFX_TESTS)
+        foreach(backend IN ITEMS opengl vulkan)
+            add_test(NAME "agent-paint-tools-${backend}" COMMAND Python3::Interpreter
+                "${CMAKE_CURRENT_SOURCE_DIR}/PaintToolsProtocolTests.py" $<TARGET_FILE:graphite-agent> --gpu)
+            set_tests_properties("agent-paint-tools-${backend}" PROPERTIES
+                ENVIRONMENT "GRAPHITE_BACKEND=${backend}" TIMEOUT 35)
+        endforeach()
+    endif()
+endif()

@@ -30,6 +30,7 @@ add_executable(GraphiteStudio
     src/shell/Application.cpp
     src/design/ImGuiRenderer.cpp
     src/workspace/CanvasView.cpp
+    src/workspace/PaintDraft.cpp
     src/input/TabletInput.cpp
     src/design/Theme.cpp
     src/accessibility/Accessibility.cpp

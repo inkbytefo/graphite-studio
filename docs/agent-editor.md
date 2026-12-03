@@ -2,11 +2,13 @@
 
 [Sürümlü GUI ve ajan sözleşmesi](editor-command-contract.md) · Başlamadan önce `get_editor_contract` ile kapsamı ve hata kodlarını keşfedin.
 
-`graphite-agent` tek belge açık tutan yerel bir düzenleme oturumudur. Masaüstü uygulamasıyla aynı belge modelini, fırça motorunu, geçmişi ve OpenGL kompozitini kullanır. Bağımsız oturuma ek olarak ajan, aşağıdaki canlı bağlantıyla masaüstünde açık olan belgeyi de kullanabilir.
+[Seçimi doldurma, renk geçişi ve eğri fırça yolu](paint-tools.md) ortak komutlar olarak kullanılabilir.
+
+`graphite-agent` tek belge açık tutan yerel bir düzenleme oturumudur. Masaüstü uygulamasıyla aynı belge modelini, fırça motorunu, geçmişi ve BGFX kompozitini kullanır. Bağımsız oturuma ek olarak ajan, aşağıdaki canlı bağlantıyla masaüstünde açık olan belgeyi de kullanabilir.
 
 ## Çalıştırma
 
-CMake varsayılan olarak `graphite-agent` hedefini üretir. Sadece masaüstünü derlemek için `-DGRAPHITE_BUILD_AGENT=OFF` verilebilir. Belge işlemleri pencere ve grafik bağlamı açmadan çalışır. Önizleme, damlalık, katman birleştirme ve görüntü exportu için OpenGL 4.5 gerekir. Linux’ta `libosmesa6` mevcutsa bu işlemler ekran sunucusu olmadan çalışabilir. Aksi halde uygulama masaüstü oturumunda görünmeyen bir OpenGL bağlamı açmayı dener.
+CMake varsayılan olarak `graphite-agent` hedefini üretir. Sadece masaüstünü derlemek için `-DGRAPHITE_BUILD_AGENT=OFF` verilebilir. Belge işlemleri pencere ve grafik bağlamı açmadan çalışır. Önizleme, damlalık, katman birleştirme ve dışa aktarma BGFX gerektirir. Arka uç ve platform desteği için [grafik altyapısına](gpu_subsystem.md) bakın.
 
 ```sh
 ./build/graphite-agent --jsonl /absolute/path/to/images

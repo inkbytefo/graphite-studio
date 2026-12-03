@@ -1,3 +1,4 @@
+#include "core/RasterPaint.h"
 #include "gui/Workspace.h"
 #include "gui/NativeAccessibility.h"
 #include "gui/BrandAssets.h"
@@ -64,6 +65,7 @@ const Workspace::Command Workspace::Commands[] = {
     {Action::ExpandSelection, Group::Select, "Expand selection", nullptr},
     {Action::ContractSelection, Group::Select, "Contract selection", nullptr},
     {Action::ClearPixels, Group::Select, "Clear selected pixels", "Delete", ImGuiKey_Delete},
+    {Action::FillSelection, Group::Edit, "Fill selection", "Ctrl+Backspace", Ctrl | ImGuiKey_Backspace},
     {Action::RasterLayer, Group::Layer, "New raster layer", "Ctrl+Shift+N", Ctrl | Shift | ImGuiKey_N},
     {Action::Adjustment, Group::Layer, "New brightness / contrast adjustment", nullptr},
     {Action::Levels, Group::Layer, "New levels adjustment", nullptr},
@@ -194,7 +196,7 @@ bool Workspace::Enabled(Action action) const {
     case Action::Redo: return doc->history.CanRedo() && !m_Canvas.Busy() && !m_Property.layer;
     case Action::Deselect: case Action::Feather: case Action::InvertSelection:
     case Action::ExpandSelection: case Action::ContractSelection: return !doc->selection.Empty();
-    case Action::ClearPixels: return !doc->selection.Empty() && core::commands::CanPaint(*doc);
+    case Action::ClearPixels: case Action::FillSelection: return !doc->selection.Empty() && core::commands::CanPaint(*doc);
     case Action::RasterLayer: return canInsert(core::LayerKind::Raster);
     case Action::Adjustment: return canInsert(core::LayerKind::BrightnessContrast);
     case Action::Levels: return canInsert(core::LayerKind::Levels);
@@ -227,6 +229,7 @@ bool Workspace::Enabled(Action action) const {
 
 void Workspace::Execute(Action action) {
     if (!Enabled(action)) return;
+    if (action == Action::Undo && m_Canvas.HasPaintDraft()) { m_Canvas.CancelPaintDraft(); return; }
     m_Canvas.EndGesture();
     if (action != Action::Crop) m_Canvas.CancelCrop();
     FinishProperty();
@@ -267,6 +270,9 @@ void Workspace::Execute(Action action) {
         m_ShowSelectionRadius = action;
         break;
     case Action::ClearPixels: ClearSelectionPixels(*doc); break;
+    case Action::FillSelection:
+        if (!FillSelection(*doc, m_Canvas.Brush().color)) Report("Cannot fill the selected pixels.", true);
+        break;
     case Action::RasterLayer: AddLayer(*doc, core::LayerKind::Raster); break;
     case Action::Adjustment: case Action::Levels: case Action::Curves: case Action::HueSaturation: case Action::BlackWhite: {
         const auto kind = action == Action::Levels ? core::LayerKind::Levels
@@ -448,6 +454,10 @@ void Workspace::Tick() {
         }
         if (!m_ClosePrompt && !m_PathMode && !m_QuitRequested && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
             for (const auto& path : std::exchange(m_Open, {})) Open(path);
+        }
+        if (m_Canvas.TakePaintDraftRequest()) {
+            FinishProperty();
+            if (!m_Canvas.ApplyPaintDraft()) Report("The paint draft is invalid or the target changed.", true);
         }
         TickFileTransfer();
         TickRecovery();

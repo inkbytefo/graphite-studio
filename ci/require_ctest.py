@@ -18,6 +18,12 @@ REQUIRED = {
     "agent-output-jobs-bgfx",
     "document-only",
     "architecture-boundaries",
+    "paint-SelectionFill",
+    "paint-Gradient",
+    "paint-BrushPath",
+    "agent-paint-tools",
+    "agent-paint-tools-opengl",
+    "agent-paint-tools-vulkan",
 }
 
 

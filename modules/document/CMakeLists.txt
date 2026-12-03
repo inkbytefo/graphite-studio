@@ -2,6 +2,7 @@ add_library(graphite_document STATIC
     src/model/Document.cpp src/model/Layer.cpp src/model/LayerStack.cpp
     src/model/LayerTopology.cpp src/model/HistoryManager.cpp
     src/editing/BrushEngine.cpp src/editing/Selection.cpp
+    src/editing/RasterPaint.cpp src/editing/Gradient.cpp src/editing/BrushPath.cpp
     src/editing/DocumentCommands.cpp src/editing/GroupOperations.cpp
     src/storage/ProjectFile.cpp src/storage/PathText.cpp
     src/storage/Image.cpp src/storage/StagedFile.cpp src/storage/RecoveryWrite.cpp)
