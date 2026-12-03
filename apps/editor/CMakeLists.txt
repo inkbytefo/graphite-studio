@@ -20,7 +20,7 @@ add_custom_command(
     OUTPUT "${brand_header}"
     COMMAND "${CMAKE_COMMAND}" "-DASSETS=${PROJECT_SOURCE_DIR}/resources"
         "-DOUTPUT=${brand_header}" -P "${PROJECT_SOURCE_DIR}/cmake/EmbedBrandAssets.cmake"
-    DEPENDS ${PROJECT_SOURCE_DIR}/resources/icons-atlas.png ${PROJECT_SOURCE_DIR}/resources/graphite_logo.png ${PROJECT_SOURCE_DIR}/resources/logo2.png
+    DEPENDS ${PROJECT_SOURCE_DIR}/resources/icons-atlas.png ${PROJECT_SOURCE_DIR}/resources/graphite_logo.png ${PROJECT_SOURCE_DIR}/resources/graphite-wordmark.png
         ${PROJECT_SOURCE_DIR}/resources/startup-study.jpg "${PROJECT_SOURCE_DIR}/cmake/EmbedBrandAssets.cmake"
     VERBATIM)
 

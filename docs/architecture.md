@@ -34,7 +34,7 @@ Ordinary CPU edits can be tested with the offline preset. Compositing-dependent 
 
 - **Desktop:** `Workspace` orchestrates a frame. Document/tab lifecycle, command routing, and dock layout are separate implementation units. Canvas geometry, pointer routing, crop interactions, drawing, and paint drafts have separate responsibilities. Brush Studio separates catalog persistence and brush preview state from panel presentation.
 - **Agent:** `EditorHost` owns the session/document lifecycle. Schema construction, typed argument validation, inspection, document edits, and paint edits live in separate units. See [Local automation](automation.md) for the supported interface.
-- **Assets:** `resources/` holds the retained Silent Orbit artwork, SVG sources, and PNG assets used by the editor. The [brand asset tool](../tools/render_brand_assets.py) rebuilds the checked-in PNGs using Inkscape; [CMake](../cmake/EmbedBrandAssets.cmake) embeds runtime assets. Authoring files are intentionally kept even when only their generated output is read at runtime.
+- **Assets:** `resources/` holds the retained Silent Orbit artwork, SVG sources, and PNG assets used by the editor. The [brand asset tool](../tools/render_brand_assets.py) rebuilds the checked-in PNGs using Inkscape (`--marks-only` leaves the tool atlas alone); [CMake](../cmake/EmbedBrandAssets.cmake) embeds runtime assets. The compact header, splash, and window icon share the same G asset. The wide header pairs it with a separate, font-independent outline wordmark. Authoring files are intentionally kept even when only their generated output is read at runtime.
 
 ## Where a change belongs
 

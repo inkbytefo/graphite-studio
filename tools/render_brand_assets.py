@@ -1,5 +1,6 @@
 """Regenerate the checked-in PNGs from the SVG sources using Inkscape."""
 
+import argparse
 from pathlib import Path
 import re
 import subprocess
@@ -21,7 +22,7 @@ def render(source, destination, width):
     )
 
 
-def main():
+def render_atlas():
     catalog = (ICONS / "catalog.inc").read_text(encoding="utf-8")
     names = re.findall(r'^GRAPHITE_ICON\(\w+, (\w+), "[^"]+"\)$', catalog, re.MULTILINE)
     if len(names) != len(set(names)) or set(names) != {p.stem for p in ICONS.glob("*.svg")}:
@@ -40,8 +41,15 @@ def main():
         source = Path(temporary) / "atlas.svg"
         ET.ElementTree(atlas).write(source, encoding="unicode")
         render(source, ROOT / "icons-atlas.png", TILE * COLUMNS)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--marks-only", action="store_true", help="Leave the editor tool atlas untouched.")
+    if not parser.parse_args().marks_only:
+        render_atlas()
     render(ROOT / "graphite_logo.svg", ROOT / "graphite_logo.png", 256)
-    render(ROOT / "logo2.svg", ROOT / "logo2.png", 612)
+    render(ROOT / "graphite-wordmark.svg", ROOT / "graphite-wordmark.png", 498)
 
 
 if __name__ == "__main__":

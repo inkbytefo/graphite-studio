@@ -27,6 +27,7 @@ public:
 
 private:
     gfx::Texture m_Atlas, m_Wordmark, m_AppMark, m_Study;
+    float m_WordmarkRatio = 1.0f;
     float m_StudyRatio = 1.0f;
 };
 

@@ -38,6 +38,7 @@ bool BrandAssets::Init() {
         !wordmark.IsLoaded() || !mark.IsLoaded() || !study.IsLoaded()) return false;
     if (!Upload(m_Atlas, atlas) || !Upload(m_Wordmark, wordmark) || !Upload(m_AppMark, mark) ||
         !Upload(m_Study, study)) return false;
+    m_WordmarkRatio = float(wordmark.GetWidth()) / wordmark.GetHeight();
     m_StudyRatio = float(study.GetWidth()) / study.GetHeight();
     return true;
 }
@@ -61,7 +62,17 @@ void BrandAssets::DrawItemIcon(Icon icon, float size, ImU32 tint) const {
 
 void BrandAssets::DrawWordmark() const {
     const float height = ImGui::GetFontSize() + ImGui::GetStyle().FramePadding.y * 2.0f;
-    ImGui::Image(static_cast<ImTextureID>(m_Wordmark.UiId()), {height * 204.0f / 32.0f, height});
+    const float gap = height * .1875f;
+    const float wordmarkWidth = height * m_WordmarkRatio;
+    ImGui::Dummy({height + gap + wordmarkWidth, height});
+    if (!ImGui::IsItemVisible()) return;
+    const auto start = ImGui::GetItemRectMin();
+    auto& draw = *ImGui::GetWindowDrawList();
+    DrawMark(draw, {start.x + height * .08f, start.y + height * .08f},
+        {start.x + height * .92f, start.y + height * .92f});
+    draw.AddImage(static_cast<ImTextureID>(m_Wordmark.UiId()),
+        {start.x + height + gap, start.y},
+        {start.x + height + gap + wordmarkWidth, start.y + height});
 }
 
 void BrandAssets::RenderLibrary(bool& open) const {
@@ -69,8 +80,6 @@ void BrandAssets::RenderLibrary(bool& open) const {
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, {.5f, .5f});
     ImGui::SetNextWindowSize({564, 428}, ImGuiCond_FirstUseEver);
     if (ImGui::Begin("Icon library", &open, ImGuiWindowFlags_NoDocking)) {
-        ImGui::Image(static_cast<ImTextureID>(m_AppMark.UiId()), {38, 38});
-        ImGui::SameLine();
         DrawWordmark();
         ImGui::Spacing();
         if (ImGui::BeginTable("##Icons", 3, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg)) {
