@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/Vector.h"
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -59,7 +60,7 @@ private:
 enum class BlendMode { Normal, Multiply, Screen, Overlay, SoftLight, Difference, Count };
 inline constexpr const char* kBlendNames[] = {"Normal", "Multiply", "Screen", "Overlay", "Soft Light", "Difference"};
 
-enum class LayerKind { Raster, BrightnessContrast, Levels, Curves, BlackWhite, Group, HueSaturation };
+enum class LayerKind { Raster, BrightnessContrast, Levels, Curves, BlackWhite, Group, HueSaturation, Vector };
 inline constexpr int MaxCurvePoints = 16;
 using CurvePoint = std::array<float, 2>;
 using ToneCurve = std::vector<CurvePoint>;
@@ -105,6 +106,7 @@ struct LayerProperties {
     std::array<ToneCurve, 3> channelCurves{IdentityToneCurve, IdentityToneCurve, IdentityToneCurve};
     float hue = 0.0f, saturation = 0.0f;
     std::array<float, 3> mix = DefaultChannelMix;
+    std::shared_ptr<const VectorArtwork> vectors;
     bool operator==(const LayerProperties&) const = default;
 };
 

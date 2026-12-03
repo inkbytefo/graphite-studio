@@ -193,8 +193,9 @@ LayerTreeError LayerStack::ValidateDuplicate(Id id) const {
         const auto* layer = this->Find(child);
         if (layer->image) extra += layer->image->Pixels().size();
         if (layer->mask) extra += layer->mask->Pixels().size();
+        if (layer->props.vectors) extra += VectorBytes(*layer->props.vectors);
     }
-    return RasterBytes() + extra > ByteLimit ? Capacity : None;
+    return StorageBytes() + extra > ByteLimit ? Capacity : None;
 }
 
 Layer* LayerStack::DuplicateSubtree(Id id) {

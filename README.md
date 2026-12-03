@@ -7,6 +7,7 @@ Graphite Studio is a native 2D raster painting and image-editing application wit
 - **Paint:** pressure-aware brushes, eraser, Smudge, cubic brush paths, linear and radial gradients, selection fill, and a Brush Studio with 12 factory presets and portable `.gbrush` recipes.
 - **Edit:** raster and adjustment layers, groups, masks, clipping, non-destructive crop and raster-layer transforms, plus undo/redo. Adjustment tools include levels, curves, hue/saturation, black and white, and brightness/contrast.
 - **Workspace:** one dockable editor layout with optional Brush Shelf, Navigator, reference, rulers and guides, and print proof.
+- **Vectors:** editable Bézier paths, shapes, and separate fills and strokes on vector layers. Import/export the supported SVG subset without baking the paths into pixels.
 - **Files:** use `.gsp` for editable layered projects. Open supported raster images, including flattened PSD data, and export PNG, JPEG, BMP, or TGA. Print proof is on-screen only, not calibrated printing.
 - **Automation:** standalone JSON Lines and MCP modes, plus an opt-in live editor session where document edits are proposed for desktop approval.
 

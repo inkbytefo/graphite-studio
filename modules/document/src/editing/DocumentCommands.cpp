@@ -35,7 +35,7 @@ bool AddLayer(Document& document, LayerKind kind, std::string name) {
     }
     if (const auto* parent = stack.Find(props.parent); parent && parent->props.locked) return false;
     if (!stack.Insert(index, std::move(props))) return false;
-    Commit(document, kind == LayerKind::Group ? "New group" : kind == LayerKind::Raster ? "New layer" : "New adjustment");
+    Commit(document, kind == LayerKind::Group ? "New group" : kind == LayerKind::Raster ? "New layer" : kind == LayerKind::Vector ? "New vector layer" : "New adjustment");
     return true;
 }
 
@@ -121,7 +121,7 @@ bool UpdateLayer(Document& document, std::uint64_t id, const LayerProperties& pr
     auto* layer = document.layers.Find(id);
     const auto between = [](float value, float lo, float hi) { return value >= lo && value <= hi; };
     if (!layer || props.kind != layer->props.kind || props.parent != layer->props.parent ||
-        props.clipped != layer->props.clipped || props.name.empty() || props.name.size() > 1024 ||
+        props.clipped != layer->props.clipped || props.vectors != layer->props.vectors || props.name.empty() || props.name.size() > 1024 ||
         props.name.find('\0') != std::string::npos || !between(props.opacity, 0, 1) ||
         !ValidTone(props) || props.x < -Document::MaxDimension || props.x > Document::MaxDimension ||
         props.y < -Document::MaxDimension || props.y > Document::MaxDimension ||
@@ -131,7 +131,7 @@ bool UpdateLayer(Document& document, std::uint64_t id, const LayerProperties& pr
     locked.visible = props.visible;
     if (layer->props.locked && locked != props) return false;
     if (!ValidAffine(props.affine) || (props.kind != LayerKind::Raster && props.affine != AffineTransform{}) ||
-        (props.kind == LayerKind::Group && (props.x || props.y))) return false;
+        ((props.kind == LayerKind::Group || props.kind == LayerKind::Vector) && (props.x || props.y))) return false;
     if (layer->props == props) return true;
     layer->props = props;
     if (historyLabel) Commit(document, historyLabel);

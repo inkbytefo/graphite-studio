@@ -76,11 +76,12 @@ public:
     bool Remove(int index, bool allowEmpty = false);
     bool HasCapacity(LayerKind kind, bool mask = false) const;
     bool HasMaskCapacity() const;
+    bool WithinStorageBudget() const { return StorageBytes() <= ByteLimit; }
     LayerStackSnapshot Capture() const;
     void Restore(const LayerStackSnapshot& snapshot);
 
 private:
-    std::size_t RasterBytes() const;
+    std::size_t StorageBytes() const;
     int m_Width, m_Height;
     Rect m_Crop;
     std::vector<std::unique_ptr<Layer>> m_Layers;

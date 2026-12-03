@@ -136,26 +136,30 @@ bool LayerStack::Ungroup(std::uint64_t id) {
     return true;
 }
 
-std::size_t LayerStack::RasterBytes() const {
+std::size_t LayerStack::StorageBytes() const {
     std::size_t size = 0;
     for (const auto& layer : m_Layers) {
         if (layer->image) size += layer->image->Pixels().size();
         if (layer->mask) size += layer->mask->Pixels().size();
+        if (layer->props.vectors) size += VectorBytes(*layer->props.vectors);
     }
     return size;
 }
 
 bool LayerStack::HasCapacity(LayerKind kind, bool mask) const {
     const std::size_t channels = (kind == LayerKind::Raster ? 4 : 0) + (mask ? 1 : 0);
-    return Count() < LayerLimit && RasterBytes() + std::size_t(m_Width) * m_Height * channels <= ByteLimit;
+    return Count() < LayerLimit && StorageBytes() + std::size_t(m_Width) * m_Height * channels <= ByteLimit;
 }
 
 bool LayerStack::HasMaskCapacity() const {
-    return RasterBytes() + std::size_t(m_Width) * m_Height <= ByteLimit;
+    return StorageBytes() + std::size_t(m_Width) * m_Height <= ByteLimit;
 }
 
 Layer* LayerStack::Insert(int index, LayerProperties props, Bytes image, Bytes mask) {
     if (!HasCapacity(props.kind, !mask.empty())) return nullptr;
+    if (props.kind == LayerKind::Vector && !props.vectors) props.vectors = std::make_shared<const VectorArtwork>();
+    if (props.vectors && (props.kind != LayerKind::Vector || !ValidVectors(*props.vectors) ||
+        StorageBytes() + VectorBytes(*props.vectors) + mask.size() > ByteLimit)) return nullptr;
     if (props.parent) {
         const auto* parent = Find(props.parent);
         if (!parent || parent->props.kind != LayerKind::Group || Depth(parent->id) >= MaxGroupDepth) return nullptr;

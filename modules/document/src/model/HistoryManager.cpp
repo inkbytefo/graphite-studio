@@ -33,11 +33,14 @@ std::uint64_t HistoryManager::CurrentRevision() const {
 std::size_t HistoryManager::Trim(std::vector<Entry>& entries) {
     std::unordered_set<const void*> seenSurfaces;
     std::unordered_set<const void*> seenTiles;
+    std::unordered_set<const void*> seenVectors;
     std::size_t total = 0;
     std::size_t keep = 0;
     for (auto it = entries.rbegin(); it != entries.rend() && keep < StateLimit; ++it) {
         const auto previous = total;
         for (const auto& layer : it->stack.layers) {
+            if (layer.props.vectors && seenVectors.insert(layer.props.vectors.get()).second)
+                total += VectorBytes(*layer.props.vectors);
             for (const auto& raster : {layer.image, layer.mask}) {
                 if (!raster || !seenSurfaces.insert(raster.get()).second) continue;
                 for (const auto& tile : *raster)

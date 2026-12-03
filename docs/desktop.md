@@ -9,6 +9,18 @@ Use **File → New document** (`Ctrl+N`) or **Open project or image** (`Ctrl+O`)
 - **Brush path** builds an editable cubic preview before application. The **Gradient** tool offers linear and radial fills with foreground and background stops. Both apply to a supported layer or mask; the preview can be canceled before applying. Once applied, these are raster edits, not persistent vector objects.
 - Use rectangular or elliptical marquee, freehand or polygonal lasso, or **Select → Color range**. Add, subtract, intersect, invert, expand, contract, or feather a selection. Use **Edit → Fill selection** to fill with the foreground color; a selection can also become a layer mask. Marquee and Lasso show **Make mask**, **Fill selection**, and **Deselect** when a selection exists and those commands apply. The controls stay above the canvas.
 
+## Editable vectors
+
+Choose **Vector** (`A`) and pick a mode in its options bar. **Vector Pen** clicks make corner nodes; click-drag to give a node Bézier handles. Click the first node to close the path, press **Enter** to finish it open, or **Esc** to cancel. **Rectangle** and **Ellipse** drag out editable shapes. Graphite creates a vector layer for your first finished shape if a vector layer isn't active.
+
+- **Objects:** click a filled part or a visible stroke to pick a shape from the active vector layer. Drag to move it. **Delete** removes the selected shape.
+- **Nodes:** first select a shape, then drag an anchor or its handles. **Ctrl-click** near a segment to split it; **Delete** removes the selected anchor. One completed gesture is one undo step.
+- **Fill & stroke:** set both colors and stroke width. Alpha zero turns a paint off. Apply a style to an existing shape or change the default for new ones. Object transforms support separate horizontal/vertical scale and rotation.
+- **Open project or image** opens supported SVG as a standalone vector document. **File → Import SVG as vector layer** adds it to the current document at the canvas origin. **File → Export active vector layer as SVG** exports the selected, non-empty, unmasked vector layer at normal blend/full opacity. Use **Export image** for the entire visible composition.
+- GSP retains the geometry alongside raster paint, not just the rendered preview. Brush Path remains a separate raster tool.
+
+The SVG subset is documented in [Files and recovery](files.md). Vector layers do not yet offer live text, Boolean/Shape Builder, artboards or calibrated printing. The raster canvas is still composited at source resolution; a zoomed canvas preview can show pixels even though the saved and exported curves stay vector.
+
 ## Layers and references
 
 Use the **Layers** dock for raster and adjustment layers, groups, clipping, visibility, and masks. Selection and layer order are independent of paint tool choice. **Layer → Transform layer** (`Ctrl+T`) edits affine layer placement rather than replacing its source pixels. **Edit → Crop canvas** changes the visible document bounds; **Reveal source canvas** restores the whole source.

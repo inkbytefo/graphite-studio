@@ -57,6 +57,7 @@ Rect PixelMap::Bounds(Rect box) const {
 const char* LayerKindName(LayerKind kind) {
     switch (kind) {
     case LayerKind::Raster: return "Raster";
+    case LayerKind::Vector: return "Vector";
     case LayerKind::BrightnessContrast: return "Brightness / Contrast";
     case LayerKind::Levels: return "Levels";
     case LayerKind::Curves: return "Curves";

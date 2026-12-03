@@ -32,7 +32,7 @@ void CanvasView::Bind(core::Document* document, ViewState* view) {
     m_Compositor.Invalidate();
 }
 
-bool CanvasView::Busy() const { return m_Gesture != Gesture::None || !m_Polygon.empty() || HasPaintDraft(); }
+bool CanvasView::Busy() const { return m_Gesture != Gesture::None || !m_Polygon.empty() || HasPaintDraft() || m_Vector.dragging || m_Vector.penDown || m_Vector.shapeDown; }
 
 void CanvasView::UseTool(Tool tool) {
     EndGesture();
@@ -178,6 +178,7 @@ void CanvasView::Render(ImVec2 size) {
             DrawBlueprintGuides(*draw, m_View->blueprint, ImageOrigin(), m_View->zoom, DisplayBounds());
     }
     DrawPaintDraft(*draw);
+    if (m_Tool == Tool::Vector && !m_Cropping && !m_Transform) DrawVectorOverlay(*draw);
     DrawPaintPreviewNote(*draw);
     DrawBrushCursor(draw, hovered);
     draw->PopClipRect();

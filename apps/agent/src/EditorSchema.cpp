@@ -1,4 +1,5 @@
 #include "EditorHost.h"
+#include "core/VectorSvg.h"
 #include "core/BrushPath.h"
 
 namespace agent {
@@ -101,8 +102,9 @@ Json EditorHost::Tools() {
             {"x", "y", "width", "height"}),
         Operation("document.reset_canvas_crop", Json::object(), Json::array()),
         Operation("document.set_print_resolution", {{"ppi", ppi}}, {"ppi"}),
-        Operation("layer.add", {{"kind", {{"type", "string"}, {"enum", {"raster", "brightness_contrast", "levels", "curves", "black_white", "group", "hue_saturation"}}}},
+        Operation("layer.add", {{"kind", {{"type", "string"}, {"enum", {"raster", "brightness_contrast", "levels", "curves", "black_white", "group", "hue_saturation", "vector"}}}},
             {"name", text}}, {"kind"}),
+        Operation("vector.replace", {{"layer_id", positive}, {"svg", {{"type","string"}, {"maxLength", core::MaxSvgBytes}}}}, {"svg"}),
         Operation("layer.update", {{"layer_id", positive}, {"name", text}, {"opacity", unit},
             {"visible", boolean}, {"locked", boolean}, {"blend", {{"type", "integer"}, {"minimum", 0}, {"maximum", 5}}},
             {"x", integer}, {"y", integer}, {"brightness", signedUnit}, {"contrast", signedUnit},
@@ -170,7 +172,7 @@ Json EditorHost::Tools() {
     return Json::array({
         Tool("list_brush_presets", "Discover the 12 built-in Brush Studio presets and their recommended operations.", Json::object()),
         Tool("get_editor_contract", "Read the versioned edit, coordinate, approval and error contract without an open document.", Json::object()),
-        Tool("open_document", "Open a layered GSP or raster image from a workspace-relative path.", {{"path", text}}, {"path"}),
+        Tool("open_document", "Open a layered GSP, supported SVG or raster image from a workspace-relative path.", {{"path", text}}, {"path"}),
         Tool("new_document", "Create a raster document with an optional RGBA background in [0,255].",
             {{"name", text}, {"width", positive}, {"height", positive}, {"background", background}, {"ppi", ppi}}, {"name", "width", "height"}),
         Tool("inspect_document", "Read the document revision, layers in bottom-to-top order, selection and history.", Json::object()),
@@ -187,6 +189,8 @@ Json EditorHost::Tools() {
         Tool("save_document", "Save as a layered .gsp project. Existing output requires overwrite=true.", output,
             {"document_id", "expected_revision", "path"}),
         Tool("export_image", "Export the composite as PNG, JPEG, BMP or TGA. Existing output requires overwrite=true.", output,
+            {"document_id", "expected_revision", "path"}),
+        Tool("export_vector_svg", "Export the selected vector layer as editable SVG; excludes raster layers.", output,
             {"document_id", "expected_revision", "path"}),
         Tool("start_output_job", "Capture a revision for an asynchronous save or export; poll to start writing.", asyncOutput,
             {"kind", "document_id", "expected_revision", "path"}),

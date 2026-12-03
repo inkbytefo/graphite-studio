@@ -66,6 +66,7 @@ const char* KindId(core::LayerKind kind) {
     case LayerKind::BlackWhite: return "black_white";
     case LayerKind::Group: return "group";
     case LayerKind::HueSaturation: return "hue_saturation";
+    case LayerKind::Vector: return "vector";
     }
     throw std::runtime_error("Unknown layer kind.");
 }

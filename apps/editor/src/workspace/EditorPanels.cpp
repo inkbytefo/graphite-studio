@@ -198,8 +198,8 @@ void Workspace::RenderLayers() {
             }
             ImGui::SetItemTooltip("%s", collapsed ? "Expand group" : "Collapse group");
         } else {
-            Thumb(m_Canvas.Composite().SourceTextures(), layer.image.get(), primary && !stack.EditingMask(), layer.image ? "Edit layer pixels###Pixels" : "Edit adjustment###Pixels",
-                layer.image ? "Edit layer pixels" : "Edit adjustment", thumb);
+            Thumb(m_Canvas.Composite().SourceTextures(), layer.image.get(), primary && !stack.EditingMask(), layer.image ? "Edit layer pixels###Pixels" : layer.props.vectors ? "Select vector layer###Pixels" : "Edit adjustment###Pixels",
+                layer.image ? "Edit layer pixels" : layer.props.vectors ? "Select vector layer" : "Edit adjustment", thumb);
             if (thumb) {
                 FinishProperty();
                 stack.Select(layer.id);
@@ -400,7 +400,7 @@ void Workspace::RenderProperties() {
     ImGui::PushID(layer);
     ImGui::TextWrapped("%s", props.name.c_str());
     ImGui::TextDisabled("%s", doc->layers.EditingMask() ? "Editing mask" :
-        props.kind == core::LayerKind::Group ? "Layer group" : layer->image ? "Raster layer" : "Adjustment layer");
+        props.kind == core::LayerKind::Group ? "Layer group" : layer->image ? "Raster layer" : layer->props.vectors ? "Vector layer" : "Adjustment layer");
     ImGui::Separator();
     ImGui::BeginDisabled(props.locked || m_Canvas.Busy());
     const float width = std::max(70.0f, ImGui::GetContentRegionAvail().x - 94);
@@ -414,7 +414,7 @@ void Workspace::RenderProperties() {
         TrackProperty(*layer, before, action, proposed, changed);
     };
     slider("Opacity", &core::LayerProperties::opacity, 0, 100, "Layer opacity");
-    if (layer->image || props.kind == core::LayerKind::Group) {
+    if (layer->image || props.kind == core::LayerKind::Group || props.vectors) {
         ImGui::SetNextItemWidth(width);
         int blend = static_cast<int>(props.blend);
         if (ImGui::Combo("Blend", &blend, core::kBlendNames, IM_ARRAYSIZE(core::kBlendNames))) {
@@ -433,6 +433,7 @@ void Workspace::RenderProperties() {
             proposed.*field = displayed;
             TrackProperty(*layer, before, label, proposed, changed);
         };
+        if (props.vectors) ImGui::TextDisabled("%zu editable vector shapes", props.vectors->size());
         if (layer->image) {
             offset("Position X", &core::LayerProperties::x);
             offset("Position Y", &core::LayerProperties::y);

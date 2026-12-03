@@ -1,4 +1,5 @@
 #include "render2d/Compositor.h"
+#include "render2d/VectorRaster.h"
 #include "core/GroupOperations.h"
 #include <algorithm>
 #include <iostream>
@@ -29,7 +30,7 @@ bool Compositor::Init() {
 }
 
 std::size_t Compositor::ScratchBytes() const {
-    std::size_t bytes = std::size_t(m_Stitched.width) * m_Stitched.height * 4 +
+    std::size_t bytes = m_VectorTileBytes + std::size_t(m_Stitched.width) * m_Stitched.height * 4 +
         std::size_t(m_PreviewWidth) * m_PreviewHeight * 4 +
         std::size_t(m_TransferBounds.w) * m_TransferBounds.h * 4;
     for (const auto& target : m_Surfaces)
@@ -99,6 +100,28 @@ bool Compositor::DrawLayer(const LayerStack& stack, const ChildLists& children, 
     };
     auto content = image ? textureFor(*image) : gfx::TextureView{};
     if (image && !content) { m_Error = "BGFX raster upload failed."; return false; }
+    if (layer.props.kind == LayerKind::Vector) {
+        if (!layer.props.vectors || layer.props.vectors->empty()) return true;
+        const auto byteCount = std::size_t(m_Tile.w) * m_Tile.h * 4;
+        if (!CanAllocateScratch(byteCount)) {
+            m_Error = "Vector tile memory limit reached. Reduce the canvas size or number of visible layers.";
+            return false;
+        }
+        core::Bytes pixels;
+        if (!RasterizeVectors(*layer.props.vectors, m_Tile, pixels)) {
+            m_Error = "Vector tile rasterization failed.";
+            return false;
+        }
+        gfx::Texture texture;
+        if (!texture.Create(m_Tile.w, m_Tile.h) ||
+            !texture.Upload(0, 0, m_Tile.w, m_Tile.h, pixels.data(), std::size_t(m_Tile.w) * 4)) {
+            m_Error = "BGFX vector tile upload failed.";
+            return false;
+        }
+        m_VectorTileBytes += byteCount;
+        m_VectorTiles.push_back(std::move(texture));
+        content = m_VectorTiles.back().View();
+    }
     if (layer.props.kind == LayerKind::Group) {
         if (!DrawChildren(stack, children, layer.id, depth + 1, 0, stack.Count(), preview)) return false;
         const auto& group = m_Surfaces[depth + 1];
@@ -114,7 +137,7 @@ bool Compositor::DrawLayer(const LayerStack& stack, const ChildLists& children, 
     const auto mask = coverage ? textureFor(*coverage) : gfx::TextureView{};
     if (coverage && !mask) { m_Error = "BGFX mask upload failed."; return false; }
     Draw(m_Surfaces[depth], props, content, mask,
-        preserveAlpha, layer.props.kind == LayerKind::Group);
+        preserveAlpha, layer.props.kind == LayerKind::Group || layer.props.kind == LayerKind::Vector);
     return true;
 }
 
@@ -174,6 +197,8 @@ bool Compositor::PrepareStitchedOutput(int width, int height) {
 gfx::TextureView Compositor::Compose(const LayerStack& stack, int first, int last, const LayerTransformPreview* preview,
                           std::uint64_t parent, const Layer* isolated) {
     m_SourceTextures.Collect();
+    m_VectorTiles.clear();
+    m_VectorTileBytes = 0;
     m_Error = {};
     if (!m_Pass) {
         m_Error = "The BGFX compositor is not available.";

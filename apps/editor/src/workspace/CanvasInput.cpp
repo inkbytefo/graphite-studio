@@ -7,6 +7,7 @@ namespace gui {
 
 void CanvasView::EndGesture(bool cancel) {
     CancelPaintDraft();
+    ResetVectorInteraction();
     if (!m_Document) return;
     auto& stack = m_Document->layers;
     if (m_Gesture == Gesture::Paint) m_Paint.End(cancel);
@@ -64,6 +65,9 @@ void CanvasView::HandleInput(bool hovered) {
         pixel.x < bounds.x + bounds.w && pixel.y < bounds.y + bounds.h;
     m_Pixel = hovered && inside ? pixel : ImVec2{-1, -1};
     const bool pan = m_Tool == Tool::Hand || ImGui::IsKeyDown(ImGuiKey_Space);
+    if (m_Tool == Tool::Vector && m_Gesture == Gesture::None &&
+        ((!pan && !ImGui::IsMouseClicked(ImGuiMouseButton_Middle)) || m_Vector.dragging || m_Vector.penDown || m_Vector.shapeDown) &&
+        HandleVectorInput(hovered, inside, pixel)) return;
     if (m_Gesture == Gesture::None && (!pan || HasPaintDraft()) &&
         (m_Tool == Tool::Gradient || m_Tool == Tool::BrushPath) &&
         HandlePaintDraftInput(hovered, inside, pixel)) return;

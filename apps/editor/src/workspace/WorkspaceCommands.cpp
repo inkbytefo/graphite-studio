@@ -1,5 +1,6 @@
 #include "gui/Workspace.h"
 #include "core/DocumentCommands.h"
+#include "core/VectorSvg.h"
 #include "core/GroupOperations.h"
 #include "core/RasterPaint.h"
 #include "gui/BrandAssets.h"
@@ -47,6 +48,8 @@ const Workspace::Command Workspace::Commands[] = {
     {Action::SaveAs, Group::File, "Save project as", "Ctrl+Shift+S", Ctrl | Shift | ImGuiKey_S},
     {Action::PrintSize, Group::File, "Print size", nullptr},
     {Action::Export, Group::File, "Export image", "Ctrl+Alt+S", Ctrl | Alt | ImGuiKey_S},
+    {Action::ImportSvg, Group::File, "Import SVG as vector layer", nullptr},
+    {Action::ExportSvg, Group::File, "Export active vector layer as SVG", nullptr},
     {Action::Close, Group::File, "Close document", "Ctrl+W", Ctrl | ImGuiKey_W},
     {Action::Quit, Group::File, "Quit Graphite Studio", "Ctrl+Q", Ctrl | ImGuiKey_Q},
     {Action::Undo, Group::Edit, "Undo", "Ctrl+Z", Ctrl | ImGuiKey_Z},
@@ -63,6 +66,7 @@ const Workspace::Command Workspace::Commands[] = {
     {Action::ClearPixels, Group::Select, "Clear selected pixels", "Delete", ImGuiKey_Delete},
     {Action::FillSelection, Group::Edit, "Fill selection", "Ctrl+Backspace", Ctrl | ImGuiKey_Backspace},
     {Action::RasterLayer, Group::Layer, "New raster layer", "Ctrl+Shift+N", Ctrl | Shift | ImGuiKey_N},
+    {Action::VectorLayer, Group::Layer, "New vector layer", nullptr},
     {Action::Adjustment, Group::Layer, "New brightness / contrast adjustment", nullptr},
     {Action::Levels, Group::Layer, "New levels adjustment", nullptr},
     {Action::Curves, Group::Layer, "New curves adjustment", nullptr},
@@ -141,6 +145,8 @@ bool Workspace::Enabled(Action action) const {
     case Action::Deselect: case Action::Feather: case Action::InvertSelection:
     case Action::ExpandSelection: case Action::ContractSelection: return !doc->selection.Empty();
     case Action::ClearPixels: case Action::FillSelection: return !doc->selection.Empty() && core::commands::CanPaint(*doc);
+    case Action::ExportSvg: return core::CanExportSelectedVectors(layers);
+    case Action::ImportSvg: case Action::VectorLayer: return canInsert(core::LayerKind::Vector);
     case Action::RasterLayer: return canInsert(core::LayerKind::Raster);
     case Action::Adjustment: return canInsert(core::LayerKind::BrightnessContrast);
     case Action::Levels: return canInsert(core::LayerKind::Levels);
@@ -224,6 +230,8 @@ void Workspace::Execute(Action action) {
         break;
     case Action::SaveAs: AskPath(PathMode::Save, m_Current); break;
     case Action::Export: AskPath(PathMode::Export, m_Current); break;
+    case Action::ImportSvg: AskPath(PathMode::ImportSvg, m_Current); break;
+    case Action::ExportSvg: AskPath(PathMode::Svg, m_Current); break;
     case Action::Close: AskClose(m_Current); break;
     case Action::Quit: RequestQuit(); break;
     case Action::Undo: doc->history.Undo(doc->layers); break;
@@ -250,6 +258,9 @@ void Workspace::Execute(Action action) {
     case Action::ClearPixels: ClearSelectionPixels(*doc); break;
     case Action::FillSelection:
         if (!FillSelection(*doc, m_Canvas.Brush().color)) Report("Cannot fill the selected pixels.", true);
+        break;
+    case Action::VectorLayer:
+        if (AddLayer(*doc, core::LayerKind::Vector)) m_Tool = Tool::Vector;
         break;
     case Action::RasterLayer: AddLayer(*doc, core::LayerKind::Raster); break;
     case Action::Adjustment: case Action::Levels: case Action::Curves: case Action::HueSaturation: case Action::BlackWhite: {
@@ -329,7 +340,7 @@ void Workspace::RenderShortcuts() {
             return;
         }
     }
-    if (ImGui::IsKeyChordPressed(ImGuiKey_Delete) && !Enabled(Action::Deselect)) Queue(Action::Delete);
+    if (m_Canvas.ActiveTool() != Tool::Vector && ImGui::IsKeyChordPressed(ImGuiKey_Delete) && !Enabled(Action::Deselect)) Queue(Action::Delete);
     if (ImGui::IsKeyChordPressed(Ctrl | ImGuiKey_Y)) Queue(Action::Redo);
     if (ImGui::IsKeyChordPressed(Ctrl | ImGuiKey_KeypadAdd)) Queue(Action::ZoomIn);
     if (ImGui::IsKeyChordPressed(Ctrl | ImGuiKey_KeypadSubtract)) Queue(Action::ZoomOut);

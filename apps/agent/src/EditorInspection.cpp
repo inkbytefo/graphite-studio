@@ -31,6 +31,7 @@ Json EditorHost::Describe() const {
             {"black_point", p.blackPoint}, {"white_point", p.whitePoint}, {"gamma", p.gamma}, {"curve_points", p.curve},
             {"curve_channels", {{"red", p.channelCurves[0]}, {"green", p.channelCurves[1]}, {"blue", p.channelCurves[2]}}},
             {"channel_mix", p.mix}, {"hue", p.hue}, {"saturation", p.saturation}, {"tone_presets", presets}, {"has_mask", !!layer->mask}});
+        if (p.vectors) layers.back()["vector_shapes"] = p.vectors->size();
     }
     Json history = Json::array();
     for (const auto& entry : doc.history.Entries()) history.push_back(entry.name);
@@ -40,7 +41,7 @@ Json EditorHost::Describe() const {
         {"width", doc.layers.Width()}, {"height", doc.layers.Height()}, {"canvas_bounds", RectData(doc.layers.CanvasBounds())}, {"ppi", doc.layers.ResolutionPpi()}, {"dirty", doc.Dirty()},
         {"selection", RectData(doc.selection)}, {"selection_has_coverage", !!doc.selectionPixels}, {"selected_layer_id", selected ? selected->id : 0},
         {"selected_layer_ids", doc.layers.MultiSelected()},
-        {"target", doc.layers.EditingMask() ? "mask" : "pixels"}, {"layers", std::move(layers)},
+        {"target", doc.layers.EditingMask() ? "mask" : selected && selected->props.vectors ? "vectors" : "pixels"}, {"layers", std::move(layers)},
         {"history", std::move(history)}, {"history_index", doc.history.CurrentIndex()},
         {"can_undo", doc.history.CanUndo()}, {"can_redo", doc.history.CanRedo()}};
 }

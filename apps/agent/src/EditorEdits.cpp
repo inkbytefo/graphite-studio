@@ -1,6 +1,7 @@
 #include "EditorHost.h"
 #include "ProtocolArguments.h"
 #include "core/DocumentCommands.h"
+#include "core/VectorSvg.h"
 #include "core/GroupOperations.h"
 #include <limits>
 
@@ -91,13 +92,23 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
         Fields(edit, {"op", "kind", "name"});
         const auto kind = String(Field(edit, "kind"), 64);
         for (const auto type : {LayerKind::Raster, LayerKind::BrightnessContrast, LayerKind::Levels,
-                                LayerKind::Curves, LayerKind::BlackWhite, LayerKind::Group, LayerKind::HueSaturation}) {
+                                LayerKind::Curves, LayerKind::BlackWhite, LayerKind::Group, LayerKind::HueSaturation, LayerKind::Vector}) {
             if (kind == KindId(type))
                 return AddLayer(doc, type, edit.contains("name") ? String(edit.at("name"), 1024) : "");
         }
         throw std::runtime_error("Unknown layer kind.");
     }
     auto& stack = doc.layers;
+    if (operation == "vector.replace") {
+        Fields(edit, {"op", "layer_id", "svg"});
+        auto* layer = edit.contains("layer_id") ? stack.Find(Identifier(edit.at("layer_id"))) : stack.Selected();
+        Require(layer && layer->props.kind == LayerKind::Vector, "Choose a vector layer.");
+        core::SvgVectors svg;
+        std::string error;
+        const bool parsed=core::ParseVectorSvg(String(Field(edit,"svg"),core::MaxSvgBytes),svg,error);
+        Require(parsed,error);
+        return SetVectors(doc,layer->id,std::move(svg.artwork),"Replace vector paths");
+    }
     if (operation == "layer.select_many") {
         Fields(edit, {"op", "layer_ids"});
         const auto& raw = Field(edit, "layer_ids");

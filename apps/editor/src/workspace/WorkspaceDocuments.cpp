@@ -1,3 +1,4 @@
+#include "core/VectorSvg.h"
 #include "gui/Workspace.h"
 #include "platform/FileDialogs.h"
 #include <cstdio>
@@ -75,20 +76,21 @@ void Workspace::AskPath(PathMode mode, std::uint64_t id) {
     m_PathError.clear();
     m_Overwrite.clear();
     std::string suggested;
-    if (auto* tab = FindTab(id)) {
+    if (auto* tab = FindTab(id); tab && mode != PathMode::ImportSvg) {
         if (mode == PathMode::Save && !tab->document->Path().empty())
             suggested = core::PathText(tab->document->Path());
         else
-            suggested = tab->document->Name() + (mode == PathMode::Save ? ".gsp" : ".png");
+            suggested = tab->document->Name() + (mode == PathMode::Save ? ".gsp" : mode == PathMode::Svg ? ".svg" : ".png");
     }
 #ifdef _WIN32
-    const auto nativeMode = mode == PathMode::Open ? platform::DialogMode::Open :
-        mode == PathMode::Save ? platform::DialogMode::Project : platform::DialogMode::Export;
+    const bool reading = mode == PathMode::Open || mode == PathMode::ImportSvg;
+    const auto nativeMode = reading ? platform::DialogMode::Open :
+        mode == PathMode::Save ? platform::DialogMode::Project : mode == PathMode::Svg ? platform::DialogMode::Svg : platform::DialogMode::Export;
     const auto chosen = platform::ChooseFile(nativeMode, suggested);
     if (!chosen.empty()) {
         auto path = core::PathFromText(chosen);
         std::error_code error;
-        if (mode != PathMode::Open && std::filesystem::exists(path, error)) {
+        if (!reading && std::filesystem::exists(path, error)) {
             m_NativeOverwrite = PathJob{mode, id, std::move(path), true};
             m_ShowNativeOverwrite = true;
             return;
@@ -109,7 +111,30 @@ void Workspace::AskPath(PathMode mode, std::uint64_t id) {
 
 bool Workspace::HandlePath(PathMode mode, std::uint64_t id, const std::filesystem::path& path, bool replace) {
     if (mode == PathMode::Open) return Open(path);
-    if (!FindTab(id)) return false;
+    const auto* tab = FindTab(id);
+    if (!tab) return false;
+    if (mode == PathMode::ImportSvg) {
+        core::SvgVectors svg;
+        std::string error;
+        if (!core::ReadVectorSvg(path, svg, error)) { Report(error, true); return false; }
+        auto& doc = *tab->document;
+        auto name = core::PathText(path.stem());
+        if (name.size() > core::Document::MaxNameBytes) name = "SVG artwork";
+        const auto imported = core::commands::RunBatch(doc, "Import editable SVG", [&] {
+            return core::commands::AddLayer(doc,core::LayerKind::Vector,name) &&
+                core::commands::SetVectors(doc,doc.layers.Selected()->id,std::move(svg.artwork));
+        });
+        if (imported) Report("SVG imported as a vector layer.");
+        else Report("Could not import SVG on this layer stack.", true);
+        return imported;
+    }
+    if (mode == PathMode::Svg) {
+        std::string error;
+        const auto exported=core::ExportSelectedVectors(tab->document->layers,path,error,replace);
+        if (exported) Report("Vector layer exported: " + core::PathText(path.filename()));
+        else Report(error, true);
+        return exported;
+    }
     if (mode == PathMode::Save) {
         for (const auto& other : m_Tabs) {
             std::error_code ignored;

@@ -19,6 +19,7 @@ Icon ToolIcon(Tool tool) {
     case Tool::Gradient: return Icon::Gradient;
     case Tool::Smudge: return Icon::Smudge;
     case Tool::BrushPath: return Icon::Pen;
+    case Tool::Vector: return Icon::Pen;
     }
     return Icon::Brush;
 }
@@ -41,9 +42,9 @@ void Workspace::RenderToolbar() {
     const bool visible = ImGui::Begin("Tools", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar);
     if (visible) {
         const float width = ImGui::GetContentRegionAvail().x;
-        const float height = std::clamp((ImGui::GetContentRegionAvail().y - 117.0f) / 11.0f - 2.0f, 25.0f, 35.0f);
+        const float height = std::clamp((ImGui::GetContentRegionAvail().y - 117.0f) / float(IM_ARRAYSIZE(Tools)) - 2.0f, 25.0f, 35.0f);
         constexpr Tool order[]{Tool::Move, Tool::Marquee, Tool::Lasso, Tool::Brush, Tool::Eraser,
-            Tool::Smudge, Tool::BrushPath, Tool::Gradient, Tool::Eyedropper, Tool::Hand, Tool::Zoom};
+            Tool::Smudge, Tool::BrushPath, Tool::Gradient, Tool::Vector, Tool::Eyedropper, Tool::Hand, Tool::Zoom};
         for (const auto id : order) {
             const auto& tool = *std::find_if(std::begin(Tools), std::end(Tools), [id](const auto& info) { return info.tool == id; });
             if (id == Tool::Brush || id == Tool::Eyedropper || id == Tool::Hand) ImGui::Separator();
@@ -251,6 +252,9 @@ void Workspace::RenderOptions() {
         ImGui::SameLine();
         if (ImGui::GetContentRegionAvail().x > 160)
             ImGui::TextDisabled("%s", m_Canvas.HasPaintDraft() ? "Drag handles to adjust" : "Drag on the canvas");
+    } else if (tool == Tool::Vector) {
+        ImGui::SameLine(0, 17*scale);
+        m_Canvas.RenderVectorControls();
     } else if (tool == Tool::Move) {
         if (const auto* doc = Active(); doc && doc->layers.Selected()) {
             const auto& props = doc->layers.Selected()->props;

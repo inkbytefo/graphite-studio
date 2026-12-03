@@ -7,7 +7,7 @@ root = pathlib.Path(sys.argv[1])
 allowed = {
     "modules/document": {"core", "thirdparty"},
     "modules/graphics": {"gfx", "bgfx", "GLFW"},
-    "modules/render2d": {"core", "gfx", "render2d", "bgfx"},
+    "modules/render2d": {"core", "gfx", "render2d", "bgfx", "blend2d"},
     "modules/platform": {"platform"},
     "modules/settings": {"core", "gfx"},
     "apps/agent": {"agent", "core", "gfx", "render2d", "GLFW", "nlohmann"},

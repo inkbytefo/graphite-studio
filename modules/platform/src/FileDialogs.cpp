@@ -37,12 +37,12 @@ std::string ChooseFile(DialogMode mode, const std::string& suggested) {
     dialog.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST;
     if (mode == DialogMode::Open) {
         dialog.Flags |= OFN_FILEMUSTEXIST;
-        dialog.lpstrFilter = L"Graphite projects and images\0*.gsp;*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.psd;*.gif;*.hdr;*.pic;*.pnm\0All files\0*.*\0";
+        dialog.lpstrFilter = L"Graphite projects and images\0*.gsp;*.svg;*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.psd;*.gif;*.hdr;*.pic;*.pnm\0All files\0*.*\0";
         if (!GetOpenFileNameW(&dialog)) return {};
     } else {
         // Workspace explicitly confirms replacement before starting the async write.
-        dialog.lpstrDefExt = mode == DialogMode::Project ? L"gsp" : L"png";
-        dialog.lpstrFilter = mode == DialogMode::Project ? L"Graphite project\0*.gsp\0" :
+        dialog.lpstrDefExt = mode == DialogMode::Project ? L"gsp" : mode == DialogMode::Svg ? L"svg" : L"png";
+        dialog.lpstrFilter = mode == DialogMode::Project ? L"Graphite project\0*.gsp\0" : mode == DialogMode::Svg ? L"SVG vector artwork\0*.svg\0" :
             L"PNG image\0*.png\0JPEG image\0*.jpg;*.jpeg\0BMP image\0*.bmp\0TGA image\0*.tga\0";
         if (!GetSaveFileNameW(&dialog)) return {};
     }

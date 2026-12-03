@@ -65,7 +65,7 @@ void CompositePass::Draw(const gfx::Surface& out, gfx::TextureView below, gfx::T
     bind(0, Below, below);
     bind(1, Content, content);
     bind(2, Mask, mask);
-    const auto kind = props.kind == LayerKind::Group ? LayerKind::Raster : props.kind;
+    const auto kind = (props.kind == LayerKind::Group || props.kind == LayerKind::Vector) ? LayerKind::Raster : props.kind;
     static_assert(static_cast<int>(LayerKind::HueSaturation) == 6 && MaxCurvePoints == 16);
     set(Layer, {props.opacity, float(props.blend), float(kind), mask ? 1.f : 0.f});
     set(Tile, {float(tile.x), float(tile.y), float(tile.w), float(tile.h)});

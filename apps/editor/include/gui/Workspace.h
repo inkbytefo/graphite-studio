@@ -53,15 +53,15 @@ public:
 
 private:
     enum class Action {
-        New, Open, Recover, PrintSize, Save, SaveAs, Export, Close, Quit,
+        New, Open, Recover, PrintSize, Save, SaveAs, Export, ImportSvg, ExportSvg, Close, Quit,
         Undo, Redo, Crop, ResetCrop, SelectAll, Deselect, ColorRange, Feather, InvertSelection, ExpandSelection, ContractSelection, ClearPixels, FillSelection,
-        RasterLayer, Adjustment, Levels, Curves, HueSaturation, BlackWhite, TransformLayer, Duplicate, Delete, MergeDown, MergeVisible, Up, Down,
+        RasterLayer, VectorLayer, Adjustment, Levels, Curves, HueSaturation, BlackWhite, TransformLayer, Duplicate, Delete, MergeDown, MergeVisible, Up, Down,
         AddMask, InvertMask, RemoveMask, NewGroup, GroupLayers, Ungroup, RasterizeGroup, Clip, Unclip, MoveOut,
         Fit, Actual, ZoomIn, ZoomOut, PixelGrid, MirrorView, RotateViewLeft, RotateViewRight, ResetViewOrientation, Navigator,
         Focus, ResetLayout, Palette, Accessibility, ReferencePanel, BrushStudio, Guides, BrushShelf, Proof
     };
     enum class Group { File, Edit, Select, Layer, View, Workspace };
-    enum class PathMode { Open, Save, Export };
+    enum class PathMode { Open, Save, Export, Svg, ImportSvg };
     using TransferPhase = core::TransferPhase;
     using TransferState = core::BackgroundTransfer;
     struct PathJob {

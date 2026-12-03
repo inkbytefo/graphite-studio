@@ -98,6 +98,8 @@ private:
     };
     const RasterPreview* m_RasterPreview = nullptr; // Scoped to RenderRasterPreview.
     RasterTextures m_SourceTextures;
+    std::vector<gfx::Texture> m_VectorTiles;
+    std::size_t m_VectorTileBytes = 0;
     std::size_t m_ScratchLimit;
     int m_TileEdge;
     int m_TileWidth = 0, m_TileHeight = 0, m_UsedSurfaces = 0;

@@ -108,3 +108,8 @@ Use a local, private directory and only connect trusted clients. The live transp
 4. Poll `proposal_status` with the returned `proposal_id`. Outcomes include `pending`, `stale`, `declined`, `applied` and `failed`; only a bounded set of recent decisions is retained. If a reply is lost, inspect or check the known proposal before submitting again.
 
 Live mode does not expose opening, saving, export, output jobs, direct edits or arbitrary disk-backed brush assets. Desktop save/export remains a separate user action.
+
+
+## Vector operations
+
+Create a layer with `{"op":"layer.add","kind":"vector"}`, then set its editable geometry with `{"op":"vector.replace","svg":"<svg>…</svg>"}`. Omit `layer_id` to use the selected vector layer. A malformed or unsupported SVG rejects the whole edit batch. `open_document` supports editable SVG and `export_vector_svg` saves the active vector layer (same path/revision/overwrite fields as `export_image`). `inspect_document` reports `vector_shapes` for vector layers. The supported subset and limits are in [Files and recovery](files.md); it is not a general SVG renderer.

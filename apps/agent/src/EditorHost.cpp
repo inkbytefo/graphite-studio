@@ -1,3 +1,4 @@
+#include "core/VectorSvg.h"
 #include "EditorHost.h"
 #include "EditorContract.h"
 #include "ProtocolArguments.h"
@@ -103,7 +104,7 @@ Result EditorHost::Call(const std::string& tool, const Json& args) {
         Require(IsInspectionTool(tool) || review, "Tool is unavailable in a live document.", "unsupported_tool");
     else if (!IsInspectionTool(tool) && !review && !outputJob &&
         tool != "open_document" && tool != "new_document" && tool != "close_document" &&
-        tool != "undo_document" && tool != "redo_document" && tool != "save_document" && tool != "export_image")
+        tool != "undo_document" && tool != "redo_document" && tool != "save_document" && tool != "export_image" && tool != "export_vector_svg")
         throw ProtocolError("unknown_tool", "Unknown tool: " + tool);
     if (outputJob) {
         if (tool == "start_output_job") {
@@ -204,7 +205,7 @@ Result EditorHost::Call(const std::string& tool, const Json& args) {
         ++m_Revision;
         return {Describe(), {}};
     }
-    if (tool == "save_document" || tool == "export_image") {
+    if (tool == "save_document" || tool == "export_image" || tool == "export_vector_svg") {
         Require(!m_OutputJobs.Active(), "An output job is already active. Poll or cancel it first.", "editor_busy");
         Fields(args, {"document_id", "expected_revision", "path", "overwrite"});
         const auto path = Resolve(args, false);
@@ -214,6 +215,10 @@ Result EditorHost::Call(const std::string& tool, const Json& args) {
             std::string error;
             const bool saved = doc.Save(path, error, overwrite);
             Require(saved, error, "io_error");
+        } else if (tool == "export_vector_svg") {
+            std::string error;
+            const bool written=core::ExportSelectedVectors(doc.layers,path,error,overwrite);
+            Require(written,error,"io_error");
         } else {
             if (!Compositor().Export(doc.layers, path, overwrite))
                 Require(false, Compositor().Error().empty() ? "Export failed. Use PNG, JPEG, BMP or TGA." : std::string(Compositor().Error()));

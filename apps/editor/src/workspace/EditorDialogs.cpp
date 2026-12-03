@@ -252,26 +252,27 @@ void Workspace::RenderPath() {
     CenterModal(570);
     if (!ImGui::BeginPopupModal("File path", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
     const auto mode = m_PathMode.value_or(PathMode::Open);
-    ImGui::TextUnformatted(mode == PathMode::Open ? "Open a project or image" :
-        mode == PathMode::Save ? "Save a layered Graphite project" : "Export the visible composite");
-    ImGui::TextDisabled("%s", mode == PathMode::Open ? "Enter the path to a local project or image." :
-        mode == PathMode::Save ? "Graphite project (.gsp)" : "PNG, JPEG, BMP or TGA");
+    const bool reading = mode == PathMode::Open || mode == PathMode::ImportSvg;
+    ImGui::TextUnformatted(mode == PathMode::ImportSvg ? "Import SVG as vector layer" : mode == PathMode::Open ? "Open a project or image" :
+        mode == PathMode::Save ? "Save a layered Graphite project" : mode == PathMode::Svg ? "Export the active vector layer" : "Export the visible composite");
+    ImGui::TextDisabled("%s", mode == PathMode::ImportSvg ? "SVG (.svg)" : mode == PathMode::Open ? "Enter the path to a local project or image." :
+        mode == PathMode::Save ? "Graphite project (.gsp)" : mode == PathMode::Svg ? "SVG (.svg)" : "PNG, JPEG, BMP or TGA");
     if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
     ImGui::SetNextItemWidth(-1);
     const bool enter = ImGui::InputTextWithHint("##Path", "File path", m_PathInput.data(), m_PathInput.size(),
         ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
     NativeAccessibleItem("File path", AccessibleRole::Entry);
     auto path = core::PathFromText(m_PathInput.data());
-    if (mode != PathMode::Open && !path.empty() && path.extension().empty())
-        path += mode == PathMode::Save ? ".gsp" : ".png";
+    if (!reading && !path.empty() && path.extension().empty())
+        path += mode == PathMode::Save ? ".gsp" : mode == PathMode::Svg ? ".svg" : ".png";
     if (m_Overwrite != path) m_Overwrite.clear();
     if (!m_PathError.empty()) ImGui::TextWrapped("%s", m_PathError.c_str());
     if (!m_Overwrite.empty()) ImGui::TextWrapped("Replace the existing file?");
     const bool clicked = AccessibleButton(!m_Overwrite.empty() ? "Replace file" :
-        mode == PathMode::Open ? "Open" : mode == PathMode::Save ? "Save" : "Export", {120, 0});
+        mode == PathMode::Open ? "Open" : mode == PathMode::ImportSvg ? "Import" : mode == PathMode::Save ? "Save" : "Export", {120, 0});
     if ((clicked || enter) && !path.empty()) {
         std::error_code error;
-        if (mode != PathMode::Open && m_Overwrite.empty() && std::filesystem::exists(path, error)) {
+        if (!reading && m_Overwrite.empty() && std::filesystem::exists(path, error)) {
             m_Overwrite = path;
         } else {
             m_PathJob = PathJob{mode, m_PathTab, std::move(path), !m_Overwrite.empty()};

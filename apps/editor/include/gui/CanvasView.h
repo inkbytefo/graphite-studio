@@ -14,7 +14,7 @@
 
 namespace gui {
 
-enum class Tool { Move, Marquee, Lasso, Brush, Eraser, Eyedropper, Hand, Zoom, Gradient, BrushPath, Smudge };
+enum class Tool { Move, Marquee, Lasso, Brush, Eraser, Eyedropper, Hand, Zoom, Gradient, BrushPath, Smudge, Vector };
 
 struct ToolInfo {
     Tool tool;
@@ -27,7 +27,7 @@ inline constexpr ToolInfo Tools[] = {
     {Tool::Brush, "Brush", ImGuiKey_B}, {Tool::Eraser, "Eraser", ImGuiKey_E},
     {Tool::Eyedropper, "Eyedropper", ImGuiKey_I}, {Tool::Hand, "Hand", ImGuiKey_H},
     {Tool::Zoom, "Zoom", ImGuiKey_Z}, {Tool::Gradient, "Gradient", ImGuiKey_G},
-    {Tool::BrushPath, "Brush path", ImGuiKey_P}, {Tool::Smudge, "Smudge", ImGuiKey_S},
+    {Tool::BrushPath, "Brush path", ImGuiKey_P}, {Tool::Smudge, "Smudge", ImGuiKey_S}, {Tool::Vector, "Vector", ImGuiKey_A},
 };
 
 struct ViewState {
@@ -50,6 +50,7 @@ public:
     bool Cropping() const { return m_Cropping; }
     bool HasPaintDraft() const { return m_PaintDraft.has_value(); }
     void CancelPaintDraft() { m_PaintDraft.reset(); m_ApplyPaintDraft = false; }
+    void RenderVectorControls();
     void RequestPaintDraft() { m_ApplyPaintDraft = true; }
     bool TakePaintDraftRequest() { return std::exchange(m_ApplyPaintDraft, false); }
     bool ApplyPaintDraft();
@@ -111,6 +112,28 @@ private:
     void DrawImage(ImDrawList* draw);
     void DrawBrushCursor(ImDrawList* draw, bool hovered) const;
     void Sample(int x, int y);
+
+    bool HandleVectorInput(bool hovered, bool inside, ImVec2 pixel);
+    void DrawVectorOverlay(ImDrawList& draw) const;
+    void ResetVectorInteraction();
+    bool AppendVector(core::VectorShape shape);
+    void FinishVectorPen(bool closed);
+    bool CommitVectorShape(core::VectorShape shape, const char* label);
+    enum class VectorMode { Pen, Object, Node, Rectangle, Ellipse };
+    struct VectorState {
+        VectorMode mode = VectorMode::Pen;
+        std::uint64_t layer = 0;
+        std::shared_ptr<const core::VectorArtwork> source;
+        int selected = -1, contour = -1, node = -1, handle = 0;
+        core::VectorContour pen;
+        bool penDown = false, shapeDown = false, dragging = false;
+        core::VectorPoint start{}, now{};
+        core::VectorShape preview;
+        std::array<float,4> fill{.31f,.60f,.85f,1}, stroke{.07f,.10f,.15f,1};
+        float width = 2, scaleX = 1, scaleY = 1, degrees = 0;
+        const char* error = nullptr;
+    };
+    VectorState m_Vector;
 
     core::Document* m_Document = nullptr;
     ViewState* m_View = nullptr;

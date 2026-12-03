@@ -2,6 +2,7 @@
 #include "core/Image.h"
 #include "core/DocumentCommands.h"
 #include "core/StagedFile.h"
+#include "core/VectorSvg.h"
 #include <algorithm>
 #include <bit>
 #include <cctype>
@@ -16,7 +17,8 @@ constexpr std::uint32_t HierarchyVersion = 5;
 constexpr std::uint32_t CropVersion = 6;
 constexpr std::uint32_t AffineVersion = 7;
 constexpr std::uint32_t ColorVersion = 8;
-constexpr auto Version = ColorVersion;
+constexpr std::uint32_t VectorVersion = 9;
+constexpr auto Version = VectorVersion;
 constexpr auto NameLimit = Document::MaxNameBytes;
 
 void Write(std::ostream& out, std::uint32_t value) {
@@ -51,18 +53,87 @@ std::string ReadName(std::istream& in) {
     return text;
 }
 
-bool IsProject(const std::filesystem::path& path) {
+void WriteVectors(std::ostream& out, const VectorArtwork& artwork) {
+    Require(ValidVectors(artwork), "Invalid saved vector paths.");
+    Write(out, static_cast<std::uint32_t>(artwork.size()));
+    for (const auto& shape : artwork) {
+        Write(out, static_cast<std::uint32_t>(shape.rule));
+        for (const auto& color : {shape.fill, shape.stroke})
+            out.write(reinterpret_cast<const char*>(color.data()), color.size());
+        Write(out, std::bit_cast<std::uint32_t>(shape.strokeWidth));
+        Write(out, static_cast<std::uint32_t>(shape.cap));
+        Write(out, static_cast<std::uint32_t>(shape.join));
+        Write(out, std::bit_cast<std::uint32_t>(shape.miterLimit));
+        Write(out, static_cast<std::uint32_t>(shape.contours.size()));
+        for (const auto& contour : shape.contours) {
+            Write(out, contour.closed ? 1u : 0u);
+            Write(out, static_cast<std::uint32_t>(contour.nodes.size()));
+            for (const auto& node : contour.nodes)
+                for (const auto point : {node.point, node.in, node.out})
+                    for (const auto v : {point.x, point.y}) Write(out, std::bit_cast<std::uint32_t>(v));
+        }
+    }
+}
+
+std::shared_ptr<const VectorArtwork> ReadVectors(std::istream& in) {
+    const auto size = Read(in);
+    Require(size <= MaxVectorShapes, "Too many vector shapes.");
+    VectorArtwork artwork(size);
+    std::size_t remaining = MaxVectorNodes;
+    for (auto& shape : artwork) {
+        shape.rule = static_cast<VectorFillRule>(Read(in));
+        for (auto* color : {&shape.fill, &shape.stroke})
+            in.read(reinterpret_cast<char*>(color->data()), color->size());
+        shape.strokeWidth = std::bit_cast<float>(Read(in));
+        shape.cap = static_cast<VectorStrokeCap>(Read(in));
+        shape.join = static_cast<VectorStrokeJoin>(Read(in));
+        shape.miterLimit = std::bit_cast<float>(Read(in));
+        const auto count = Read(in);
+        Require(count > 0 && count <= MaxVectorContours, "Invalid vector contour count.");
+        shape.contours.resize(count);
+        for (auto& contour : shape.contours) {
+            const auto closed = Read(in), nodes = Read(in);
+            Require(closed <= 1 && nodes >= 2 && nodes <= remaining, "Invalid vector node count.");
+            remaining -= nodes;
+            contour.closed = closed != 0;
+            contour.nodes.resize(nodes);
+            for (auto& node : contour.nodes)
+                for (auto* point : {&node.point, &node.in, &node.out})
+                    for (auto* value : {&point->x, &point->y}) *value = std::bit_cast<float>(Read(in));
+        }
+    }
+    Require(ValidVectors(artwork), "Invalid vector geometry or style.");
+    return std::make_shared<const VectorArtwork>(std::move(artwork));
+}
+
+std::string LowerExtension(const std::filesystem::path& path) {
     auto extension = PathText(path.extension());
     std::transform(extension.begin(), extension.end(), extension.begin(),
         [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return extension == ".gsp";
+    return extension;
 }
+
+bool IsProject(const std::filesystem::path& path) { return LowerExtension(path) == ".gsp"; }
 
 } // namespace
 
 std::unique_ptr<Document> Document::Open(const std::filesystem::path& path, std::string& error) {
     try {
         if (IsProject(path)) return OpenProject(path);
+        if (LowerExtension(path) == ".svg") {
+            SvgVectors svg;
+            if (!ReadVectorSvg(path, svg, error)) return {};
+            auto name = PathText(path.stem());
+            if (name.empty() || name.size() > MaxNameBytes) name = "SVG artwork";
+            auto doc = std::unique_ptr<Document>(new Document(name, svg.width, svg.height));
+            LayerProperties props{name};
+            props.kind = LayerKind::Vector;
+            props.vectors = std::make_shared<const VectorArtwork>(std::move(svg.artwork));
+            Require(doc->layers.Insert(0, std::move(props)) != nullptr, "SVG exceeds the document budget.");
+            doc->history.Commit(doc->layers, "Open SVG");
+            doc->m_SavedRevision = doc->history.CurrentRevision();
+            return doc;
+        }
         Image image;
         Require(image.LoadFromFile(PathText(path)), "Could not decode this image or its dimensions exceed the canvas limit.");
         auto name = PathText(path.stem());
@@ -130,7 +201,7 @@ std::unique_ptr<Document> Document::OpenProject(const std::filesystem::path& pat
     for (std::uint32_t i = 0; i < count; ++i) {
         LayerProperties props{ReadName(in)};
         const auto kind = Read(in), flags = Read(in), blend = Read(in);
-        Require(kind <= (version == 1 ? 1u : version == 2 ? 2u : version < 5 ? 4u : version < ColorVersion ? 5u : 6u) && flags <= (version >= 5 ? 15u : 7u) && blend < std::uint32_t(BlendMode::Count), "Invalid layer metadata.");
+        Require(kind <= (version == 1 ? 1u : version == 2 ? 2u : version < 5 ? 4u : version < ColorVersion ? 5u : version < VectorVersion ? 6u : 7u) && flags <= (version >= 5 ? 15u : 7u) && blend < std::uint32_t(BlendMode::Count), "Invalid layer metadata.");
         props.kind = static_cast<LayerKind>(kind);
         props.visible = flags & 1;
         props.locked = flags & 2;
@@ -180,13 +251,16 @@ std::unique_ptr<Document> Document::OpenProject(const std::filesystem::path& pat
             Require(parent <= count, "Invalid group reference.");
             parents.push_back(parent);
             props.clipped = flags & 8;
-            Require(props.kind != LayerKind::Group || (!props.x && !props.y), "Invalid group placement.");
+            Require((props.kind != LayerKind::Group && props.kind != LayerKind::Vector) || (!props.x && !props.y),
+                "Invalid non-raster layer placement.");
         }
+        if (props.kind == LayerKind::Vector) props.vectors = ReadVectors(in);
         const bool masked = flags & 4;
         Require(doc->layers.HasCapacity(props.kind, masked), "Project exceeds the layer storage limit.");
         Bytes image = props.kind == LayerKind::Raster ? readRaster(pixels * 4) : Bytes{};
         Bytes mask = masked ? readRaster(pixels) : Bytes{};
-        doc->layers.Insert(i, std::move(props), std::move(image), std::move(mask));
+        Require(doc->layers.Insert(i, std::move(props), std::move(image), std::move(mask)) != nullptr,
+                "Project exceeds the layer storage limit.");
     }
     for (std::uint32_t i = 0; i < parents.size(); ++i)
         if (parents[i])
@@ -249,6 +323,9 @@ bool Document::WriteSnapshot(const ProjectSaveSnapshot& snapshot, const std::fil
                  std::any_of(props.channelCurves.begin(), props.channelCurves.end(),
                      [](const auto& curve) { return curve != IdentityToneCurve; }))) version = ColorVersion;
         }
+        if (std::ranges::any_of(layers.layers, [](const auto& layer) {
+            return layer.props.kind == LayerKind::Vector;
+        })) version = VectorVersion;
         Write(out, version);
         Write(out, snapshot.width);
         Write(out, snapshot.height);
@@ -302,6 +379,11 @@ bool Document::WriteSnapshot(const ProjectSaveSnapshot& snapshot, const std::fil
                 Write(out, std::bit_cast<std::uint32_t>(props.saturation));
             }
             if (version >= 5) Write(out, props.parent ? indexOf(props.parent) + 1 : 0);
+            if (props.kind == LayerKind::Vector) {
+                CheckTransfer(callback, 1 + static_cast<int>(96ULL * written / std::max<std::size_t>(1, totalBytes)));
+                Require(bool(props.vectors), "Missing saved vector geometry.");
+                WriteVectors(out, *props.vectors);
+            }
             for (const auto& [raster, channels] : {std::pair{layer.image, 4}, std::pair{layer.mask, 1}}) {
                 if (!raster) continue;
                 constexpr int side = Raster::TileSize;

@@ -31,6 +31,8 @@ bash ci/linux.sh build build/linux
 bash ci/linux.sh test build/linux
 ```
 
+The full desktop or agent build needs CMake 3.24+ for the pinned Blend2D rasterizer. The offline document preset retains the project’s original CMake minimum.
+
 Launch `./build/linux/GraphiteStudio`, optionally followed by one or more project or image paths. The agent executable is `./build/linux/graphite-agent`; run it without arguments for its JSONL and MCP invocation modes. Both applications select X11 on Linux; native Wayland is not implemented. The strict Linux gate uses software OpenGL and Vulkan and launches Xvfb if no display is supplied. It rejects missing and skipped tests. A passing software run does not validate hardware performance or physical stylus behavior.
 
 To test the native AT-SPI accessibility bridge:
@@ -40,7 +42,7 @@ xvfb-run -a -s '-screen 0 1440x920x24 +extension GLX' \
   dbus-run-session -- bash ci/linux-atspi.sh "$PWD/build/linux"
 ```
 
-The AT-SPI script uses the distribution Python by default. Additional native editor smoke scripts in [apps/editor/tests](../apps/editor/tests/) cover paint drafts, canvas navigation, Brush Studio, tab lifecycle, and the single workspace. They are not CTest entries; see each script for its dependencies and arguments.
+The AT-SPI script uses the distribution Python by default. Additional native editor smoke scripts in [apps/editor/tests](../apps/editor/tests/) cover vector Pen/node tools, paint drafts, canvas navigation, Brush Studio, tab lifecycle, and the single workspace. The strict gate runs the mixed raster/vector seal workflow on OpenGL and Vulkan. To create the desktop fixture, run `VectorWorkflow.py` with `GRAPHITE_VECTOR_EVIDENCE` set to an output directory. They are not CTest entries; see each script for its dependencies and arguments.
 
 ## Windows desktop and agent
 

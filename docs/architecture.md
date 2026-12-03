@@ -6,9 +6,9 @@ The desktop and agent are separate applications built around a shared 2D documen
 
 | Target | Ownership |
 | --- | --- |
-| [`graphite_document`](../modules/document/) | CPU raster storage and layer topology, selection, brush dynamics and paint, undo/history, GSP/image I/O, staged writes, and recovery snapshots. No window-system or GPU dependency. |
+| [`graphite_document`](../modules/document/) | CPU raster storage, immutable vector geometry and layer topology, selection, brush dynamics and paint, undo/history, GSP/image I/O, staged writes, and recovery snapshots. No window-system or GPU dependency. |
 | [`graphite_gfx`](../modules/graphics/) | BGFX device, backend selection, textures, and compiled shaders. |
-| [`graphite_render2d`](../modules/render2d/) | Layer composition, blend/mask/adjustment passes, raster texture caching, preview and export readback, and compositing-dependent edits. |
+| [`graphite_render2d`](../modules/render2d/) | Layer composition, blend/mask/adjustment passes, raster texture caching, preview and export readback, and compositing-dependent edits. A pinned Blend2D adapter (no JIT) renders vector geometry to bounded straight-RGBA tiles for BGFX; it does not enter the offline document target. |
 | [`graphite_settings`](../modules/settings/) | Persistence of the desired graphics backend. |
 | [`graphite_platform`](../modules/platform/) | Native file dialog boundary used by the desktop. |
 | [`GraphiteStudio`](../apps/editor/) | Window shell, workspace and tabs, input, canvas presentation, dockable panels, appearance tokens, and native accessibility integration. |
@@ -21,7 +21,7 @@ desktop input / local agent request
               |
  document state + undo history (CPU)
               |
-       raster texture cache
+       raster texture cache + vector tile rasterization
               |
      BGFX 2D composition (GPU)
               |

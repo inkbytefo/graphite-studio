@@ -31,6 +31,7 @@ add_executable(GraphiteStudio
     src/design/ImGuiRenderer.cpp
     src/workspace/CanvasView.cpp
     src/workspace/CanvasInput.cpp
+    src/workspace/CanvasVector.cpp
     src/workspace/CanvasCrop.cpp
     src/workspace/CanvasDrawing.cpp
     src/workspace/PaintDraft.cpp
