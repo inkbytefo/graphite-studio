@@ -42,12 +42,14 @@ void Workspace::RenderToolbar() {
             const bool selected = m_Canvas.ActiveTool() == tool.tool;
             if (selected) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
             const auto label = std::string(tool.name) + "###Tool";
-            const bool activated = AccessibleIconButton(label.c_str(), {width, 34});
+            const bool signal = m_Theme == WorkspaceTheme::Signal;
+            const bool activated = signal ? AccessibleButton(label.c_str(), {width, std::max(38.f, ImGui::GetFrameHeight())})
+                : AccessibleIconButton(label.c_str(), {width, 34});
             if (activated) m_Tool = tool.tool;
             if (selected) ImGui::PopStyleColor();
             const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
-            const auto color = ImGui::GetColorU32(selected ? Gold : ImGui::GetStyleColorVec4(ImGuiCol_Text));
-            m_Brand.DrawItemIcon(ToolIcon(tool.tool), 27, color);
+            const auto color = ImGui::GetColorU32(selected ? ActiveAccent() : ImGui::GetStyleColorVec4(ImGuiCol_Text));
+            if (!signal) m_Brand.DrawItemIcon(ToolIcon(tool.tool), 27, color);
             if (selected) ImGui::GetWindowDrawList()->AddLine({lo.x + 1, lo.y + 4}, {lo.x + 1, hi.y - 4}, color, 2);
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
                 const auto shortcut = ToolShortcutLabel(tool.name, tool.key);
@@ -64,14 +66,14 @@ void Workspace::RenderToolbar() {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Foreground color");
         const float half = (width - ImGui::GetStyle().ItemSpacing.x) * .5f;
         if (AccessibleIconButton("Swap foreground and background colors###SwapColors", {half, 24})) std::swap(color, m_BackgroundInk);
-        m_Brand.DrawItemIcon(Icon::SwapColor, 21, ImGui::GetColorU32(Muted));
+        m_Brand.DrawItemIcon(Icon::SwapColor, 21, ImGui::GetColorU32(ActiveMuted()));
         ImGui::SetItemTooltip("Swap foreground and background colors");
         ImGui::SameLine();
         if (AccessibleIconButton("Reset foreground and background colors###ResetColors", {half, 24})) {
             color = core::BrushParams{}.color;
             m_BackgroundInk = {1, 1, 1, 1};
         }
-        m_Brand.DrawItemIcon(Icon::ResetColor, 21, ImGui::GetColorU32(Muted));
+        m_Brand.DrawItemIcon(Icon::ResetColor, 21, ImGui::GetColorU32(ActiveMuted()));
         ImGui::SetItemTooltip("Reset foreground and background colors");
         if (ImGui::BeginPopup("Foreground color")) {
             ImGui::ColorPicker4("##InkPicker", color.data(), ImGuiColorEditFlags_AlphaBar);
@@ -90,7 +92,7 @@ void Workspace::RenderOptions() {
     for (const auto& info : Tools) {
         if (tool != info.tool) continue;
         ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(Gold, "%s", info.name);
+        ImGui::TextColored(ActiveAccent(), "%s", info.name);
         break;
     }
 

@@ -4,6 +4,21 @@ if(TARGET GraphiteStudio)
     target_include_directories(graphite_accessibility_tests PRIVATE ${PROJECT_SOURCE_DIR}/apps/editor/include)
     target_link_libraries(graphite_accessibility_tests PRIVATE graphite_imgui)
     add_test(NAME editor-accessibility-settings COMMAND graphite_accessibility_tests)
+    add_executable(graphite_workspace_theme_tests WorkspaceThemeTests.cpp
+        ${PROJECT_SOURCE_DIR}/apps/editor/src/design/Theme.cpp
+        ${PROJECT_SOURCE_DIR}/apps/editor/src/design/WorkspaceThemes.cpp)
+    target_include_directories(graphite_workspace_theme_tests PRIVATE ${PROJECT_SOURCE_DIR}/apps/editor/include)
+    target_link_libraries(graphite_workspace_theme_tests PRIVATE graphite_imgui graphite_document)
+    add_test(NAME editor-workspace-themes COMMAND graphite_workspace_theme_tests "${CMAKE_CURRENT_BINARY_DIR}")
+    add_executable(graphite_printroom_tests PrintroomProofTests.cpp)
+    target_include_directories(graphite_printroom_tests PRIVATE ${PROJECT_SOURCE_DIR}/apps/editor/include)
+    add_test(NAME editor-printroom-proof COMMAND graphite_printroom_tests)
+    add_executable(graphite_blueprint_ruler_tests
+        ${PROJECT_SOURCE_DIR}/apps/editor/tests/BlueprintRulerTests.cpp
+        ${PROJECT_SOURCE_DIR}/apps/editor/src/workspace/BlueprintGuides.cpp)
+    target_include_directories(graphite_blueprint_ruler_tests PRIVATE ${PROJECT_SOURCE_DIR}/apps/editor/include)
+    target_link_libraries(graphite_blueprint_ruler_tests PRIVATE graphite_imgui graphite_document)
+    add_test(NAME editor-blueprint-rulers COMMAND graphite_blueprint_ruler_tests)
 endif()
 if(TARGET GraphiteStudio AND UNIX AND NOT APPLE AND GLFW_BUILD_X11 AND TARGET X11::Xi)
     add_executable(graphite_x11_tablet_tests X11TabletTests.cpp ${PROJECT_SOURCE_DIR}/apps/editor/src/input/X11TabletState.cpp)

@@ -93,7 +93,7 @@ bool Workspace::SaveAccessibility(const AccessibilitySettings& settings) {
 
 void Workspace::ApplyAccessibility() {
     auto& io = ImGui::GetIO();
-    io.ConfigNavCursorVisibleAlways = m_Accessibility.alwaysShowFocus;
+    io.ConfigNavCursorVisibleAlways = m_Accessibility.alwaysShowFocus || m_Theme == WorkspaceTheme::Signal;
     if (const auto index = std::exchange(m_PendingPanelFocus, {}); index && Active() && !m_Focus) {
         ImGui::SetWindowFocus(PanelNames[*index]);
         ImGui::SetNavCursorVisible(true);
@@ -105,7 +105,7 @@ void Workspace::ApplyAccessibility() {
     style = *m_UnscaledStyle;
     const auto scale = m_Accessibility.scalePercent / 100.0f;
     if (scale != 1.0f) style.ScaleAllSizes(scale);
-    style.FontScaleMain = scale;
+    style.FontScaleMain *= scale;
     style.FontScaleDpi = dpi;
     m_AppliedAccessibilityScale = m_Accessibility.scalePercent;
 }

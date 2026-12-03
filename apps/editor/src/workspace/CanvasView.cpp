@@ -541,6 +541,20 @@ void CanvasView::Render(ImVec2 size) {
         size = ImGui::GetContentRegionAvail();
         if (size.x <= 1 || size.y <= 1) return;
     }
+    if (m_BlueprintGuides && !m_Cropping && size.x > ImGui::GetFontSize() * 16.0f) {
+        RenderBlueprintControls(m_View->blueprint, DisplayBounds());
+        size = ImGui::GetContentRegionAvail();
+        if (size.x <= 1 || size.y <= 1) return;
+    }
+    const auto railTop = ImGui::GetCursorScreenPos();
+    const ImVec2 railBottom{railTop.x + size.x, railTop.y + size.y};
+    const auto gutters = m_BlueprintGuides ? BlueprintRulerGutters() : ImVec2{};
+    const bool rulers = m_BlueprintGuides && size.x > gutters.x + 12 && size.y > gutters.y + 12;
+    if (rulers) {
+        ImGui::SetCursorScreenPos({railTop.x + gutters.x, railTop.y + gutters.y});
+        size.x -= gutters.x;
+        size.y -= gutters.y;
+    }
     const auto top = ImGui::GetCursorScreenPos();
     m_Center = {top.x + size.x * 0.5f, top.y + size.y * 0.5f};
     if (m_View->fit) {
@@ -555,6 +569,8 @@ void CanvasView::Render(ImVec2 size) {
     auto* draw = ImGui::GetWindowDrawList();
     draw->PushClipRect(top, {top.x + size.x, top.y + size.y}, true);
     DrawImage(draw);
+    if (rulers && !m_Cropping)
+        DrawBlueprintGuides(*draw, m_View->blueprint, ImageOrigin(), m_View->zoom, DisplayBounds());
     DrawPaintDraft(*draw);
     DrawPaintPreviewNote(*draw);
     if (!m_Cropping && !m_Transform && hovered && m_Pixel.x >= 0 && (m_Tool == Tool::Brush || m_Tool == Tool::Eraser || m_Tool == Tool::Smudge) &&
@@ -588,6 +604,7 @@ void CanvasView::Render(ImVec2 size) {
         }
     }
     draw->PopClipRect();
+    if (rulers) DrawBlueprintRulers(*draw, railTop, top, railBottom, ImageOrigin(), m_View->zoom, DisplayBounds());
 }
 
 } // namespace gui

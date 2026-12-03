@@ -21,7 +21,6 @@ namespace gui {
 namespace {
 constexpr std::size_t MaxUserPresets = 96;
 constexpr const char* DialogTitle = "Brush Studio file###BrushStudioFile";
-constexpr int ThumbWidth = 176, ThumbHeight = 45;
 constexpr int PadWidth = 384, PadHeight = 144;
 
 std::string Fold(std::string_view text) {
@@ -340,30 +339,30 @@ void BrushStudioPanel::RenderDialog() {
 gfx::TextureView BrushStudioPanel::Thumbnail(const core::BrushDefinition& definition) {
     if (const auto it = m_Thumbnails.find(definition.id); it != m_Thumbnails.end()) return it->second.View();
     try {
-        auto doc = Paper(ThumbWidth, ThumbHeight, definition.params.smudge || definition.params.erase);
+        auto doc = Paper(ThumbnailWidth, ThumbnailHeight, definition.params.smudge || definition.params.erase);
         if (!doc) return {};
         auto brush = definition.params;
         brush.smudgeSource.reset();
-        brush.size = std::clamp(brush.size * .55f, 2.0f, ThumbHeight - 10.0f);
+        brush.size = std::clamp(brush.size * .55f, 2.0f, ThumbnailHeight - 10.0f);
         // The pad offers original document-scale dynamics. Scale distance-based
         // parameters consistently for the smaller library stroke display.
         brush.dynamics.grainScale = std::max(1.0f, brush.dynamics.grainScale * .55f);
         brush.dynamics.taperStart *= .55f;
         brush.dynamics.taperEnd *= .55f;
         core::BrushEngine engine;
-        const float left = (brush.smudge || brush.erase) ? ThumbWidth / 9.0f + 2 : 12.0f;
-        if (!engine.Begin(*doc, brush, left, ThumbHeight * .57f, .32f)) return {};
+        const float left = (brush.smudge || brush.erase) ? ThumbnailWidth / 9.0f + 2 : 12.0f;
+        if (!engine.Begin(*doc, brush, left, ThumbnailHeight * .57f, .32f)) return {};
         for (int i = 1; i <= 80; ++i) {
             const float t = i / 80.0f;
-            const float x = std::lerp(left, ThumbWidth - 12.0f, t);
-            const float y = ThumbHeight * .52f + std::sin(t * 2.0f * std::numbers::pi_v<float>) * 6.0f;
+            const float x = std::lerp(left, ThumbnailWidth - 12.0f, t);
+            const float y = ThumbnailHeight * .52f + std::sin(t * 2.0f * std::numbers::pi_v<float>) * 6.0f;
             engine.Continue(x, y, .22f + .78f * std::sin(t * std::numbers::pi_v<float>));
         }
         engine.End();
         const auto& pixels = doc->layers.Selected()->image->Pixels();
         gfx::Texture texture;
-        if (!texture.Create(ThumbWidth, ThumbHeight, gfx::PixelFormat::Rgba, gfx::Sampling::Linear) ||
-            !texture.Upload(0, 0, ThumbWidth, ThumbHeight, pixels.data(), ThumbWidth * 4)) return {};
+        if (!texture.Create(ThumbnailWidth, ThumbnailHeight, gfx::PixelFormat::Rgba, gfx::Sampling::Linear) ||
+            !texture.Upload(0, 0, ThumbnailWidth, ThumbnailHeight, pixels.data(), ThumbnailWidth * 4)) return {};
         return m_Thumbnails.emplace(definition.id, std::move(texture)).first->second.View();
     } catch (const std::exception&) {
         return {};
@@ -427,7 +426,7 @@ void BrushStudioPanel::RenderLibrary(core::BrushParams& active, bool& smudgeVisi
             draw->PushClipRect({at.x + 9, at.y + 4}, {end.x - 6, end.y - 4}, true);
             draw->AddText({at.x + 9, at.y + 4}, ImGui::GetColorU32(theme::Editor::Text), label.c_str());
             const auto view = Thumbnail(brush);
-            const float pictureWidth = std::min(width - 17.f, float(ThumbWidth));
+            const float pictureWidth = std::min(width - 17.f, float(ThumbnailWidth));
             if (view)
                 draw->AddImage(static_cast<ImTextureID>(view.UiId()), {at.x + 9, at.y + 23},
                     {at.x + 9 + pictureWidth, at.y + 55});

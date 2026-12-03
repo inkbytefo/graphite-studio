@@ -30,7 +30,6 @@ private:
     std::unique_ptr<gfx::ImGuiRenderer> m_Renderer;
     int m_Width = 0, m_Height = 0;
     double m_StartupBegan = 0;
-    std::string m_IniPath;
     bool m_Glfw = false, m_ImGui = false, m_Platform = false;
 };
 

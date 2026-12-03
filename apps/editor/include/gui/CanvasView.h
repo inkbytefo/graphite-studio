@@ -6,6 +6,7 @@
 #include "render2d/Compositor.h"
 #include "core/DocumentCommands.h"
 #include "imgui.h"
+#include "gui/BlueprintGuides.h"
 #include <memory>
 #include <optional>
 #include <utility>
@@ -32,6 +33,7 @@ struct ViewState {
     float zoom = 1.0f;
     ImVec2 pan{};
     bool fit = true;
+    BlueprintGuideState blueprint;
 };
 
 class CanvasView {
@@ -40,6 +42,7 @@ public:
     void Bind(core::Document* document, ViewState* view);
     void Render(ImVec2 size);
     void EndGesture(bool cancel = false);
+    void SetBlueprintGuides(bool enabled) { m_BlueprintGuides = enabled; }
     void SetPenPressure(std::optional<float> pressure) { m_PenPressure = pressure; }
     bool Busy() const;
     bool Cropping() const { return m_Cropping; }
@@ -159,6 +162,7 @@ private:
     int m_CropRatio = 0;
     bool m_Cropping = false;
     bool m_ShowGrid = true, m_Dragged = false;
+    bool m_BlueprintGuides = false;
 };
 
 } // namespace gui

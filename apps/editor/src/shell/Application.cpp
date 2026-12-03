@@ -44,6 +44,8 @@ Application::Application() = default;
 
 Application::~Application() {
     gui::ShutdownNativeAccessibility();
+    if (m_Workspace && m_ImGui) m_Workspace->SaveThemeLayout();
+    if (m_ImGui) ImGui::GetIO().IniFilename = nullptr;
     m_Workspace.reset();
     m_Brand.reset();
     m_Renderer.reset();
@@ -106,14 +108,6 @@ bool Application::Init() {
     io.ConfigDockingWithShift = false;
     io.ConfigDpiScaleFonts = true;
     io.IniFilename = nullptr;
-    if (!dir.empty()) {
-        std::error_code error;
-        std::filesystem::create_directories(dir, error);
-        if (!error) {
-            m_IniPath = PathText(dir / "workspace-v1.ini");
-            io.IniFilename = m_IniPath.c_str();
-        }
-    }
     gui::ApplyGraphiteTheme();
     gui::InitFonts(io);
     if (!(m_Platform = ImGui_ImplGlfw_InitForOther(m_Window, true))) return false;
@@ -134,6 +128,7 @@ bool Application::Init() {
 
     m_Workspace = std::make_unique<gui::Workspace>(*m_Brand);
     if (!m_Workspace->Init(m_Window)) return false;
+    m_Workspace->LoadThemes(dir);
     m_Workspace->SetGraphicsPreferences(graphicsFile, preferred, recovered, overridden);
     if (!dir.empty()) {
         m_Workspace->EnableRecovery(dir / "recovery");
@@ -166,6 +161,7 @@ bool Application::EnableAgent(const std::filesystem::path& path) {
 }
 
 void Application::BeginFrame() {
+    if (m_Workspace) m_Workspace->PrepareThemeFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
     if (!gui::NativeAccessibilityAvailable()) return;

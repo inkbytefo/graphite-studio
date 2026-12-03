@@ -35,6 +35,11 @@ add_executable(GraphiteStudio
     src/workspace/BrushStudioPanel.cpp
     src/input/TabletInput.cpp
     src/design/Theme.cpp
+    src/design/WorkspaceThemes.cpp
+    src/workspace/Appearance.cpp
+    src/workspace/BrushShelf.cpp
+    src/workspace/BlueprintGuides.cpp
+    src/workspace/PrintroomProof.cpp
     src/accessibility/Accessibility.cpp
     src/accessibility/AccessibilityPanel.cpp
     src/workspace/GraphicsSettings.cpp

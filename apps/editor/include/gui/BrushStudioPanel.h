@@ -17,11 +17,14 @@ namespace gui {
 class BrushStudioPanel {
 public:
     static constexpr const char* WindowTitle = "Brush Studio";
+    static constexpr const char* ShelfWindowTitle = "Brush shelf";
     void SetDirectory(std::filesystem::path directory);
     void Render(bool& open, core::BrushParams& active, bool& smudgeVisible);
+    void RenderShelf(core::BrushParams& active, bool& smudgeVisible, bool& openStudio);
     bool TakeApplied();
 
 private:
+    static constexpr int ThumbnailWidth = 176, ThumbnailHeight = 45;
     enum class Dialog { None, Duplicate, Import, Export, Tip, Grain };
     void LoadLocalLibrary();
     bool StoreFavorite(const std::string& id, bool value);
