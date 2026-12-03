@@ -38,3 +38,7 @@ The desktop and agent use additional pinned dependencies. See the build guide be
 `apps/editor` and `apps/agent` are the two entry points. `modules/document` is the display-independent core; `modules/graphics` and `modules/render2d` handle the device and compositor. `modules/settings` and `modules/platform` isolate backend preferences and platform utilities. Tests, CI, benchmarks, and asset tooling live in their own directories.
 
 Vendored third-party notices are retained with the [stb sources](thirdparty/stb/). Fetched dependencies carry their own license notices.
+
+### Web alpha (v5)
+
+Build and test the browser editor and installable PWA using the [web guide](docs/web.md).

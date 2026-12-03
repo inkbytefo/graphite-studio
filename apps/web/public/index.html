@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#191b1f">
+  <meta name="description" content="Draw and edit local raster and vector projects in Graphite Studio.">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon-192.png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./studio.css">
+  <title>Graphite Studio</title>
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="./icon-192.png" width="32" height="32" alt=""><h1>Graphite Studio</h1><span class="tag">WEB ALPHA</span></div>
+    <div class="files" role="group" aria-label="File">
+      <button id="new">New</button><button id="open">Open</button>
+      <input id="file" type="file" accept=".gsp,.svg" hidden>
+      <button id="save">Save GSP</button><button id="png">Export PNG</button>
+      <button id="svg">Export SVG</button><button id="install">Install</button>
+    </div>
+  </header>
+  <main inert>
+    <section class="work" aria-label="Canvas workspace">
+      <nav class="tools" aria-label="Drawing tools">
+        <button data-tool="brush" aria-pressed="true">Brush</button><button data-tool="eraser" aria-pressed="false">Eraser</button>
+        <button data-tool="nodes" aria-pressed="false">Nodes</button><button data-tool="rectangle" aria-pressed="false">Rectangle</button>
+        <button data-tool="ellipse" aria-pressed="false">Ellipse</button>
+        <label>Color <input type="color" value="#28867f" id="color"></label>
+        <label>Size <input type="range" min="1" max="160" value="28" id="size"></label>
+        <button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button>
+      </nav>
+      <div class="viewport">
+        <div class="surface">
+          <canvas id="art" aria-label="Artwork"></canvas><canvas id="overlay" aria-hidden="true"></canvas>
+        </div>
+      </div>
+    </section>
+    <aside aria-label="Document layers">
+      <div class="panel-head"><h2>Layers</h2><span id="dimensions"></span></div>
+      <div class="layer-actions"><button id="raster">+ Paint</button><button id="vector">+ Vector</button></div>
+      <div id="layers"></div>
+    </aside>
+  </main>
+  <footer><span id="status" role="status">Loading document engine…</span><span id="recovery"></span></footer>
+  <dialog id="new-project">
+    <form method="dialog">
+      <h2>New document</h2>
+      <p>The current local draft will be replaced. Save a GSP first to keep it.</p>
+      <label>Width <input name="width" type="number" min="1" max="2048" value="640" required></label>
+      <label>Height <input name="height" type="number" min="1" max="2048" value="480" required></label>
+      <div class="dialog-actions"><button value="cancel" formnovalidate>Cancel</button><button value="create">Create</button></div>
+    </form>
+  </dialog>
+  <dialog id="install-help">
+    <form method="dialog">
+      <h2>Install Graphite</h2>
+      <p>On iPhone or iPad, open this page in Safari. Choose Share → Add to Home Screen. Keep “Open as Web App” enabled if shown.</p>
+      <p>On Chrome or Edge, use the browser menu’s install or Add to Home screen option. An HTTPS page is required for offline use outside localhost.</p>
+      <p>Download a GSP to keep your work. An installed app may have separate storage from the original browser tab.</p>
+      <div class="dialog-actions"><button>Close</button></div>
+    </form>
+  </dialog>
+  <script type="module" src="./studio.js"></script>
+</body>
+</html>

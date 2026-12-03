@@ -1,0 +1,42 @@
+name: Web editor
+on:
+  push:
+    branches: [v5]
+  pull_request:
+    branches: [v5]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build Graphite for WebAssembly
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install 4.0.23
+          "$RUNNER_TEMP/emsdk/emsdk" activate 4.0.23
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          bash ci/web.sh
+      - name: Install browser test drivers
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser-tools" playwright@1.58.2
+          "$RUNNER_TEMP/browser-tools/node_modules/.bin/playwright" install --with-deps chromium firefox webkit
+      - name: Test desktop and touch viewports
+        env:
+          NODE_PATH: ${{ runner.temp }}/browser-tools/node_modules
+        run: |
+          for engine in chromium firefox webkit; do ENGINE="$engine" node apps/web/tests/acceptance.cjs; done
+          MOBILE=1 ENGINE=webkit DEVICE='iPad Mini' node apps/web/tests/acceptance.cjs
+          for engine in chromium webkit; do ENGINE="$engine" MOBILE=1 node apps/web/tests/acceptance.cjs; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Graphite-Studio-PWA
+          path: build/web/site
+          include-hidden-files: true
