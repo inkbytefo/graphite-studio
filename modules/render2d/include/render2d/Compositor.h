@@ -42,6 +42,10 @@ public:
     std::string_view Error() const { return m_Error; }
     void Invalidate() { m_LastStack = nullptr; }
     gfx::TextureView Render(const core::LayerStack& stack, const LayerTransformPreview* preview = nullptr);
+    // Use only on a dedicated preview compositor. The original stack stays immutable;
+    // unchanged sources reuse the live compositor's texture cache on the device thread.
+    gfx::TextureView RenderRasterPreview(const core::LayerStack& stack, std::uint64_t layer,
+                                        bool mask, const core::Raster& raster, RasterTextures& shared);
     std::optional<std::array<unsigned char, 4>> Sample(const core::LayerStack& stack, int x, int y);
     CompositePreview ReadPreview(const core::LayerStack& stack, int maxSide, PreviewFilter filter = PreviewFilter::Nearest);
     // Call from the BGFX device owner thread. A discarded transfer occupies its slot
@@ -86,6 +90,13 @@ private:
                    std::uint64_t parent = 0, const core::Layer* isolated = nullptr);
     core::Bytes ReadTexture(gfx::TextureView texture, core::Rect bounds);
 
+    struct RasterPreview {
+        std::uint64_t layer;
+        bool mask;
+        const core::Raster& raster;
+        RasterTextures& shared;
+    };
+    const RasterPreview* m_RasterPreview = nullptr; // Scoped to RenderRasterPreview.
     RasterTextures m_SourceTextures;
     std::size_t m_ScratchLimit;
     int m_TileEdge;

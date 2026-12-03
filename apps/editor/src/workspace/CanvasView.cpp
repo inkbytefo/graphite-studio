@@ -1,3 +1,4 @@
+#include "render2d/VisibleSmudge.h"
 #include "gui/CanvasView.h"
 #include "gui/Theme.h"
 #include "core/DocumentCommands.h"
@@ -350,6 +351,15 @@ void CanvasView::HandleInput(bool hovered) {
                 auto brush = m_Brush;
                 brush.erase = m_Tool == Tool::Eraser;
                 brush.smudge = m_Tool == Tool::Smudge;
+                m_SmudgeCaptureFailed = false;
+                if (brush.smudge && m_SampleVisibleSmudge && !stack.EditingMask() &&
+                    core::commands::CanPaint(*m_Document)) {
+                    brush.smudgeSource = render2d::CaptureVisibleSmudge(m_Compositor, stack);
+                    if (!brush.smudgeSource) {
+                        m_SmudgeCaptureFailed = true;
+                        return;
+                    }
+                }
                 m_StrokePressure = m_PenPressure;
                 if (m_Paint.Begin(*m_Document, brush, pixel.x, pixel.y, m_StrokePressure.value_or(1.0f)))
                     m_Gesture = Gesture::Paint;

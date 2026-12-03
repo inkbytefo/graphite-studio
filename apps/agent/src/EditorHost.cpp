@@ -2,6 +2,8 @@
 #include "EditorContract.h"
 #include "core/BrushEngine.h"
 #include "core/BrushPath.h"
+#include "core/BrushTipTexture.h"
+#include "render2d/VisibleSmudge.h"
 #include "core/Gradient.h"
 #include "core/RasterPaint.h"
 #include "core/DocumentCommands.h"
@@ -481,9 +483,28 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
             Require(ValidGradient(gradient), "Gradient needs distinct endpoints and valid colors.");
             return ApplyGradient(doc, gradient);
         }
+        const auto readTexturedBrush = [&] {
+            auto brush = PaintBrush(edit);
+            Require(!(edit.contains("tip_texture") && edit.contains("tip_image")),
+                "Choose a built-in texture or a custom image, not both.");
+            if (edit.contains("tip_texture")) {
+                const auto kind = String(edit.at("tip_texture"), 16);
+                Require(kind == "solid" || kind == "grain" || kind == "dry", "Unknown brush texture.");
+                if (kind != "solid") brush.tipTexture = core::BuiltInBrushTipTexture(
+                    kind == "grain" ? core::BrushTexturePreset::Grain : core::BrushTexturePreset::Dry);
+            } else if (edit.contains("tip_image")) {
+                Require(!m_Workspace.empty(),
+                    "Custom tip image files are only available in a standalone workspace.");
+                std::string error;
+                const auto file = Resolve(Json{{"path", edit.at("tip_image")}}, true);
+                brush.tipTexture = core::LoadBrushTipTexture(file, error);
+                Require(bool(brush.tipTexture), error, "io_error");
+            }
+            return brush;
+        };
         if (operation == "brush.path") {
             Fields(edit, {"op", "layer_id", "target", "points", "size", "hardness", "opacity", "color", "erase",
-                "tip", "flow", "spacing", "pressure_size", "pressure_opacity", "start_pressure", "end_pressure"});
+                "tip", "flow", "spacing", "pressure_size", "pressure_opacity", "start_pressure", "end_pressure", "tip_texture", "tip_image"});
             BrushPath path;
             const auto& points = Field(edit, "points");
             Require(points.is_array() && points.size() == path.points.size(),
@@ -491,18 +512,18 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
             for (std::size_t i = 0; i < path.points.size(); ++i) path.points[i] = PaintPoint(points[i]);
             if (edit.contains("start_pressure")) path.startPressure = Number(edit.at("start_pressure"), 0, 1);
             if (edit.contains("end_pressure")) path.endPressure = Number(edit.at("end_pressure"), 0, 1);
-            auto brush = PaintBrush(edit);
+            auto brush = readTexturedBrush();
             return ApplyBrushPath(doc, path, brush);
         }
         const bool smudge = operation == "brush.smudge";
         if (smudge) {
-            Fields(edit, {"op", "layer_id", "target", "points", "strength", "size", "hardness", "opacity",
+            Fields(edit, {"op", "layer_id", "target", "points", "strength", "sample", "size", "hardness", "opacity",
                 "tip", "flow", "spacing", "smoothing", "pressure_size", "pressure_opacity"});
         } else {
             Fields(edit, {"op", "layer_id", "target", "points", "size", "hardness", "opacity", "color", "erase",
-                "tip", "flow", "spacing", "smoothing", "pressure_size", "pressure_opacity"});
+                "tip", "flow", "spacing", "smoothing", "pressure_size", "pressure_opacity", "tip_texture", "tip_image"});
         }
-        auto brush = PaintBrush(edit);
+        auto brush = readTexturedBrush();
         brush.smudge = smudge;
         if (smudge && edit.contains("strength")) brush.smudgeStrength = Number(edit.at("strength"), 0, 1);
         const auto& points = Field(edit, "points");
@@ -526,6 +547,16 @@ bool EditorHost::Edit(core::Document& doc, const Json& edit) {
         const auto spacingCost = std::max(1.0f, core::BrushDefaultSpacing / brush.spacing);
         Require(distance * brush.size * spacingCost <= (smudge ? 4'000'000.0f : 20'000'000.0f),
             "Stroke is too large. Split it into shorter strokes.");
+        if (smudge && edit.contains("sample")) {
+            const auto mode = String(edit.at("sample"), 24);
+            Require(mode == "active_layer" || mode == "visible_layers", "Unknown smudge sample source.");
+            if (mode == "visible_layers") {
+                Require(target != "mask", "Visible-layer sampling is not available when editing a mask.");
+                Require(CanPaint(doc), "Select an editable raster layer for visible-layer sampling.");
+                brush.smudgeSource = render2d::CaptureVisibleSmudge(Compositor(), stack);
+                Require(bool(brush.smudgeSource), "Could not capture visible layers (limit 16 Mi-pixels).", "render_error");
+            }
+        }
         core::BrushEngine engine;
         if (!engine.Begin(doc, brush, positions[0][0], positions[0][1], positions[0][2])) return false;
         for (size_t i = 1; i < positions.size(); ++i)
@@ -766,6 +797,7 @@ Json EditorHost::Tools() {
     const Json painting{{"layer_id", positive}, {"target", target},
         {"size", {{"type", "number"}, {"minimum", 1}, {"maximum", 500}}},
         {"hardness", unit}, {"opacity", unit}, {"color", color}, {"erase", boolean}, {"flow", unit},
+        {"tip_texture", {{"type", "string"}, {"enum", {"solid", "grain", "dry"}}}}, {"tip_image", text},
         {"pressure_size", boolean}, {"pressure_opacity", boolean},
         {"tip", {{"type", "string"}, {"enum", {"round", "square", "diamond"}}}},
         {"spacing", {{"type", "number"}, {"minimum", core::BrushMinSpacing}, {"maximum", core::BrushMaxSpacing}}}};
@@ -775,6 +807,9 @@ Json EditorHost::Tools() {
     auto smudgeProperties = strokeProperties;
     smudgeProperties.erase("color");
     smudgeProperties.erase("erase");
+    smudgeProperties.erase("tip_texture");
+    smudgeProperties.erase("tip_image");
+    smudgeProperties["sample"] = {{"type", "string"}, {"enum", {"active_layer", "visible_layers"}}};
     smudgeProperties["strength"] = unit;
     auto pathProperties = painting;
     pathProperties["points"] = pathPoints;

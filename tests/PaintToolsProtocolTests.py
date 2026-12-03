@@ -1,6 +1,7 @@
 """Exercise the new paints via the standalone JSONL entry point."""
 import json
 import pathlib
+import struct
 import subprocess
 import sys
 import tempfile
@@ -94,5 +95,47 @@ with tempfile.TemporaryDirectory() as directory:
         doc = ok("redo_document", document_id=did, expected_revision=doc["revision"])
         if gpu:
             assert sample(25, 18) == dragged
+        ok("close_document", document_id=did, expected_revision=doc["revision"], discard=True)
+
+        # Custom grayscale tip: black left half deposits; white right half leaves a gap.
+        row = b"\0" * 24 + b"\xff" * 24
+        body = row * 16
+        bmp = b"BM" + struct.pack("<IHHI", 54 + len(body), 0, 0, 54)
+        bmp += struct.pack("<IiiHHIIiiII", 40, 16, 16, 1, 24, 0, len(body), 0, 0, 0, 0)
+        pathlib.Path(directory, "two-tone-tip.bmp").write_bytes(bmp + body)
+        doc = ok("new_document", name="Custom tips", width=48, height=36, background=[0, 0, 0, 0])
+        did = doc["document_id"]
+        tip = {"op": "brush.stroke", "size": 20, "hardness": 1, "points": [[24, 18]],
+               "color": [1, 0.3, 0.1, 1], "tip_image": "two-tone-tip.bmp"}
+        invalid = request("edit_document", document_id=did, expected_revision=doc["revision"],
+                          operations=[dict(tip, tip_image="../two-tone-tip.bmp")])
+        assert not invalid["ok"] and ok("inspect_document") == doc
+        doc = edit(doc["revision"], tip)
+        if gpu:
+            assert sample(20, 18)[3] > 240 and sample(29, 18)[3] == 0
+        dry_path = dict(path, points=[[6, 26], [13, 29], [30, 23], [39, 28]], tip_texture="dry")
+        doc = edit(doc["revision"], dry_path)
+        if gpu:
+            assert sample(20, 26)[3] > 0
+        ok("close_document", document_id=did, expected_revision=doc["revision"], discard=True)
+
+        if gpu:
+            doc = ok("new_document", name="Merged smudge", width=48, height=36, background=[28, 36, 64, 255])
+            did = doc["document_id"]
+            doc = edit(doc["revision"],
+                {"op": "selection.rectangle", "x": 0, "y": 0, "width": 22, "height": 36},
+                {"op": "selection.fill", "color": [1, .25, 0, 1]}, {"op": "selection.clear"},
+                {"op": "layer.add", "kind": "raster", "name": "Retouch"})
+            assert sample(25, 18) == blue
+            doc = edit(doc["revision"], dict(smudge, sample="visible_layers"))
+            dragged = sample(25, 18)
+            assert dragged[0] > blue[0] and sample(26, 0) == blue
+            retouch_id = doc["selected_layer_id"]
+            doc = edit(doc["revision"], {"op": "layer.update", "layer_id": retouch_id, "visible": False})
+            assert sample(25, 18) == blue, "merged retouch must not write to the sampled layers"
+            doc = edit(doc["revision"], {"op": "layer.update", "layer_id": retouch_id, "visible": True}, {"op": "mask.add"})
+            r = request("edit_document", document_id=did, expected_revision=doc["revision"], operations=[
+                dict(smudge, sample="visible_layers", target="mask")])
+            assert not r["ok"] and ok("inspect_document") == doc
         agent.stdin.close()
         assert agent.wait(timeout=10) == 0

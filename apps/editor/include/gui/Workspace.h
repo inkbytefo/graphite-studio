@@ -208,6 +208,9 @@ private:
     gui::ReferencePanel m_Reference;
     bool m_FocusReference = false;
     std::array<float, 4> m_BackgroundInk{1, 1, 1, 1};
+    std::array<char, 4096> m_BrushTipPath{};
+    std::string m_BrushTipName, m_BrushTipError;
+    bool m_ShowBrushTipPath = false;
     bool m_ShowIconLibrary = false;
     bool m_Focus = false, m_Reset = false, m_Quit = false, m_QuitRequested = false;
     Docks m_Docks;

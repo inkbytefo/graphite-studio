@@ -12,6 +12,15 @@ if(TARGET GraphiteStudio AND UNIX AND NOT APPLE AND GLFW_BUILD_X11 AND TARGET X1
     add_test(NAME editor-x11-tablet-adapter COMMAND graphite_x11_tablet_tests)
 endif()
 if(TARGET graphite_render2d)
+    add_executable(graphite_paint_preview_parity PaintPreviewParity.cpp)
+    target_link_libraries(graphite_paint_preview_parity PRIVATE graphite_render2d glfw)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND GRAPHITE_REQUIRE_BGFX_TESTS)
+        foreach(backend IN ITEMS opengl vulkan)
+            add_test(NAME "editor-paint-preview-parity-${backend}" COMMAND graphite_paint_preview_parity)
+            set_tests_properties("editor-paint-preview-parity-${backend}" PROPERTIES
+                ENVIRONMENT "GRAPHITE_BACKEND=${backend}" TIMEOUT 60)
+        endforeach()
+    endif()
     add_executable(graphite_tests EditorTests.cpp)
     target_link_libraries(graphite_tests PRIVATE graphite_render2d graphite_settings glfw)
     add_test(NAME editor-core COMMAND graphite_tests)
@@ -68,7 +77,7 @@ add_test(NAME document-only COMMAND graphite_document_tests "${CMAKE_CURRENT_BIN
 add_test(NAME architecture-boundaries COMMAND Python3::Interpreter
     "${CMAKE_CURRENT_SOURCE_DIR}/ArchitectureBoundaries.py" "${PROJECT_SOURCE_DIR}")
 
-foreach(paint IN ITEMS SelectionFill Gradient BrushPath Smudge)
+foreach(paint IN ITEMS SelectionFill Gradient BrushPath Smudge BrushTipTexture)
     add_executable(graphite_${paint}_tests ${paint}Tests.cpp)
     target_link_libraries(graphite_${paint}_tests PRIVATE graphite_document)
     add_test(NAME paint-${paint} COMMAND graphite_${paint}_tests)

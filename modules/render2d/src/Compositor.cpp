@@ -84,10 +84,21 @@ void Compositor::Draw(Surface& surface, const LayerProperties& props, gfx::Textu
 
 bool Compositor::DrawLayer(const LayerStack& stack, const ChildLists& children, const Layer& layer,
                            int depth, bool preserveAlpha, const LayerTransformPreview* preview, bool isolateBase) {
-    if (!layer.props.visible || layer.props.opacity <= 0 || (layer.image && !layer.image->HasCoverage()) ||
-        (layer.mask && !layer.mask->HasCoverage())) return true;
-    auto content = layer.image ? m_SourceTextures.Get(*layer.image) : gfx::TextureView{};
-    if (layer.image && !content) { m_Error = "BGFX raster upload failed."; return false; }
+    const auto* image = layer.image.get();
+    const auto* coverage = layer.mask.get();
+    if (m_RasterPreview && layer.id == m_RasterPreview->layer) {
+        auto& replaced = m_RasterPreview->mask ? coverage : image;
+        replaced = &m_RasterPreview->raster;
+    }
+    if (!layer.props.visible || layer.props.opacity <= 0 || (image && !image->HasCoverage()) ||
+        (coverage && !coverage->HasCoverage())) return true;
+    const auto textureFor = [&](const core::Raster& raster) {
+        auto& cache = m_RasterPreview && &raster != &m_RasterPreview->raster
+            ? m_RasterPreview->shared : m_SourceTextures;
+        return cache.Get(raster);
+    };
+    auto content = image ? textureFor(*image) : gfx::TextureView{};
+    if (image && !content) { m_Error = "BGFX raster upload failed."; return false; }
     if (layer.props.kind == LayerKind::Group) {
         if (!DrawChildren(stack, children, layer.id, depth + 1, 0, stack.Count(), preview)) return false;
         const auto& group = m_Surfaces[depth + 1];
@@ -100,8 +111,8 @@ bool Compositor::DrawLayer(const LayerStack& stack, const ChildLists& children, 
         props.affine = preview->affine;
     }
     if (isolateBase) props.blend = BlendMode::Normal;
-    const auto mask = layer.mask ? m_SourceTextures.Get(*layer.mask) : gfx::TextureView{};
-    if (layer.mask && !mask) { m_Error = "BGFX mask upload failed."; return false; }
+    const auto mask = coverage ? textureFor(*coverage) : gfx::TextureView{};
+    if (coverage && !mask) { m_Error = "BGFX mask upload failed."; return false; }
     Draw(m_Surfaces[depth], props, content, mask,
         preserveAlpha, layer.props.kind == LayerKind::Group);
     return true;
@@ -225,6 +236,25 @@ gfx::TextureView Compositor::Render(const LayerStack& stack, const LayerTransfor
         m_LastPreview = key;
     } else Invalidate();
     return m_Rendered;
+}
+
+gfx::TextureView Compositor::RenderRasterPreview(const LayerStack& stack, std::uint64_t id, bool mask,
+                                                 const core::Raster& raster, RasterTextures& shared) {
+    const auto* layer = stack.Find(id);
+    if (!layer || !(mask ? layer->mask : layer->image) || raster.Channels() != (mask ? 1 : 4) ||
+        raster.Width() != stack.Width() || raster.Height() != stack.Height() || &shared == &m_SourceTextures) {
+        m_Error = "Invalid paint preview raster.";
+        return {};
+    }
+    const RasterPreview preview{id, mask, raster, shared};
+    // Compose may throw on allocation. Clear the non-owning reference before unwinding.
+    struct Scope {
+        const RasterPreview*& slot;
+        ~Scope() { slot = nullptr; }
+    } scope{m_RasterPreview};
+    m_RasterPreview = &preview;
+    Invalidate();
+    return Compose(stack, 0, stack.Count());
 }
 
 std::optional<std::array<unsigned char, 4>> Compositor::Sample(const LayerStack& stack, int x, int y) {

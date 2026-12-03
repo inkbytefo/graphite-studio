@@ -1,4 +1,6 @@
 #include "gui/Workspace.h"
+#include "core/BrushTipTexture.h"
+#include "platform/FileDialogs.h"
 #include "gui/NativeAccessibility.h"
 #include "gui/BrandAssets.h"
 #include "gui/Theme.h"
@@ -29,7 +31,8 @@ void BrushPercent(const char* label, float& value, float min = 0.0f, float max =
         value = percent / 100.0f;
 }
 
-void BrushSettings(core::BrushParams& brush, const char* tabletStatus) {
+void BrushSettings(core::BrushParams& brush, const char* tabletStatus, bool textures,
+                   std::array<char, 4096>& tipPath, std::string& tipName, std::string& tipError, bool& showTipPath) {
     if (AccessibleButton("Brush...")) ImGui::OpenPopup("Brush settings");
     ImGui::SetItemTooltip("Presets, tip, flow, spacing, smoothing and pen pressure");
     if (!ImGui::BeginPopup("Brush settings")) return;
@@ -46,6 +49,47 @@ void BrushSettings(core::BrushParams& brush, const char* tabletStatus) {
     int tip = static_cast<int>(brush.tip);
     if (ImGui::Combo("Tip", &tip, core::BrushTipNames, IM_ARRAYSIZE(core::BrushTipNames)))
         brush.tip = static_cast<core::BrushTip>(tip);
+    if (textures) {
+        const auto grain = core::BuiltInBrushTipTexture(core::BrushTexturePreset::Grain);
+        const auto dry = core::BuiltInBrushTipTexture(core::BrushTexturePreset::Dry);
+        const char* name = !brush.tipTexture ? "Solid" : brush.tipTexture == grain ? "Grain"
+            : brush.tipTexture == dry ? "Dry brush" : tipName.c_str();
+        if (ImGui::BeginCombo("Tip texture", name)) {
+            if (ImGui::Selectable("Solid", !brush.tipTexture)) brush.tipTexture.reset();
+            if (ImGui::Selectable("Grain", brush.tipTexture == grain)) brush.tipTexture = grain;
+            if (ImGui::Selectable("Dry brush", brush.tipTexture == dry)) brush.tipTexture = dry;
+            ImGui::EndCombo();
+        }
+        const auto load = [&](std::string_view path) {
+            try {
+                const auto file = core::PathFromText(path);
+                const auto loaded = core::LoadBrushTipTexture(file, tipError);
+                if (!loaded) return;
+                tipName = core::PathText(file.filename());
+                brush.tipTexture = loaded;
+                tipError.clear();
+                showTipPath = false;
+            } catch (const std::exception&) { tipError = "Could not load that brush image."; }
+        };
+        if (AccessibleButton("Load tip image...")) {
+#ifdef _WIN32
+            const auto path = platform::ChooseFile(platform::DialogMode::Open);
+            if (!path.empty()) load(path);
+            else showTipPath = true;
+#else
+            showTipPath = !showTipPath;
+#endif
+        }
+        ImGui::SetItemTooltip("Black deposits paint; white and transparent areas leave gaps.");
+        if (showTipPath) {
+            ImGui::SetNextItemWidth(255);
+            const bool enter = ImGui::InputTextWithHint("##BrushTipPath", "Local image path",
+                tipPath.data(), tipPath.size(), ImGuiInputTextFlags_EnterReturnsTrue);
+            NativeAccessibleItem("Local brush tip image path", AccessibleRole::Entry);
+            if ((AccessibleButton("Load tip") || enter) && tipPath[0]) load(tipPath.data());
+        }
+        if (!tipError.empty()) ImGui::TextWrapped("%s", tipError.c_str());
+    }
     BrushPercent("Flow", brush.flow);
     ImGui::SetItemTooltip("Reduces paint per dab. Overlapping dabs build up.");
     BrushPercent("Spacing", brush.spacing, core::BrushMinSpacing * 100.0f, core::BrushMaxSpacing * 100.0f);
@@ -142,7 +186,25 @@ void Workspace::RenderOptions() {
             BrushPercent("Opacity", brush.opacity);
         }
         ImGui::SameLine();
-        BrushSettings(brush, m_Tablet.Description());
+        BrushSettings(brush, m_Tablet.Description(), tool != Tool::Smudge,
+            m_BrushTipPath, m_BrushTipName, m_BrushTipError, m_ShowBrushTipPath);
+        if (tool == Tool::Smudge) {
+            ImGui::SameLine();
+            auto& visible = m_Canvas.SampleVisibleSmudge();
+            const auto* doc = Active();
+            const bool mask = doc && doc->layers.EditingMask();
+            int source = visible && !mask ? 1 : 0;
+            ImGui::SetNextItemWidth(145);
+            ImGui::BeginDisabled(mask);
+            if (ImGui::Combo("##SmudgeSource", &source, "Active layer\0Visible layers\0")) visible = source != 0;
+            ImGui::EndDisabled();
+            ImGui::SetItemTooltip(mask ? "Mask editing samples its own grayscale values only."
+                : "Pick up what is visible, but write only to the selected layer.");
+            if (m_Canvas.SmudgeCaptureFailed() && visible && !mask) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("Could not sample visible layers");
+            }
+        }
     } else if (tool == Tool::Marquee || tool == Tool::Lasso) {
         ImGui::SameLine(112);
         auto& alternative = tool == Tool::Marquee ? m_Canvas.EllipseSelection() : m_Canvas.PolygonSelection();
@@ -211,6 +273,9 @@ void Workspace::RenderOptions() {
                 ImGui::TextDisabled("Brush pressure settings also apply.");
                 ImGui::EndPopup();
             }
+            ImGui::SameLine();
+            BrushSettings(m_Canvas.Brush(), m_Tablet.Description(), true,
+                m_BrushTipPath, m_BrushTipName, m_BrushTipError, m_ShowBrushTipPath);
         }
         ImGui::SameLine();
         ImGui::BeginDisabled(!m_Canvas.HasPaintDraft());

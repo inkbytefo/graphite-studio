@@ -23,3 +23,5 @@ See [the repository layout, dependency boundaries and worktree workflow](docs/ar
 [Doldurma, geçiş ve eğri fırça yolu kullanımı](docs/paint-tools.md).
 
 [Live paint previews, Smudge and the reference panel](docs/studio-paint-workflow.md).
+
+[4K paint preview measurements, visible-layer Smudge and textured tips](docs/4k-paint-preview.md).

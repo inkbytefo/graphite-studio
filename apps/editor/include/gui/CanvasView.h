@@ -63,6 +63,8 @@ public:
     float Zoom() const { return m_View ? m_View->zoom : 1.0f; }
     ImVec2 Pixel() const { return m_Pixel; }
     core::BrushParams& Brush() { return m_Brush; }
+    bool& SampleVisibleSmudge() { return m_SampleVisibleSmudge; }
+    bool SmudgeCaptureFailed() const { return m_SmudgeCaptureFailed; }
     render2d::Compositor& Composite() { return m_Compositor; }
     bool& ShowGrid() { return m_ShowGrid; }
     core::commands::SelectionMode& SelectionMode() { return m_SelectionMode; }
@@ -106,20 +108,22 @@ private:
         std::array<float, 2> pressures;
         std::array<float, 5> brushDynamics; // Size, hardness, opacity, flow, spacing.
         core::BrushTip tip;
+        std::shared_ptr<const core::BrushTipTexture> tipTexture;
         bool pressureSize, pressureOpacity;
         bool operator==(const PaintPreviewParameters&) const = default;
     };
     struct PaintPreview {
         std::unique_ptr<core::Document> stage;
-        std::optional<core::LayerStackSnapshot> base;
+        core::RasterSnapshot base;
+        std::weak_ptr<const int> rasterLifetime;
         std::unique_ptr<render2d::Compositor> compositor;
         std::optional<PaintPreviewParameters> attempted;
         core::Rect selection;
         std::shared_ptr<const core::Bytes> selectionPixels;
         std::uint64_t revision = 0, selectionRevision = 0;
         gfx::TextureView texture;
-        double lastUpdate = -1;
-        int lastDrawFrame = -1;
+        double nextUpdate = 0;
+        int lastDrawFrame = -1, tileEdge = 0;
         bool dragging = false;
         const char* notice = nullptr;
     };
@@ -131,6 +135,8 @@ private:
     std::array<float, 2> m_PathPressures{.45f, .35f};
     core::BrushEngine m_Paint;
     core::BrushParams m_Brush;
+    bool m_SampleVisibleSmudge = false;
+    bool m_SmudgeCaptureFailed = false;
     std::optional<float> m_PenPressure, m_StrokePressure;
     Tool m_Tool = Tool::Brush;
     Gesture m_Gesture = Gesture::None;

@@ -1,5 +1,6 @@
 #include "core/BrushEngine.h"
 #include "core/BlendMath.h"
+#include "core/BrushTipTexture.h"
 #include "core/DocumentCommands.h"
 #include <algorithm>
 #include <cmath>
@@ -26,6 +27,7 @@ BrushParams ApplyBrushPreset(const BrushParams& current, BrushPreset preset) {
     result.erase = current.erase;
     result.smudge = current.smudge;
     result.smudgeStrength = current.smudgeStrength;
+    result.tipTexture = current.tipTexture;
     switch (preset) {
     case BrushPreset::FineInk:
         result.size = 6; result.hardness = 1; result.spacing = .09f; result.smoothing = .30f;
@@ -48,10 +50,17 @@ bool BrushEngine::Begin(Document& document, const BrushParams& params, float x, 
     if (!std::isfinite(x) || !std::isfinite(y) || Active() || !commands::CanPaint(document)) return false;
     auto& stack = document.layers;
     auto& layer = *stack.Selected();
+    if (params.smudge && params.smudgeSource) {
+        const auto visible = stack.CanvasBounds();
+        if (stack.EditingMask() || params.smudgeSource->bounds != visible ||
+            params.smudgeSource->rgba.size() != std::size_t(visible.w) * visible.h * 4)
+            return false;
+    }
     m_Document = &document;
     m_Target = stack.EditingMask() ? layer.mask.get() : layer.image.get();
     m_Before = m_Target->Capture();
     m_Params = params;
+    if (!m_Params.smudge) m_Params.smudgeSource.reset();
     m_Params.size = std::isfinite(params.size) ? std::clamp(params.size, 1.0f, 500.0f) : 28.0f;
     m_Params.hardness = Unit(params.hardness, .75f);
     m_Params.opacity = Unit(params.opacity, 1.0f);
@@ -136,6 +145,7 @@ void BrushEngine::End(bool cancel) {
     m_Document = nullptr;
     m_Target = nullptr;
     m_Before.reset();
+    m_Params.smudgeSource.reset();
 }
 
 void BrushEngine::Update(Rect changed) {
@@ -154,6 +164,8 @@ float BrushEngine::FootprintWeight(int px, int py, float x, float y, float radiu
         cy >= m_Visible.y + m_Visible.h) return 0.0f;
     const float hardness = radius * m_Params.hardness;
     const float falloff = distance <= hardness ? 1.0f : (radius - distance) / (radius - hardness);
+    if (m_Params.tipTexture && !m_Params.smudge)
+        deposit *= m_Params.tipTexture->Coverage(dx / radius, dy / radius);
     return falloff * deposit * ByteToFloat(m_Document->SelectionCoverage(cx, cy));
 }
 
@@ -216,6 +228,16 @@ Rect BrushEngine::SmudgeStamp(Rect bounds, float x, float y, float radius, float
         return pixels.data() + (std::size_t(py) * width + px) * channels;
     };
 
+    const auto* const merged = m_Params.smudgeSource.get();
+    const auto sample = [&](int px, int py) -> const unsigned char* {
+        if (!merged) return at(px, py);
+        const auto [cx, cy] = m_ToCanvas.Pixel(px, py);
+        // FootprintWeight has already clipped this mapped pixel to the same
+        // visible canvas used to validate the frozen readback in Begin().
+        const auto& src = merged->bounds;
+        return merged->rgba.data() + (std::size_t(cy - src.y) * src.w + cx - src.x) * 4;
+    };
+
     // Read the whole footprint before touching pixels, so local traversal order
     // cannot produce a smear. Work stays bounded by two passes over one stamp.
     double weightSum = 0.0;
@@ -224,7 +246,7 @@ Rect BrushEngine::SmudgeStamp(Rect bounds, float x, float y, float radius, float
         for (int px = bounds.x; px < bounds.x + bounds.w; ++px) {
             const float weight = FootprintWeight(px, py, x, y, radius, 1.0f);
             if (weight == 0.0f) continue;
-            const auto* src = at(px, py);
+            const auto* src = sample(px, py);
             weightSum += weight;
             if (channels == 1) {
                 sum[0] += static_cast<double>(weight) * ByteToFloat(*src);

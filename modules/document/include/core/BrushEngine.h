@@ -2,8 +2,16 @@
 
 #include "core/Document.h"
 #include <array>
+#include <memory>
 
 namespace core {
+
+class BrushTipTexture;
+struct SmudgeSource {
+    Rect bounds;
+    Bytes rgba; // Immutable straight RGBA8 in visible source-canvas coordinates.
+};
+
 
 enum class BrushTip { Round, Square, Diamond };
 enum class BrushPreset { Default, FineInk, SoftShade, SquareMarker, Count };
@@ -28,6 +36,8 @@ struct BrushParams {
     bool pressureOpacity = true;
     bool smudge = false;
     float smudgeStrength = .5f;
+    std::shared_ptr<const SmudgeSource> smudgeSource;
+    std::shared_ptr<const BrushTipTexture> tipTexture;
 };
 
 BrushParams ApplyBrushPreset(const BrushParams& current, BrushPreset preset);

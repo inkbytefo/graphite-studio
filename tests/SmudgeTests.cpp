@@ -150,6 +150,50 @@ void AffineCropAndPartialCoverage() {
     Check(doc->selectionPixels == alpha, "coverage buffer retained");
 }
 
+void MergedSourceRetouch() {
+    auto doc = Fixture();
+    Seed(*doc, 2, 2, Red);
+    const auto baseId = doc->layers.Selected()->id;
+    Check(AddLayer(*doc, LayerKind::Raster, "Retouch"), "add empty retouch layer");
+    const auto retouchId = doc->layers.Selected()->id;
+    Check(SetLayerTransform(*doc, retouchId, 1, 0, {}), "translate empty target relative to source");
+    Check(SetCanvasCrop(*doc, {2, 2, 4, 1}), "crop the composite source");
+    Check(SetSelection(*doc, {2, 2, 3, 1}), "restrict smear within source bounds");
+
+    auto params = Smudge();
+    const Bytes source{255, 0, 0, 255, 0, 0, 255, 255, 0, 255, 0, 255, 255, 255, 0, 255};
+    params.smudgeSource = std::make_shared<const SmudgeSource>(SmudgeSource{{2, 2, 4, 1}, source});
+    const Color Empty{0, 0, 0, 0};
+    const auto before = doc->history.CurrentIndex();
+    BrushEngine brush;
+    Check(brush.Begin(*doc, params, 2.5f, 2.5f), "pick up merged color through empty translated layer");
+    brush.Continue(5.5f, 2.5f);
+    brush.End();
+    Check(Pixel(*doc, 1, 2) == Empty, "retouch source point is still empty");
+    Check(Pixel(*doc, 2, 2) == Red, "visible red lands on the translated retouch target");
+    Check(Pixel(*doc, 3, 2) == Color{191, 0, 64, 255}, "red-blue mix uses frozen merged source, not freshly painted retouch pixels");
+    Check(Pixel(*doc, 4, 2) == Empty, "selection clips retouch output");
+    Check(doc->layers.Find(baseId)->image->Pixels()[((2 * 6 + 3) * 4) + 2] == 255, "underlying blue source is untouched");
+    Check(params.smudgeSource->rgba == source, "source snapshot remains immutable");
+    Check(doc->history.CurrentIndex() == before + 1 && doc->history.Undo(doc->layers), "one undo for merged retouch");
+    Check(Pixel(*doc, 2, 2) == Empty && doc->history.Redo(doc->layers) && Pixel(*doc, 2, 2) == Red,
+        "reversible merged retouch");
+}
+void RejectInvalidMergedSource() {
+    auto doc = Fixture();
+    auto params = Smudge();
+    BrushEngine brush;
+    const auto before = doc->history.CurrentIndex();
+    params.smudgeSource = std::make_shared<const SmudgeSource>(SmudgeSource{{0, 0, 6, 5}, Bytes(6 * 5 * 4 - 1)});
+    Check(!brush.Begin(*doc, params, .5f, .5f) && !brush.Active(), "reject incorrectly sized sample");
+    params.smudgeSource = std::make_shared<const SmudgeSource>(SmudgeSource{{-1, 0, 6, 5}, Bytes(6 * 5 * 4)});
+    Check(!brush.Begin(*doc, params, .5f, .5f) && !brush.Active(), "reject incorrect source bounds");
+    Check(doc->history.CurrentIndex() == before, "bad source has no undo or edit");
+    Check(AddMask(*doc), "switch to mask target");
+    params.smudgeSource = std::make_shared<const SmudgeSource>(SmudgeSource{{0, 0, 6, 5}, Bytes(6 * 5 * 4)});
+    Check(!brush.Begin(*doc, params, .5f, .5f) && !brush.Active(), "merged color never becomes mask coverage");
+}
+
 void ShortDragAndPreset() {
     auto doc = Fixture();
     Seed(*doc, 1, 2, Red);
@@ -174,6 +218,8 @@ int main() {
         TransparentAndCanceled();
         MirroredFootprint();
         AffineCropAndPartialCoverage();
+        MergedSourceRetouch();
+        RejectInvalidMergedSource();
         ShortDragAndPreset();
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
